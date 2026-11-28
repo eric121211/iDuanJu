@@ -1,3 +1,17 @@
+private struct ConditionalDetailZoom: ViewModifier {
+    let id: String
+    let namespace: Namespace.ID?
+    let enabled: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled {
+            content.zoomDestination(id, namespace)
+        } else {
+            content
+        }
+    }
+}
+
 import SwiftUI
 import UIKit
 
@@ -118,19 +132,8 @@ struct DramaDetailView: View {
     var body: some View {
         Group {
             if series.liveMatch != nil {
-                if let d = detail {
-                    liveMatchDetail(d)
-                } else if let error {
-                    ErrorStateView(error: error) { Task { await load() } }.padding(.top, 72)
-                } else {
-                    VStack(spacing: 14) {
-                        ShimmerBlock(corner: 16).frame(height: 170)
-                        ShimmerBlock(corner: 8).frame(height: 18)
-                        ShimmerBlock(corner: 12).frame(height: 54)
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 72)
-                }
+                // 首页卡片已带有完整赛事信息，先立即显示；88 看球频道在后台加载。
+                liveMatchDetail(detail)
             } else if useTwoPane, let d = detail {
                 twoPane(d)
             } else if usePortraitEditorial, let d = detail {
@@ -155,7 +158,7 @@ struct DramaDetailView: View {
         .overlay(alignment: .top) { navBar }
         .overlay(alignment: .bottom) { if !isTabletLayout && series.liveMatch == nil { playBar } }
         .toolbar(.hidden, for: .navigationBar)
-        .zoomDestination(series.id, ns)
+        .modifier(ConditionalDetailZoom(id: series.id, namespace: ns, enabled: series.liveMatch == nil))
         .navigationDestination(isPresented: $pushSheetPlay) {
             VerticalPlayerView(series: series, startIndex: sheetPlayIndex)
         }
@@ -227,8 +230,9 @@ struct DramaDetailView: View {
         )
     }
 
-    private func liveMatchDetail(_ d: HGSeriesDetail) -> some View {
+    private func liveMatchDetail(_ d: HGSeriesDetail?) -> some View {
         let match = refreshedLiveMatch ?? series.liveMatch
+        let channels = d.map { episodes($0) } ?? []
         let status: String
         if let statusText = match?.statusText, !statusText.isEmpty {
             status = statusText
@@ -254,7 +258,7 @@ struct DramaDetailView: View {
                             }
                         }
                     }
-                    if !d.tags.isEmpty {
+                    if let d, !d.tags.isEmpty {
                         HStack(spacing: 6) {
                             ForEach(d.tags.prefix(4), id: \.self) { tag in
                                 Text(tag)
@@ -316,20 +320,28 @@ struct DramaDetailView: View {
                 .background(STVTheme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(STVTheme.cardBorder, lineWidth: 0.8))
 
-                if !d.desc.isEmpty {
+                if let d, !d.desc.isEmpty {
                     Text(d.desc)
                         .font(.system(size: 13))
                         .foregroundStyle(STVTheme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                if d.lines.count > 1 {
+                if let d, d.lines.count > 1 {
                     lineSection(d)
                 }
 
                 VStack(alignment: .leading, spacing: 10) {
-                    DSSectionHeader(title: "直播频道", note: episodes(d).isEmpty ? nil : "\(episodes(d).count) 个频道", inset: 0)
-                    if episodes(d).isEmpty {
+                    DSSectionHeader(title: "直播频道", note: channels.isEmpty ? nil : "\(channels.count) 个频道", inset: 0)
+                    if let error, d == nil {
+                        ErrorStateView(error: error) { Task { await load() } }
+                    } else if d == nil {
+                        VStack(spacing: 8) {
+                            ForEach(0..<3, id: \.self) { _ in
+                                ShimmerBlock(corner: 13).frame(height: 58)
+                            }
+                        }
+                    } else if channels.isEmpty {
                         Text("暂无可用直播频道")
                             .font(.system(size: 13))
                             .foregroundStyle(STVTheme.tertiary)
@@ -337,7 +349,7 @@ struct DramaDetailView: View {
                             .padding(16)
                             .background(STVTheme.glass, in: RoundedRectangle(cornerRadius: 12))
                     } else {
-                        ForEach(Array(episodes(d).enumerated()), id: \.element.id) { index, channel in
+                        ForEach(Array(channels.enumerated()), id: \.element.id) { index, channel in
                             NavigationLink(value: Route.play(series, index)) {
                                 HStack(spacing: 12) {
                                     Image(systemName: "play.circle.fill")
@@ -477,24 +489,14 @@ struct DramaDetailView: View {
     private var navBar: some View {
         LiquidGlassGroup(spacing: 12) {
             ZStack {
-                Text(title).dsFont(17, .semibold, relativeTo: .headline).foregroundStyle(STVTheme.text).lineLimit(1)
+                Text(title).dsFont(17, .semibold, relativeTo: .headline).foregroundStyle(overArt ? .white : STVTheme.text).lineLimit(1)
                     .padding(.horizontal, 68)
-                    .opacity(pinned ? 1 : 0).offset(y: pinned ? 0 : 6)
-                    .accessibilityHidden(!pinned)
+                    .opacity((pinned || series.liveMatch != nil) ? 1 : 0)
+                    .offset(y: (pinned || series.liveMatch != nil) ? 0 : 6)
+                    .accessibilityHidden(!(pinned || series.liveMatch != nil))
                 HStack(spacing: 0) {
                     DSBackButton(tone: overArt ? .overlay : .glass) { dismiss() }
                     Spacer(minLength: 0)
-                    ShareLink(item: shareText) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 16.5, weight: .semibold))
-                            .foregroundStyle(overArt ? .white : STVTheme.text)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                    }
-                    .liquidGlass(Circle(), tone: overArt ? .clear : .regular, interactive: true, onMedia: overArt)
-                    .buttonStyle(GlassPress())
-                    .accessibilityLabel("分享")
-                    .accessibilityIdentifier("detail.share")
                 }
             }
         }
@@ -506,11 +508,6 @@ struct DramaDetailView: View {
 
     /// Bars sit on the artwork (phone layout, before it scrolls away).
     private var overArt: Bool { !pinned && !isTabletLayout }
-
-    private var shareText: String {
-        let page = series.page.flatMap { $0.hasPrefix("http") ? "\n" + $0 : nil } ?? ""
-        return "《\(title)》 · \(series.source.label)\(page)"
-    }
 
     /// Sticky glass actions: play capsule + coral heart once the inline action row scrolls off-screen.
     private var playBar: some View {
