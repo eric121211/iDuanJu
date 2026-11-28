@@ -65,6 +65,7 @@ struct DramaDetailView: View {
     let series: HGSeries
     var seededDetail: HGSeriesDetail? = nil
     @State private var detail: HGSeriesDetail?
+    @State private var refreshedLiveMatch: LiveMatchInfo?
     @State private var error: Error?
     @State private var group = 0
     @State private var ascending = true
@@ -173,6 +174,24 @@ struct DramaDetailView: View {
             if let seededDetail { detail = seededDetail; settle() }
             else if detail == nil { await load() }
         }
+        .task(id: series.id) {
+            guard series.liveMatch != nil, series.source.pluginID != nil else { return }
+            refreshedLiveMatch = series.liveMatch
+            let provider = JSVideoProvider(source: series.source)
+            // A moderate cadence keeps the score/clock fresh without hammering the source.
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(30)) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                do {
+                    if let updated = try await provider.refreshLiveMatch(series) {
+                        refreshedLiveMatch = updated
+                    }
+                } catch {
+                    // Keep the last known-good event data and retry on the next interval.
+                }
+            }
+        }
         .compatOnChange(of: detail?.episodes.count) { settle() }
         .task(id: detail?.seriesId) {
             guard let d = detail else { return }
@@ -191,7 +210,7 @@ struct DramaDetailView: View {
     /// Dedicated football-event detail. Ordinary drama/video details continue through the
     /// existing phone / tablet layouts below without sharing this presentation path.
     private func liveMatchDetail(_ d: HGSeriesDetail) -> some View {
-        let match = series.liveMatch
+        let match = refreshedLiveMatch ?? series.liveMatch
         let status: String
         if let statusText = match?.statusText, !statusText.isEmpty {
             status = statusText
@@ -209,6 +228,14 @@ struct DramaDetailView: View {
                         .font(.system(size: 21, weight: .bold))
                         .foregroundStyle(STVTheme.text)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let league = match?.league, !league.isEmpty {
+                        HStack(spacing: 7) {
+                            Text(league).font(.system(size: 12, weight: .semibold)).foregroundStyle(STVTheme.accent)
+                            if let round = match?.round, !round.isEmpty {
+                                Text(round).font(.system(size: 11, weight: .medium)).foregroundStyle(STVTheme.secondary)
+                            }
+                        }
+                    }
                     if !d.tags.isEmpty {
                         HStack(spacing: 6) {
                             ForEach(d.tags.prefix(4), id: \.self) { tag in
