@@ -796,7 +796,24 @@ struct JSVideoProvider: SiteProvider {
     }
 
     func detail(_ s: HGSeries) async throws -> HGSeriesDetail {
-        let o = try await PluginRuntime.call(pluginID, "detail", ["id": s.seriesId]) as? [String: Any] ?? [:]
+        var arguments: [String: Any] = ["id": s.seriesId]
+        if let match = s.liveMatch {
+            var home: [String: Any] = ["name": match.home.name]
+            if let logo = match.home.logo { home["logo"] = logo }
+            var away: [String: Any] = ["name": match.away.name]
+            if let logo = match.away.logo { away["logo"] = logo }
+            var metadata: [String: Any] = ["home": home, "away": away, "status": match.status]
+            if let value = match.league { metadata["league"] = value }
+            if let value = match.round { metadata["round"] = value }
+            if let value = match.homeScore { metadata["homeScore"] = value }
+            if let value = match.awayScore { metadata["awayScore"] = value }
+            if let value = match.matchDate { metadata["matchDate"] = value }
+            if let value = match.kickoff { metadata["kickoff"] = value }
+            if let value = match.statusText { metadata["statusText"] = value }
+            if let value = match.elapsedTime { metadata["elapsedTime"] = value }
+            arguments["liveMatch"] = metadata
+        }
+        let o = try await PluginRuntime.call(pluginID, "detail", arguments) as? [String: Any] ?? [:]
         let title = PluginOut.s(o["title"], max: 200).nonEmptyOr(s.title)
         let tags = PluginOut.strings(o["tags"])
         guard !ContentFilter.isBlocked([title] + tags) else { throw ProviderError.unsupported("该内容已被过滤") }
