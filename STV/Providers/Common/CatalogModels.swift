@@ -81,6 +81,9 @@ struct LiveMatchTeam: Hashable, Codable {
 struct LiveMatchInfo: Hashable, Codable {
     var home: LiveMatchTeam
     var away: LiveMatchTeam
+    /// League and round are independent metadata, not packed into title or tags.
+    var league: String? = nil
+    var round: String? = nil
     var homeScore: Int? = nil
     var awayScore: Int? = nil
     /// scheduled | live | finished
