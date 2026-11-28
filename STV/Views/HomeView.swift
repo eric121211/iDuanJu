@@ -1092,6 +1092,60 @@ private struct DynamicSiteFeed: View {
             didLoad = true
             await refresh()
         }
+        // Live-event shelves refresh metadata in place. Keep the existing cards visible
+        // while the first page is re-fetched; never reset pagination or reload playback data.
+        .task(id: selected) {
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 30_000_000_000) }
+                catch { break }
+                guard !Task.isCancelled else { break }
+                await refreshLiveMatchMetadata()
+            }
+        }
+    }
+
+    private func refreshLiveMatchMetadata() async {
+        guard !pager.isLoading,
+              pager.items.contains(where: { $0.liveMatch != nil }),
+              let provider = Sites.provider(source) else { return }
+        let currentItems = pager.items
+        let category = SiteCategory(id: selected, title: "", path: selected)
+        do {
+            let freshPage = try await provider.list(category, page: 1)
+            let freshByID = Dictionary(uniqueKeysWithValues: freshPage.items.compactMap { item -> (String, LiveMatchInfo)? in
+                guard let match = item.liveMatch else { return nil }
+                return (item.id, match)
+            })
+            guard !Task.isCancelled else { return }
+            var changed = false
+            let updated = currentItems.map { item -> HGSeries in
+                guard let previous = item.liveMatch, let fresh = freshByID[item.id] else { return item }
+                var copy = item
+                copy.liveMatch = Self.mergeLiveMatch(fresh, previous: previous)
+                if copy.liveMatch != previous { changed = true }
+                return copy
+            }
+            if changed { pager.items = updated }
+        } catch {
+            // A transient score-feed failure must not blank the homepage or stop future polling.
+        }
+    }
+
+    private static func mergeLiveMatch(_ fresh: LiveMatchInfo, previous: LiveMatchInfo) -> LiveMatchInfo {
+        var value = fresh
+        value.home.logo = fresh.home.logo ?? previous.home.logo
+        value.away.logo = fresh.away.logo ?? previous.away.logo
+        value.league = fresh.league ?? previous.league
+        value.round = fresh.round ?? previous.round
+        value.homeScore = fresh.homeScore ?? previous.homeScore
+        value.awayScore = fresh.awayScore ?? previous.awayScore
+        value.matchDate = fresh.matchDate ?? previous.matchDate
+        value.kickoff = fresh.kickoff ?? previous.kickoff
+        value.statusText = fresh.statusText ?? previous.statusText
+        if fresh.status == "live" {
+            value.elapsedTime = fresh.elapsedTime ?? previous.elapsedTime
+        }
+        return value
     }
 
     private var chips: some View {
