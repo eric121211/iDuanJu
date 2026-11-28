@@ -755,19 +755,21 @@ struct JSVideoProvider: SiteProvider {
         let tags = PluginOut.strings(o["tags"])
         guard !ContentFilter.isBlocked([title] + tags) else { throw ProviderError.unsupported("该内容已被过滤") }
         let isLive = o["isLive"] as? Bool ?? false
-        let lines = ((o["lines"] as? [[String: Any]]) ?? []).prefix(20)
-        var eps: [HGEpisode] = []
-        if let line = lines.first {
-            let lineName = PluginOut.s(line["name"], max: 40)
-            for (i, e) in ((line["episodes"] as? [[String: Any]]) ?? []).prefix(3000).enumerated() {
+        let rawLines = ((o["lines"] as? [[String: Any]]) ?? []).prefix(20)
+        let playLines: [HGPlayLine] = rawLines.enumerated().compactMap { lineIndex, line in
+            let lineName = PluginOut.s(line["name"], max: 40).nonEmptyOr("线路 \(lineIndex + 1)")
+            let episodes = ((line["episodes"] as? [[String: Any]]) ?? []).prefix(3000).enumerated().compactMap { i, e -> HGEpisode? in
                 let id = PluginOut.s(e["id"], max: 2000)
-                guard !id.isEmpty else { continue }
+                guard !id.isEmpty else { return nil }
                 let episodeName = PluginOut.s(e["name"], max: 80)
-                eps.append(HGEpisode(ep: i + 1, vid: id, duration: e["duration"] as? Int ?? 0,
-                                     title: isLive ? episodeName : episodeName.nonEmptyOr("第\(i + 1)集"),
-                                     page: isLive ? nil : lineName))
+                return HGEpisode(ep: i + 1, vid: id, duration: e["duration"] as? Int ?? 0,
+                                 title: isLive ? episodeName : episodeName.nonEmptyOr("第\(i + 1)集"),
+                                 page: isLive ? nil : lineName)
             }
+            guard !episodes.isEmpty else { return nil }
+            return HGPlayLine(id: "plugin-line-\(lineIndex)", name: lineName, episodes: episodes)
         }
+        let eps = playLines.first?.episodes ?? []
         let cover = PluginOut.url(o["cover"])
         return HGSeriesDetail(source: source, seriesId: s.seriesId, title: title,
                               cover: cover.isEmpty ? s.cover : PluginMedia.ref(plugin: pluginID, url: cover, headers: PluginOut.headers(o["coverHeaders"]),
@@ -775,7 +777,7 @@ struct JSVideoProvider: SiteProvider {
                               desc: PluginOut.s(o["desc"], max: 4000), author: PluginOut.s(o["director"], max: 80).nilIfEmpty,
                               actors: PluginOut.strings(o["actors"]), onlineTime: 0, totalEps: eps.count, episodes: eps, tags: tags,
                               episodeLabel: isLive ? "直播线路" : (eps.count > 1 ? "共\(eps.count)集" : "长视频"),
-                              isLive: isLive)
+                              lines: playLines, isLive: isLive)
     }
 
     func resolve(_ s: HGSeries, _ ep: HGEpisode) async throws -> HGResolvedVideo {
