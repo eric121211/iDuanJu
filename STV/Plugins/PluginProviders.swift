@@ -783,9 +783,36 @@ struct JSVideoProvider: SiteProvider {
         let title = PluginOut.s(o["title"], max: 200).nonEmptyOr(s.title)
         let tags = PluginOut.strings(o["tags"])
         guard !ContentFilter.isBlocked([title] + tags) else { throw ProviderError.unsupported("该内容已被过滤") }
-        let lines = ((o["lines"] as? [[String: Any]]) ?? []).prefix(20)
+        let rawLines = ((o["lines"] as? [[String: Any]]) ?? []).prefix(20)
+        let cover = PluginOut.url(o["cover"])
+        let detailCover = cover.isEmpty ? s.cover : PluginMedia.ref(plugin: pluginID, url: cover, headers: PluginOut.headers(o["coverHeaders"]),
+                                                                      transform: PluginOut.mediaTransform(o["coverTransform"]))
+
+        // Live-match metadata is the explicit discriminator. Only this content type receives
+        // channel-list semantics; ordinary JS videos keep the legacy single-line mapping below.
+        if s.liveMatch != nil {
+            let liveLines: [HGPlayLine] = rawLines.enumerated().compactMap { lineIndex, line in
+                let lineName = PluginOut.s(line["name"], max: 40).nonEmptyOr("线路\(lineIndex + 1)")
+                let lineID = PluginOut.s(line["id"], max: 120).nonEmptyOr(lineName)
+                let channels = ((line["episodes"] as? [[String: Any]]) ?? []).prefix(3000).enumerated().compactMap { i, item -> HGEpisode? in
+                    let id = PluginOut.s(item["id"], max: 2000)
+                    guard !id.isEmpty else { return nil }
+                    let name = PluginOut.s(item["name"], max: 80).nonEmptyOr("频道\(i + 1)")
+                    return HGEpisode(ep: i + 1, vid: id, duration: 0, title: name, page: lineName)
+                }
+                guard !channels.isEmpty else { return nil }
+                return HGPlayLine(id: lineID, name: lineName, episodes: channels)
+            }
+            let channels = liveLines.first?.episodes ?? []
+            return HGSeriesDetail(source: source, seriesId: s.seriesId, title: title, cover: detailCover,
+                                  desc: PluginOut.s(o["desc"], max: 4000), author: nil,
+                                  actors: [], onlineTime: 0, totalEps: channels.count, episodes: channels, tags: tags,
+                                  episodeLabel: "直播频道", lines: liveLines, isLive: true)
+        }
+
+        // Preserve the existing ordinary-plugin detail behavior exactly.
         var eps: [HGEpisode] = []
-        if let line = lines.first {
+        if let line = rawLines.first {
             let lineName = PluginOut.s(line["name"], max: 40)
             for (i, e) in ((line["episodes"] as? [[String: Any]]) ?? []).prefix(3000).enumerated() {
                 let id = PluginOut.s(e["id"], max: 2000)
@@ -793,10 +820,7 @@ struct JSVideoProvider: SiteProvider {
                 eps.append(HGEpisode(ep: i + 1, vid: id, duration: e["duration"] as? Int ?? 0, title: PluginOut.s(e["name"], max: 80).nonEmptyOr("第\(i + 1)集"), page: lineName))
             }
         }
-        let cover = PluginOut.url(o["cover"])
-        return HGSeriesDetail(source: source, seriesId: s.seriesId, title: title,
-                              cover: cover.isEmpty ? s.cover : PluginMedia.ref(plugin: pluginID, url: cover, headers: PluginOut.headers(o["coverHeaders"]),
-                                                                                transform: PluginOut.mediaTransform(o["coverTransform"])),
+        return HGSeriesDetail(source: source, seriesId: s.seriesId, title: title, cover: detailCover,
                               desc: PluginOut.s(o["desc"], max: 4000), author: PluginOut.s(o["director"], max: 80).nilIfEmpty,
                               actors: PluginOut.strings(o["actors"]), onlineTime: 0, totalEps: eps.count, episodes: eps, tags: tags,
                               episodeLabel: eps.count > 1 ? "共\(eps.count)集" : "长视频")
