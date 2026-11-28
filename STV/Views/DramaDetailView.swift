@@ -204,6 +204,24 @@ struct DramaDetailView: View {
         }
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(title)
+                        .font(.system(size: 21, weight: .bold))
+                        .foregroundStyle(STVTheme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !d.tags.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(d.tags.prefix(4), id: \.self) { tag in
+                                Text(tag)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(STVTheme.secondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(STVTheme.glass, in: Capsule())
+                            }
+                        }
+                    }
+                }
                 VStack(spacing: 14) {
                     HStack {
                         Text(status)
