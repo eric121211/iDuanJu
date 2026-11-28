@@ -845,17 +845,25 @@ struct PosterArt: View {
 /// Full-width native score card for live sports items. Navigation remains the standard series route.
 struct LiveMatchCard: View {
     let series: HGSeries
+    private var match: LiveMatchInfo? { series.liveMatch }
+
     var body: some View {
         NavigationLink(value: Route.series(series)) {
             VStack(spacing: 10) {
+                if let league = match?.league, !league.isEmpty {
+                    HStack(spacing: 6) {
+                        Text(league).font(.system(size: 12, weight: .semibold)).foregroundStyle(STVTheme.text)
+                        if let round = match?.round, !round.isEmpty {
+                            Text(round).font(.system(size: 10, weight: .medium)).foregroundStyle(STVTheme.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
                 HStack {
                     HStack(spacing: 6) {
-                        Text(series.liveMatch?.statusText ?? statusLabel)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(statusColor)
-                        if series.liveMatch?.status == "live",
-                           let elapsed = series.liveMatch?.elapsedTime,
-                           !elapsed.isEmpty {
+                        Text(match?.statusText ?? statusLabel)
+                            .font(.system(size: 11, weight: .semibold)).foregroundStyle(statusColor)
+                        if match?.status == "live", let elapsed = match?.elapsedTime, !elapsed.isEmpty {
                             Text(elapsed.hasSuffix("'") || elapsed.hasSuffix("′") ? elapsed : "\(elapsed)′")
                                 .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
                                 .foregroundStyle(STVTheme.accentWarm)
@@ -863,23 +871,17 @@ struct LiveMatchCard: View {
                     }
                     Spacer()
                     HStack(spacing: 6) {
-                        if let date = series.liveMatch?.matchDate, !date.isEmpty {
-                            Text(date)
-                        }
-                        if let kickoff = series.liveMatch?.kickoff, !kickoff.isEmpty {
-                            Text(kickoff)
-                        }
+                        if let date = match?.matchDate, !date.isEmpty { Text(date) }
+                        if let kickoff = match?.kickoff, !kickoff.isEmpty { Text(kickoff) }
                     }
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(STVTheme.secondary)
-                    .lineLimit(1)
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(STVTheme.secondary).lineLimit(1)
                 }
                 HStack(spacing: 8) {
-                    team(series.liveMatch?.home, trailing: false)
+                    team(match?.home, trailing: false)
                     Spacer(minLength: 2)
                     score
                     Spacer(minLength: 2)
-                    team(series.liveMatch?.away, trailing: true)
+                    team(match?.away, trailing: true)
                 }
             }
             .padding(14)
@@ -893,35 +895,28 @@ struct LiveMatchCard: View {
     @ViewBuilder private func team(_ value: LiveMatchTeam?, trailing: Bool) -> some View {
         VStack(spacing: 6) {
             if let logo = value?.logo, !logo.isEmpty {
-                CoverView(url: logo, corner: 0, maxPixelSize: CoverPixels.thumb)
-                    .frame(width: 42, height: 42)
+                CoverView(url: logo, corner: 0, maxPixelSize: CoverPixels.thumb).frame(width: 42, height: 42)
             } else {
-                Image(systemName: "shield.fill").font(.system(size: 30)).foregroundStyle(STVTheme.tertiary)
-                    .frame(width: 42, height: 42)
+                Image(systemName: "shield.fill").font(.system(size: 30)).foregroundStyle(STVTheme.tertiary).frame(width: 42, height: 42)
             }
             Text(value?.name ?? "未知球队")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(STVTheme.text)
-                .lineLimit(1)
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(STVTheme.text).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: trailing ? .trailing : .leading)
         }
         .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private var score: some View {
-        if let match = series.liveMatch, let home = match.homeScore, let away = match.awayScore {
+        if let match, let home = match.homeScore, let away = match.awayScore {
             Text("\(home) : \(away)")
-                .font(.system(size: 25, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(STVTheme.text)
+                .font(.system(size: 25, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(STVTheme.text)
         } else {
-            Text("VS")
-                .font(.system(size: 17, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(STVTheme.text)
+            Text("VS").font(.system(size: 17, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(STVTheme.text)
         }
     }
 
     private var statusLabel: String {
-        switch series.liveMatch?.status {
+        switch match?.status {
         case "live": "LIVE"
         case "finished": "完场"
         default: "未开赛"
@@ -929,7 +924,7 @@ struct LiveMatchCard: View {
     }
 
     private var statusColor: Color {
-        switch series.liveMatch?.status {
+        switch match?.status {
         case "live": STVTheme.accentWarm
         case "finished": STVTheme.secondary
         default: STVTheme.tertiary
