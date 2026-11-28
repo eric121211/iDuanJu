@@ -693,38 +693,54 @@ struct JSVideoProvider: SiteProvider {
         guard !ContentFilter.isBlocked([title] + tags) else { return nil }
         let cover = PluginMedia.ref(plugin: pluginID, url: PluginOut.url(o["cover"]), headers: PluginOut.headers(o["coverHeaders"]),
                                     transform: PluginOut.mediaTransform(o["coverTransform"]))
-        let liveMatch: LiveMatchInfo? = {
-            guard let raw = o["liveMatch"] as? [String: Any],
-                  let homeRaw = raw["home"] as? [String: Any],
-                  let awayRaw = raw["away"] as? [String: Any] else { return nil }
-            let homeName = PluginOut.s(homeRaw["name"], max: 80)
-            let awayName = PluginOut.s(awayRaw["name"], max: 80)
-            guard !homeName.isEmpty, !awayName.isEmpty else { return nil }
-            func logo(_ team: [String: Any]) -> String? {
-                let url = PluginOut.url(team["logo"])
-                guard !url.isEmpty else { return nil }
-                return PluginMedia.ref(plugin: pluginID, url: url, headers: PluginOut.headers(team["logoHeaders"]))
-            }
-            let statusRaw = PluginOut.s(raw["status"], max: 20).lowercased()
-            let status = ["scheduled", "live", "finished"].contains(statusRaw) ? statusRaw : "scheduled"
-            let homeScore = raw["homeScore"] as? Int
-            let awayScore = raw["awayScore"] as? Int
-            let hasScore = homeScore.map { $0 >= 0 } == true && awayScore.map { $0 >= 0 } == true
-            return LiveMatchInfo(
-                home: LiveMatchTeam(name: homeName, logo: logo(homeRaw)),
-                away: LiveMatchTeam(name: awayName, logo: logo(awayRaw)),
-                homeScore: hasScore ? homeScore : nil,
-                awayScore: hasScore ? awayScore : nil,
-                status: status,
-                matchDate: PluginOut.s(raw["date"], max: 24).nilIfEmpty,
-                kickoff: PluginOut.s(raw["kickoff"], max: 24).nilIfEmpty,
-                statusText: PluginOut.s(raw["statusText"], max: 30).nilIfEmpty,
-                elapsedTime: PluginOut.s(raw["elapsedTime"], max: 16).nilIfEmpty
-            )
-        }()
+        let liveMatch = Self.parseLiveMatch(o["liveMatch"], pluginID: pluginID)
         return HGSeries(source: source, seriesId: id, title: title, cover: cover, subtitle: PluginOut.s(o["remarks"], max: 40).nilIfEmpty,
                         actors: PluginOut.strings(o["actors"]), orientation: (o["orientation"] as? String) == "portrait" ? "portrait" : nil, tags: tags,
                         liveMatch: liveMatch)
+    }
+
+    /// Parse the optional live-event payload shared by initial feeds and live refresh responses.
+    private static func parseLiveMatch(_ value: Any?, pluginID: String) -> LiveMatchInfo? {
+        guard let raw = value as? [String: Any],
+              let homeRaw = raw["home"] as? [String: Any],
+              let awayRaw = raw["away"] as? [String: Any] else { return nil }
+        let homeName = PluginOut.s(homeRaw["name"], max: 80)
+        let awayName = PluginOut.s(awayRaw["name"], max: 80)
+        guard !homeName.isEmpty, !awayName.isEmpty else { return nil }
+        func logo(_ team: [String: Any]) -> String? {
+            let url = PluginOut.url(team["logo"])
+            guard !url.isEmpty else { return nil }
+            return PluginMedia.ref(plugin: pluginID, url: url, headers: PluginOut.headers(team["logoHeaders"]))
+        }
+        let statusRaw = PluginOut.s(raw["status"], max: 20).lowercased()
+        let status = ["scheduled", "live", "finished"].contains(statusRaw) ? statusRaw : "scheduled"
+        let homeScore = raw["homeScore"] as? Int
+        let awayScore = raw["awayScore"] as? Int
+        let hasScore = homeScore.map { $0 >= 0 } == true && awayScore.map { $0 >= 0 } == true
+        return LiveMatchInfo(
+            home: LiveMatchTeam(name: homeName, logo: logo(homeRaw)),
+            away: LiveMatchTeam(name: awayName, logo: logo(awayRaw)),
+            league: PluginOut.s(raw["league"], max: 100).nilIfEmpty,
+            round: PluginOut.s(raw["round"], max: 60).nilIfEmpty,
+            homeScore: hasScore ? homeScore : nil,
+            awayScore: hasScore ? awayScore : nil,
+            status: status,
+            matchDate: PluginOut.s(raw["date"], max: 24).nilIfEmpty,
+            kickoff: PluginOut.s(raw["kickoff"], max: 24).nilIfEmpty,
+            statusText: PluginOut.s(raw["statusText"], max: 30).nilIfEmpty,
+            elapsedTime: PluginOut.s(raw["elapsedTime"], max: 16).nilIfEmpty
+        )
+    }
+
+    /// Optional plugin hook named liveMatch({id}) refreshes only match metadata.
+    /// It never reloads channel lines or touches the playback coordinator.
+    func refreshLiveMatch(_ series: HGSeries) async throws -> LiveMatchInfo? {
+        guard series.liveMatch != nil else { return nil }
+        let response = try await PluginRuntime.call(pluginID, "liveMatch", ["id": series.seriesId])
+        if response is NSNull { return nil }
+        let object = response as? [String: Any]
+        let payload = object?["liveMatch"] ?? response
+        return Self.parseLiveMatch(payload, pluginID: pluginID)
     }
 
     private func page(_ v: Any, _ p: Int) -> HGPage {
@@ -794,7 +810,7 @@ struct JSVideoProvider: SiteProvider {
         if s.liveMatch != nil {
             let liveLines: [HGPlayLine] = rawLines.enumerated().compactMap { lineIndex, line in
                 let lineName = PluginOut.s(line["name"], max: 40).nonEmptyOr("线路\(lineIndex + 1)")
-                let lineID = PluginOut.s(line["id"], max: 120).nonEmptyOr("live-line-\\(lineIndex + 1)-\\(lineName)")
+                let lineID = PluginOut.s(line["id"], max: 120).nonEmptyOr("live-line-\(lineIndex + 1)-\(lineName)")
                 let channels = ((line["episodes"] as? [[String: Any]]) ?? []).prefix(3000).enumerated().compactMap { i, item -> HGEpisode? in
                     let id = PluginOut.s(item["id"], max: 2000)
                     guard !id.isEmpty else { return nil }
