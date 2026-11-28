@@ -754,6 +754,7 @@ struct JSVideoProvider: SiteProvider {
         let title = PluginOut.s(o["title"], max: 200).nonEmptyOr(s.title)
         let tags = PluginOut.strings(o["tags"])
         guard !ContentFilter.isBlocked([title] + tags) else { throw ProviderError.unsupported("该内容已被过滤") }
+        let isLive = o["isLive"] as? Bool ?? false
         let lines = ((o["lines"] as? [[String: Any]]) ?? []).prefix(20)
         var eps: [HGEpisode] = []
         if let line = lines.first {
@@ -761,7 +762,10 @@ struct JSVideoProvider: SiteProvider {
             for (i, e) in ((line["episodes"] as? [[String: Any]]) ?? []).prefix(3000).enumerated() {
                 let id = PluginOut.s(e["id"], max: 2000)
                 guard !id.isEmpty else { continue }
-                eps.append(HGEpisode(ep: i + 1, vid: id, duration: e["duration"] as? Int ?? 0, title: PluginOut.s(e["name"], max: 80).nonEmptyOr("第\(i + 1)集"), page: lineName))
+                let episodeName = PluginOut.s(e["name"], max: 80)
+                eps.append(HGEpisode(ep: i + 1, vid: id, duration: e["duration"] as? Int ?? 0,
+                                     title: isLive ? episodeName : episodeName.nonEmptyOr("第\(i + 1)集"),
+                                     page: isLive ? nil : lineName))
             }
         }
         let cover = PluginOut.url(o["cover"])
@@ -770,7 +774,8 @@ struct JSVideoProvider: SiteProvider {
                                                                                 transform: PluginOut.mediaTransform(o["coverTransform"])),
                               desc: PluginOut.s(o["desc"], max: 4000), author: PluginOut.s(o["director"], max: 80).nilIfEmpty,
                               actors: PluginOut.strings(o["actors"]), onlineTime: 0, totalEps: eps.count, episodes: eps, tags: tags,
-                              episodeLabel: eps.count > 1 ? "共\(eps.count)集" : "长视频")
+                              episodeLabel: isLive ? "直播线路" : (eps.count > 1 ? "共\(eps.count)集" : "长视频"),
+                              isLive: isLive)
     }
 
     func resolve(_ s: HGSeries, _ ep: HGEpisode) async throws -> HGResolvedVideo {
