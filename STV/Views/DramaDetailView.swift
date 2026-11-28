@@ -116,7 +116,21 @@ struct DramaDetailView: View {
 
     var body: some View {
         Group {
-            if useTwoPane, let d = detail {
+            if series.liveMatch != nil {
+                if let d = detail {
+                    liveMatchDetail(d)
+                } else if let error {
+                    ErrorStateView(error: error) { Task { await load() } }.padding(.top, 72)
+                } else {
+                    VStack(spacing: 14) {
+                        ShimmerBlock(corner: 16).frame(height: 170)
+                        ShimmerBlock(corner: 8).frame(height: 18)
+                        ShimmerBlock(corner: 12).frame(height: 54)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 72)
+                }
+            } else if useTwoPane, let d = detail {
                 twoPane(d)
             } else if usePortraitEditorial, let d = detail {
                 ScrollView {
@@ -138,7 +152,7 @@ struct DramaDetailView: View {
         .ignoresSafeArea(edges: .top)
         .background(STVTheme.bg.ignoresSafeArea())
         .overlay(alignment: .top) { navBar }
-        .overlay(alignment: .bottom) { if !isTabletLayout { playBar } }
+        .overlay(alignment: .bottom) { if !isTabletLayout && series.liveMatch == nil { playBar } }
         .toolbar(.hidden, for: .navigationBar)
         .zoomDestination(series.id, ns)
         .navigationDestination(isPresented: $pushSheetPlay) {
@@ -162,6 +176,8 @@ struct DramaDetailView: View {
         .compatOnChange(of: detail?.episodes.count) { settle() }
         .task(id: detail?.seriesId) {
             guard let d = detail else { return }
+            // Live-match channel lists have their own detail UI; never query drama seasons for them.
+            if series.liveMatch != nil { return }
             if series.source.isTVBox {
                 return // lines and episodes come with the detail
             } else if series.source.isLongVideo {
@@ -170,6 +186,144 @@ struct DramaDetailView: View {
                 seasons = await SeasonStore.seasons(for: d, series: series)
             }
         }
+    }
+
+    /// Dedicated football-event detail. Ordinary drama/video details continue through the
+    /// existing phone / tablet layouts below without sharing this presentation path.
+    private func liveMatchDetail(_ d: HGSeriesDetail) -> some View {
+        let match = series.liveMatch
+        let status = match?.statusText?.isEmpty == false ? match!.statusText! : {
+            switch match?.status {
+            case "live": return "正在直播"
+            case "finished": return "比赛结束"
+            default: return "未开赛"
+            }
+        }()
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(spacing: 14) {
+                    HStack {
+                        Text(status)
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(match?.status == "live" ? STVTheme.accentWarm : STVTheme.secondary)
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 3) {
+                            if let date = match?.matchDate, !date.isEmpty {
+                                Text(date)
+                            }
+                            if let kickoff = match?.kickoff, !kickoff.isEmpty {
+                                Text(kickoff)
+                            }
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(STVTheme.secondary)
+                    }
+                    HStack(alignment: .center, spacing: 8) {
+                        liveMatchTeam(match?.home)
+                        Spacer(minLength: 0)
+                        VStack(spacing: 3) {
+                            if let home = match?.homeScore, let away = match?.awayScore {
+                                Text("\(home) : \(away)")
+                                    .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
+                            } else {
+                                Text("VS").font(.system(size: 21, weight: .bold, design: .rounded))
+                            }
+                            if match?.status == "live" {
+                                Text("LIVE").font(.system(size: 10, weight: .heavy)).foregroundStyle(STVTheme.accentWarm)
+                            }
+                        }
+                        .foregroundStyle(STVTheme.text)
+                        Spacer(minLength: 0)
+                        liveMatchTeam(match?.away)
+                    }
+                }
+                .padding(16)
+                .background(STVTheme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(STVTheme.cardBorder, lineWidth: 0.8))
+
+                if !d.desc.isEmpty {
+                    Text(d.desc)
+                        .font(.system(size: 13))
+                        .foregroundStyle(STVTheme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if d.lines.count > 1 {
+                    lineSection(d)
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    DSSectionHeader(title: "直播频道", note: episodes(d).isEmpty ? nil : "\(episodes(d).count) 个频道", inset: 0)
+                    if episodes(d).isEmpty {
+                        Text("暂无可用直播频道")
+                            .font(.system(size: 13))
+                            .foregroundStyle(STVTheme.tertiary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(16)
+                            .background(STVTheme.glass, in: RoundedRectangle(cornerRadius: 12))
+                    } else {
+                        ForEach(Array(episodes(d).enumerated()), id: \.element.id) { index, channel in
+                            NavigationLink(value: Route.play(series, index)) {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "play.circle.fill")
+                                        .font(.system(size: 23))
+                                        .foregroundStyle(STVTheme.accent)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(channel.title)
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundStyle(STVTheme.text)
+                                        if let group = channel.page, !group.isEmpty {
+                                            Text(group).font(.system(size: 11)).foregroundStyle(STVTheme.secondary)
+                                        }
+                                    }
+                                    Spacer()
+                                    Text("播放")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(STVTheme.accent)
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(STVTheme.tertiary)
+                                }
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 58)
+                                .background(STVTheme.card, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(STVTheme.cardBorder, lineWidth: 0.7))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(PressScale(scale: 0.98))
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 64)
+            .padding(.bottom, 44)
+            .frame(maxWidth: layout.detailMaxWidth)
+            .frame(maxWidth: .infinity)
+            .compatScrollContent()
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func liveMatchTeam(_ team: LiveMatchTeam?) -> some View {
+        VStack(spacing: 8) {
+            if let logo = team?.logo, !logo.isEmpty {
+                CoverView(url: logo, corner: 0, maxPixelSize: CoverPixels.thumb)
+                    .frame(width: 54, height: 54)
+            } else {
+                Image(systemName: "shield.fill")
+                    .font(.system(size: 38))
+                    .foregroundStyle(STVTheme.tertiary)
+                    .frame(width: 54, height: 54)
+            }
+            Text(team?.name ?? "球队")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(STVTheme.text)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var phone: some View {
