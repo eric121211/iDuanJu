@@ -832,7 +832,8 @@ struct JSVideoProvider: SiteProvider {
                     let id = PluginOut.s(item["id"], max: 2000)
                     guard !id.isEmpty else { return nil }
                     let name = PluginOut.s(item["name"], max: 80).nonEmptyOr("频道\(i + 1)")
-                    return HGEpisode(ep: i + 1, vid: id, duration: 0, title: name, page: lineName)
+                    // 直播线路名称由线路选择器展示；不要再写入频道页字段造成播放器重复显示。
+                    return HGEpisode(ep: i + 1, vid: id, duration: 0, title: name, page: nil)
                 }
                 guard !channels.isEmpty else { return nil }
                 return HGPlayLine(id: lineID, name: lineName, episodes: channels)
