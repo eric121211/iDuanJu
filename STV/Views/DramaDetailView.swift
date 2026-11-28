@@ -1,3 +1,6 @@
+import SwiftUI
+import UIKit
+
 private struct ConditionalDetailZoom: ViewModifier {
     let id: String
     let namespace: Namespace.ID?
@@ -11,9 +14,6 @@ private struct ConditionalDetailZoom: ViewModifier {
         }
     }
 }
-
-import SwiftUI
-import UIKit
 
 struct EpisodeRange: Hashable {
     let start: Int
