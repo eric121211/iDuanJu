@@ -88,6 +88,8 @@ struct LiveMatchInfo: Hashable, Codable {
     var matchDate: String? = nil
     var kickoff: String? = nil
     var statusText: String? = nil
+    /// Match clock supplied by the source, e.g. "23" or "45+2". Displayed only while live.
+    var elapsedTime: String? = nil
 }
 
 struct HGSeries: Identifiable, Hashable, Codable {
