@@ -192,13 +192,16 @@ struct DramaDetailView: View {
     /// existing phone / tablet layouts below without sharing this presentation path.
     private func liveMatchDetail(_ d: HGSeriesDetail) -> some View {
         let match = series.liveMatch
-        let status = match?.statusText?.isEmpty == false ? match!.statusText! : {
+        let status: String
+        if let statusText = match?.statusText, !statusText.isEmpty {
+            status = statusText
+        } else {
             switch match?.status {
-            case "live": return "正在直播"
-            case "finished": return "比赛结束"
-            default: return "未开赛"
+            case "live": status = "正在直播"
+            case "finished": status = "比赛结束"
+            default: status = "未开赛"
             }
-        }()
+        }
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(spacing: 14) {
