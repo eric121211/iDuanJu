@@ -94,24 +94,28 @@ struct CategoryView: View {
             ErrorStateView(error: e) { reload() }.padding(.top, 24)
         } else {
             let items = pager.items
-            LazyVGrid(columns: cols, spacing: 16) {
-                ForEach(Array(items.prefix(3).enumerated()), id: \.element.id) { i, s in
-                    PosterCellView(series: s, rank: i + 1)
-                }
-                if items.isEmpty && pager.isLoading { skeletonCells(3) }
-            }
-            .padding(.horizontal, 16).padding(.top, 18)
-            LazyVStack(spacing: 0) {
-                ForEach(Array(items.dropFirst(3).enumerated()), id: \.element.id) { i, s in
-                    VStack(spacing: 0) {
-                        if i > 0 { Hairline() }
-                        RankListRow(series: s, rank: i + 4)
+            if items.contains(where: { $0.liveMatch != nil }) {
+                NumberedGrid(items: items, numbered: true, hasMore: pager.hasMore, loading: pager.isLoading) { pager.loadMore() }
+            } else {
+                LazyVGrid(columns: cols, spacing: 16) {
+                    ForEach(Array(items.prefix(3).enumerated()), id: \.element.id) { i, s in
+                        PosterCellView(series: s, rank: i + 1)
                     }
-                    .onAppear { if i + 3 == items.count - 1, pager.hasMore, !pager.isLoading { pager.loadMore() } }
+                    if items.isEmpty && pager.isLoading { skeletonCells(3) }
                 }
-                footer
+                .padding(.horizontal, 16).padding(.top, 18)
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(items.dropFirst(3).enumerated()), id: \.element.id) { i, s in
+                        VStack(spacing: 0) {
+                            if i > 0 { Hairline() }
+                            RankListRow(series: s, rank: i + 4)
+                        }
+                        .onAppear { if i + 3 == items.count - 1, pager.hasMore, !pager.isLoading { pager.loadMore() } }
+                    }
+                    footer
+                }
+                .padding(.horizontal, 16).padding(.top, 12)
             }
-            .padding(.horizontal, 16).padding(.top, 12)
         }
     }
 
@@ -131,15 +135,19 @@ struct CategoryView: View {
             ErrorStateView(error: e) { reload() }.padding(.top, 24)
         } else if panel != nil {
             let items = pager.items
-            LazyVGrid(columns: cols, spacing: 16) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { i, s in
-                    PosterCellView(series: s, subtitle: DS.genres(s) ?? DS.heat(s))
-                        .onAppear { if i == items.count - 1, pager.hasMore, !pager.isLoading { pager.loadMore() } }
+            if items.contains(where: { $0.liveMatch != nil }) {
+                NumberedGrid(items: items, numbered: false, hasMore: pager.hasMore, loading: pager.isLoading) { pager.loadMore() }
+            } else {
+                LazyVGrid(columns: cols, spacing: 16) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { i, s in
+                        PosterCellView(series: s, subtitle: DS.genres(s) ?? DS.heat(s))
+                            .onAppear { if i == items.count - 1, pager.hasMore, !pager.isLoading { pager.loadMore() } }
+                    }
+                    if pager.isLoading { skeletonCells(items.isEmpty ? 6 : 3) }
                 }
-                if pager.isLoading { skeletonCells(items.isEmpty ? 6 : 3) }
+                .padding(.horizontal, 16).padding(.top, 16)
+                footer
             }
-            .padding(.horizontal, 16).padding(.top, 16)
-            footer
         }
     }
 
