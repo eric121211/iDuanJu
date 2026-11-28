@@ -185,7 +185,7 @@ struct DramaDetailView: View {
                 guard !Task.isCancelled else { return }
                 do {
                     if let updated = try await provider.refreshLiveMatch(series) {
-                        refreshedLiveMatch = updated
+                        refreshedLiveMatch = mergedLiveMatch(updated, previous: refreshedLiveMatch ?? series.liveMatch)
                     }
                 } catch {
                     // Keep the last known-good event data and retry on the next interval.
@@ -209,6 +209,24 @@ struct DramaDetailView: View {
 
     /// Dedicated football-event detail. Ordinary drama/video details continue through the
     /// existing phone / tablet layouts below without sharing this presentation path.
+    /// Merge partial source updates without erasing fields that the current endpoint does not provide.
+    private func mergedLiveMatch(_ incoming: LiveMatchInfo, previous: LiveMatchInfo?) -> LiveMatchInfo {
+        guard let previous else { return incoming }
+        return LiveMatchInfo(
+            home: LiveMatchTeam(name: incoming.home.name, logo: incoming.home.logo ?? previous.home.logo),
+            away: LiveMatchTeam(name: incoming.away.name, logo: incoming.away.logo ?? previous.away.logo),
+            league: incoming.league ?? previous.league,
+            round: incoming.round ?? previous.round,
+            homeScore: incoming.homeScore ?? previous.homeScore,
+            awayScore: incoming.awayScore ?? previous.awayScore,
+            status: incoming.status,
+            matchDate: incoming.matchDate ?? previous.matchDate,
+            kickoff: incoming.kickoff ?? previous.kickoff,
+            statusText: incoming.statusText ?? previous.statusText,
+            elapsedTime: incoming.elapsedTime ?? previous.elapsedTime
+        )
+    }
+
     private func liveMatchDetail(_ d: HGSeriesDetail) -> some View {
         let match = refreshedLiveMatch ?? series.liveMatch
         let status: String
