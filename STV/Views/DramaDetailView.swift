@@ -99,6 +99,7 @@ struct DramaDetailView: View {
 
     private var pinned: Bool { detailPinned }
     private var title: String { detail?.title ?? series.title }
+    private var isFootballLive: Bool { series.source.pluginID == "com.eric.idj.footballlive" }
 
     private var useTwoPane: Bool { layout.tier == .expanded && layout.isLandscape && detail != nil }
     private var usePortraitEditorial: Bool { !useTwoPane && !layout.isLandscape && layout.tier != .compact && detail != nil }
@@ -248,10 +249,12 @@ struct DramaDetailView: View {
     private var navBar: some View {
         LiquidGlassGroup(spacing: 12) {
             ZStack {
-                Text(title).dsFont(17, .semibold, relativeTo: .headline).foregroundStyle(STVTheme.text).lineLimit(1)
+                Text(title).dsFont(17, .semibold, relativeTo: .headline)
+                    .foregroundStyle(overArt ? .white : STVTheme.text).lineLimit(1)
                     .padding(.horizontal, 68)
-                    .opacity(pinned ? 1 : 0).offset(y: pinned ? 0 : 6)
-                    .accessibilityHidden(!pinned)
+                    .opacity((pinned || isFootballLive) ? 1 : 0)
+                    .offset(y: (pinned || isFootballLive) ? 0 : 6)
+                    .accessibilityHidden(!(pinned || isFootballLive))
                 HStack(spacing: 0) {
                     DSBackButton(tone: overArt ? .overlay : .glass) { dismiss() }
                     Spacer(minLength: 0)
