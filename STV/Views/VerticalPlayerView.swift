@@ -679,7 +679,9 @@ struct PlayerScreen: View {
     /// Keep transport and playback information visible when a landscape video is viewed
     /// in the portrait player layout; hiding the chrome would otherwise leave too little context.
     private var keepsChromeVisible: Bool {
-        !landscape && aspect > 1.0
+        // 横屏视频竖持时普通视频需要常驻控制栏；直播播放器仍按正常规则自动隐藏，
+        // 避免中央暂停按钮在竖屏直播画面上长期遮挡比赛。
+        !co.isLive && !landscape && aspect > 1.0
     }
 
     private var controlsVisible: Bool {
