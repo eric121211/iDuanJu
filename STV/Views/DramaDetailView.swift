@@ -255,17 +255,6 @@ struct DramaDetailView: View {
                 HStack(spacing: 0) {
                     DSBackButton(tone: overArt ? .overlay : .glass) { dismiss() }
                     Spacer(minLength: 0)
-                    ShareLink(item: shareText) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 16.5, weight: .semibold))
-                            .foregroundStyle(overArt ? .white : STVTheme.text)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                    }
-                    .liquidGlass(Circle(), tone: overArt ? .clear : .regular, interactive: true, onMedia: overArt)
-                    .buttonStyle(GlassPress())
-                    .accessibilityLabel("分享")
-                    .accessibilityIdentifier("detail.share")
                 }
             }
         }
@@ -277,11 +266,6 @@ struct DramaDetailView: View {
 
     /// Bars sit on the artwork (phone layout, before it scrolls away).
     private var overArt: Bool { !pinned && !isTabletLayout }
-
-    private var shareText: String {
-        let page = series.page.flatMap { $0.hasPrefix("http") ? "\n" + $0 : nil } ?? ""
-        return "《\(title)》 · \(series.source.label)\(page)"
-    }
 
     /// Sticky glass actions: play capsule + coral heart once the inline action row scrolls off-screen.
     private var playBar: some View {
