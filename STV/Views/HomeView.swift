@@ -1043,6 +1043,7 @@ private struct DynamicSiteFeed: View {
     @State private var selected = ""
     @StateObject private var pager = Pager()
     @State private var didLoad = false
+    @State private var isVisible = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -1094,11 +1095,14 @@ private struct DynamicSiteFeed: View {
         }
         // Live-event shelves refresh metadata in place. Keep the existing cards visible
         // while the first page is re-fetched; never reset pagination or reload playback data.
+        .onAppear { isVisible = true }
+        .onDisappear { isVisible = false }
         .task(id: selected) {
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: 30_000_000_000) }
                 catch { break }
                 guard !Task.isCancelled else { break }
+                guard isVisible else { continue }
                 await refreshLiveMatchMetadata()
             }
         }
@@ -1112,10 +1116,10 @@ private struct DynamicSiteFeed: View {
         let category = SiteCategory(id: selected, title: "", path: selected)
         do {
             let freshPage = try await provider.list(category, page: 1)
-            let freshByID = Dictionary(uniqueKeysWithValues: freshPage.items.compactMap { item -> (String, LiveMatchInfo)? in
-                guard let match = item.liveMatch else { return nil }
-                return (item.id, match)
-            })
+            var freshByID: [String: LiveMatchInfo] = [:]
+            for item in freshPage.items {
+                if let match = item.liveMatch { freshByID[item.id] = match }
+            }
             guard !Task.isCancelled else { return }
             var changed = false
             let updated = currentItems.map { item -> HGSeries in
