@@ -849,9 +849,18 @@ struct LiveMatchCard: View {
         NavigationLink(value: Route.series(series)) {
             VStack(spacing: 10) {
                 HStack {
-                    Text(series.liveMatch?.statusText ?? statusLabel)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(statusColor)
+                    HStack(spacing: 6) {
+                        Text(series.liveMatch?.statusText ?? statusLabel)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(statusColor)
+                        if series.liveMatch?.status == "live",
+                           let elapsed = series.liveMatch?.elapsedTime,
+                           !elapsed.isEmpty {
+                            Text(elapsed.hasSuffix("'") || elapsed.hasSuffix("′") ? elapsed : "\(elapsed)′")
+                                .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
+                                .foregroundStyle(STVTheme.accentWarm)
+                        }
+                    }
                     Spacer()
                     HStack(spacing: 6) {
                         if let date = series.liveMatch?.matchDate, !date.isEmpty {
