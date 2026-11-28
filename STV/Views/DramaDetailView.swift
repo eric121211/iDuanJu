@@ -224,9 +224,18 @@ struct DramaDetailView: View {
                 }
                 VStack(spacing: 14) {
                     HStack {
-                        Text(status)
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(match?.status == "live" ? STVTheme.accentWarm : STVTheme.secondary)
+                        HStack(spacing: 6) {
+                            Text(status)
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(match?.status == "live" ? STVTheme.accentWarm : STVTheme.secondary)
+                            if match?.status == "live",
+                               let elapsed = match?.elapsedTime,
+                               !elapsed.isEmpty {
+                                Text(elapsed.hasSuffix("'") || elapsed.hasSuffix("′") ? elapsed : "\(elapsed)′")
+                                    .font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit())
+                                    .foregroundStyle(STVTheme.accentWarm)
+                            }
+                        }
                         Spacer()
                         VStack(alignment: .trailing, spacing: 3) {
                             if let date = match?.matchDate, !date.isEmpty {
