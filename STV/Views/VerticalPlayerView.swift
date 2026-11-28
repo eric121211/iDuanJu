@@ -1472,8 +1472,18 @@ struct PlayerScreen: View {
             guard !d.episodes.isEmpty else { throw ProviderError.upstream(d.isLive ? "这个直播源没有频道" : "暂无可播放分集") }
             if d.isLive {
                 co.detail = d
-                let last = LiveHooks.lastChannel(series)?.index(in: d.episodes)
-                co.select(min(max(0, startIndex.map { LiveHooks.place($0, picked, in: d.episodes) } ?? last ?? 0), d.episodes.count - 1))
+                if series.liveMatch != nil {
+                    // Football plugin channels use the same player/live pipeline, while honoring
+                    // the line selected on the dedicated event detail page.
+                    co.adoptPreferredLine()
+                    let channels = co.episodes
+                    guard !channels.isEmpty else { throw ProviderError.upstream("这个赛事线路没有可用频道") }
+                    co.select(min(max(0, startIndex ?? 0), channels.count - 1))
+                } else {
+                    // Preserve the existing TVBox and other native live-source selection behavior.
+                    let last = LiveHooks.lastChannel(series)?.index(in: d.episodes)
+                    co.select(min(max(0, startIndex.map { LiveHooks.place($0, picked, in: d.episodes) } ?? last ?? 0), d.episodes.count - 1))
+                }
                 flashChrome()
                 return
             }
