@@ -718,7 +718,8 @@ struct JSVideoProvider: SiteProvider {
                 status: status,
                 matchDate: PluginOut.s(raw["date"], max: 24).nilIfEmpty,
                 kickoff: PluginOut.s(raw["kickoff"], max: 24).nilIfEmpty,
-                statusText: PluginOut.s(raw["statusText"], max: 30).nilIfEmpty
+                statusText: PluginOut.s(raw["statusText"], max: 30).nilIfEmpty,
+                elapsedTime: PluginOut.s(raw["elapsedTime"], max: 16).nilIfEmpty
             )
         }()
         return HGSeries(source: source, seriesId: id, title: title, cover: cover, subtitle: PluginOut.s(o["remarks"], max: 40).nilIfEmpty,
