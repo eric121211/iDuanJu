@@ -1439,9 +1439,15 @@ struct HomeShelf: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 10) {
                         ForEach(items) { s in
-                            PosterCellView(series: s, subtitle: DS.shelfMeta(s))
-                                .frame(width: landscape ? 200 : 112)
-                                .accessibilityIdentifier("home.card")
+                            if s.liveMatch != nil {
+                                LiveMatchCard(series: s)
+                                    .frame(width: 260)
+                                    .accessibilityIdentifier("home.card.live")
+                            } else {
+                                PosterCellView(series: s, subtitle: DS.shelfMeta(s))
+                                    .frame(width: landscape ? 200 : 112)
+                                    .accessibilityIdentifier("home.card")
+                            }
                         }
                     }
                     .padding(.horizontal, 16)
