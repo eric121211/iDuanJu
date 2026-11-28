@@ -793,7 +793,7 @@ struct JSVideoProvider: SiteProvider {
         if s.liveMatch != nil {
             let liveLines: [HGPlayLine] = rawLines.enumerated().compactMap { lineIndex, line in
                 let lineName = PluginOut.s(line["name"], max: 40).nonEmptyOr("线路\(lineIndex + 1)")
-                let lineID = PluginOut.s(line["id"], max: 120).nonEmptyOr(lineName)
+                let lineID = PluginOut.s(line["id"], max: 120).nonEmptyOr("live-line-\\(lineIndex + 1)-\\(lineName)")
                 let channels = ((line["episodes"] as? [[String: Any]]) ?? []).prefix(3000).enumerated().compactMap { i, item -> HGEpisode? in
                     let id = PluginOut.s(item["id"], max: 2000)
                     guard !id.isEmpty else { return nil }
