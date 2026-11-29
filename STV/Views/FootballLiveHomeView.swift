@@ -1166,7 +1166,7 @@ struct FootballMatchDetailView: View {
                     .accessibilityIdentifier("football.matchDataScroll")
                 } else {
                     ScrollView {
-                        emptyDetailCard("暂无可展示的比赛数据", "技术统计、文字直播和球员数据将在接口返回有效内容时显示")
+                        emptyDetailCard("暂无可展示的比赛数据", subtitle: "技术统计、文字直播和球员数据将在接口返回有效内容时显示")
                     }
                     .scrollIndicators(.hidden)
                 }
@@ -1183,7 +1183,7 @@ struct FootballMatchDetailView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                emptyDetailCard("暂无比赛数据", "正在等待赛事数据")
+                emptyDetailCard("暂无比赛数据", subtitle: "正在等待赛事数据")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
