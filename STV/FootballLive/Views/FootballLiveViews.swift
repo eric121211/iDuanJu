@@ -846,7 +846,7 @@ struct FootballMatchDetailView: View {
             .background(.ultraThinMaterial)
         }
         .toolbar(.hidden, for: .navigationBar)
-        .refreshable { await loadLiveSources() }
+        .refreshable { await loadLiveSources(force: true) }
         .onAppear {
             scheduler.configure(leagueSlugs: [], date: nil)
             scheduler.setForeground(scenePhase == .active)
@@ -925,7 +925,7 @@ struct FootballMatchDetailView: View {
                 Spacer()
                 if liveSourceAvailability == .allowed {
                     Button {
-                        Task { await loadLiveSources() }
+                        Task { await loadLiveSources(force: true) }
                     } label: {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 14, weight: .semibold))
@@ -951,6 +951,29 @@ struct FootballMatchDetailView: View {
             } else if footballPlugin?.enabled != true {
                 Text("足球直播插件已停用，请启用后重试")
                     .font(.footnote).foregroundStyle(.secondary)
+            } else if let series = liveSourceSeries, let sourceDetail = liveSourceDetail, !sourceDetail.lines.isEmpty {
+                // 线路可能很多（88 常见 10 条以上），保持原胶囊样式并按行自动换行。
+                ChipWrap(spacing: 8) {
+                    ForEach(sourceDetail.lines, id: \.id) { line in
+                        Button {
+                            PlayLinePrefs.set(line.id, for: series)
+                            appNavigationPath.wrappedValue.append(Route.play(series, 0))
+                        } label: {
+                            Text(line.name)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 13)
+                                .frame(height: 38)
+                                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Capsule())
+                                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.06)))
+                        }
+                        .buttonStyle(PressScale(scale: 0.97))
+                        .accessibilityIdentifier("football.liveLine.\(line.id)")
+                    }
+                }
+                .accessibilityIdentifier("football.liveLinesRow")
             } else if liveSourceLoading {
                 HStack(spacing: 10) {
                     ProgressView()
@@ -959,34 +982,9 @@ struct FootballMatchDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
             } else if let liveSourceError {
                 Text(liveSourceError).font(.footnote).foregroundStyle(.secondary)
-            } else if let series = liveSourceSeries, let sourceDetail = liveSourceDetail {
-                if sourceDetail.lines.isEmpty {
-                    Text("暂未匹配到本场赛事的直播线路")
-                        .font(.footnote).foregroundStyle(.secondary)
-                } else {
-                    // 线路可能很多（88 常见 10 条以上），保持原胶囊样式并按行自动换行。
-                    ChipWrap(spacing: 8) {
-                        ForEach(sourceDetail.lines, id: \.id) { line in
-                            Button {
-                                PlayLinePrefs.set(line.id, for: series)
-                                appNavigationPath.wrappedValue.append(Route.play(series, 0))
-                            } label: {
-                                Text(line.name)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .padding(.horizontal, 13)
-                                    .frame(height: 38)
-                                    .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Capsule())
-                                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.06)))
-                            }
-                            .buttonStyle(PressScale(scale: 0.97))
-                            .accessibilityIdentifier("football.liveLine.\(line.id)")
-                        }
-                    }
-                    .accessibilityIdentifier("football.liveLinesRow")
-                }
+            } else if liveSourceDetail != nil {
+                Text("暂未匹配到本场赛事的直播线路")
+                    .font(.footnote).foregroundStyle(.secondary)
             } else {
                 Text("暂无可用直播线路")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -999,7 +997,7 @@ struct FootballMatchDetailView: View {
 
 
 
-    private func loadLiveSources() async {
+    private func loadLiveSources(force: Bool = false) async {
         guard !liveSourceLoading else { return }
         switch liveSourceAvailability {
         case .notStarted, .kickoffUnknown:
@@ -1022,16 +1020,23 @@ struct FootballMatchDetailView: View {
             liveSourceSeries = nil
             return
         }
+        // 缓存优先：从播放器返回或重新进入详情页时先展示已有线路，不再清空重载。
+        if !force, let cached = FootballLivePluginBridge.cachedSource(for: currentMatch) {
+            liveSourceSeries = cached.series
+            liveSourceDetail = cached.detail
+            liveSourceError = nil
+            if Date().timeIntervalSince(cached.savedAt) < FootballLivePluginBridge.cacheLifetime { return }
+        }
         liveSourceLoading = true
         liveSourceError = nil
-        liveSourceSeries = nil
-        liveSourceDetail = nil
         defer { liveSourceLoading = false }
         do {
-            let result = try await FootballLivePluginBridge.fetchDetail(for: currentMatch)
+            let result = try await FootballLivePluginBridge.fetchDetail(for: currentMatch, forceRefresh: force)
             try Task.checkCancellation()
             liveSourceSeries = result.series
             liveSourceDetail = result.detail
+            // 播放器会走 Catalog.detail，写入后点线路不再重复请求插件。
+            Catalog.primeDetail(result.detail, for: result.series)
         } catch is CancellationError {
             return
         } catch {
