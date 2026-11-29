@@ -1508,10 +1508,14 @@ struct FootballMatchDetailView: View {
                             eventTimelineMarker(event)
                             eventCard(event, alignment: .leading, textAlignment: .leading)
                         } else {
-                            eventCard(event, alignment: .center, textAlignment: .center)
-                                .frame(maxWidth: .infinity)
-                            eventTimelineMarker(event)
-                            Color.clear.frame(maxWidth: .infinity)
+                            // 无法归属主客队的事件采用独立居中布局：时间节点仍落在中轴，
+                            // 事件卡片放在节点下方并横跨内容区，避免被挤到中轴左侧。
+                            VStack(spacing: 6) {
+                                eventTimelineMarker(event)
+                                eventCard(event, alignment: .center, textAlignment: .center)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .frame(maxWidth: .infinity)
                         }
                     }
                     .padding(.vertical, 6)
