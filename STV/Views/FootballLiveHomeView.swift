@@ -911,6 +911,7 @@ struct FootballMatchDetailView: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("比赛详情")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonDisplayMode(.minimal)
         .toolbar(.visible, for: .navigationBar)
         .refreshable {
             async let detailRefresh: Void = loadDetail(force: true)
@@ -1022,30 +1023,20 @@ struct FootballMatchDetailView: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 88, maximum: 120), spacing: 8)], spacing: 8) {
                         ForEach(sourceDetail.lines, id: \.id) { line in
                             Button {
-                                // Set the preferred source synchronously before presenting the player.
-                                // Avoid NavigationLink + simultaneousGesture ordering races.
+                                // Save the selected line before pushing the player route.
                                 PlayLinePrefs.set(line.id, for: series)
                                 appNavigationPath.wrappedValue.append(Route.play(series, 0))
                             } label: {
-                                VStack(spacing: 7) {
-                                    Image(systemName: "play.fill")
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundStyle(Color.accentColor)
-                                    Text(line.name)
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                        .multilineTextAlignment(.center)
-                                        .lineLimit(2)
-                                        .frame(maxWidth: .infinity, minHeight: 30)
-                                    Text("播放")
-                                        .font(.caption2.weight(.medium))
-                                        .foregroundStyle(Color.accentColor)
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 78)
-                                .padding(.horizontal, 6).padding(.vertical, 8)
-                                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.primary.opacity(0.06)))
-                                .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                Text(line.name)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(2)
+                                    .frame(maxWidth: .infinity, minHeight: 42)
+                                    .padding(.horizontal, 8)
+                                    .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.primary.opacity(0.06)))
+                                    .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                             }
                             .buttonStyle(PressScale(scale: 0.97))
                             .accessibilityIdentifier("football.liveLine.\(line.id)")
@@ -1569,7 +1560,7 @@ struct FootballMatchDetailView: View {
 
     private func eventIcon(_ kind: FootballLiveEventKind) -> String {
         switch kind {
-        case .goal: "sportscourt.fill"
+        case .goal: "soccerball"
         case .ownGoal: "arrow.uturn.backward"
         case .yellowCard, .redCard: "rectangle.fill"
         case .substitution: "arrow.left.arrow.right"
