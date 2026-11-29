@@ -169,10 +169,6 @@ private struct FootballMatchCard: View {
                         Text("未开始")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        Text(match.kickoffAt?.formatted(date: .abbreviated, time: .shortened) ?? "开赛时间待定")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
                     } else {
                         HStack(spacing: 8) {
                             Text(match.homeScore.map(String.init) ?? "–")
@@ -180,9 +176,13 @@ private struct FootballMatchCard: View {
                             Text(match.awayScore.map(String.init) ?? "–")
                         }
                         .font(.system(size: 27, weight: .bold, design: .rounded).monospacedDigit())
-                        Text(match.displayClock ?? match.kickoffAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "时间待定")
+                        Text(match.displayClock ?? statusText(match))
                             .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                     }
+                    Text(match.kickoffAt?.formatted(date: .abbreviated, time: .shortened) ?? "开赛时间待定")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
                 .frame(minWidth: 90)
                 teamColumn(match.awayTeam)
