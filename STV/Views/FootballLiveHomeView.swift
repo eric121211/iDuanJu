@@ -217,6 +217,27 @@ struct FootballLiveHomeView: View {
                     }
                 }
 
+                HStack(alignment: .firstTextBaseline) {
+                    Text("赛事列表")
+                        .font(.headline.weight(.bold))
+                    Spacer()
+                    Text("当前筛选 \(visibleMatches.count) 场")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    let liveCount = visibleMatches.filter {
+                        [.live, .halftime, .extraTime, .penalties].contains($0.state)
+                    }.count
+                    if liveCount > 0 {
+                        HStack(spacing: 4) {
+                            Circle().fill(Color.red).frame(width: 6, height: 6)
+                            Text("\(liveCount) 场进行中")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.red)
+                        }
+                    }
+                }
+                .padding(.top, 2)
+
                 if store.isLoading && store.matches.isEmpty {
                     ProgressView("正在加载赛事…").frame(maxWidth: .infinity).padding(.vertical, 48)
                 } else if visibleMatches.isEmpty {
