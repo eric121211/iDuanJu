@@ -32,6 +32,7 @@ enum FootballLiveEventKind: String, Codable, Sendable {
     case substitution
     case penalty
     case ownGoal
+    case stoppageTime
     case other
 }
 

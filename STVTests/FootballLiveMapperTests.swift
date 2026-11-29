@@ -262,7 +262,7 @@ final class FootballLiveMapperTests: XCTestCase {
         let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data(json.utf8))
         let detail = ESPNFootballDetailMapper.map(dto, eventID: "event-filter")
         XCTAssertEqual(
-            detail.events.map(\\.kind),
+            detail.events.map(\.kind),
             [.goal, .redCard, .yellowCard, .substitution, .stoppageTime]
         )
         XCTAssertEqual(detail.events.first?.id, "goal-1", "keyEvents and plays must be deduplicated")

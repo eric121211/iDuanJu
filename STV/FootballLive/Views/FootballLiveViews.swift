@@ -914,7 +914,6 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceError: String?
     @State private var selectedDetailTab: FootballDetailTab = .matchData
     @State private var isScoreHeaderCompact = false
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.appNavigationPath) private var appNavigationPath
 
     init(match: FootballLiveMatch, store: FootballLiveStore) {
