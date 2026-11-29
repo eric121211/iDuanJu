@@ -20,7 +20,7 @@ private enum FootballLeagueCatalog {
         .init(slug: "uefa.europa", name: "欧联", region: "洲际赛事"),
         .init(slug: "fifa.world", name: "世界杯", region: "国家队"),
         .init(slug: "usa.1", name: "美职联", region: "美洲"),
-        .init(slug: "chn.1", name: "中超", region: "亚洲")
+        .init(slug: "chn.1", name: "中超（待验证）", region: "亚洲")
     ]
 
     static let defaultEnabled = [
