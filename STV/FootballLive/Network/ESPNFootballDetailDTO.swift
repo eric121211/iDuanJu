@@ -234,6 +234,7 @@ enum ESPNFootballDetailMapper {
                       let name = athlete.displayName ?? athlete.fullName else { continue }
                 let playerID = athlete.id ?? "\(teamID)-\(name)"
                 if var existing = playerMap[playerID] {
+                    existing.teamID = existing.teamID ?? teamID
                     if let starter = row.starter { existing.isStarter = starter }
                     if existing.position == nil {
                         existing.position = row.position?.displayName ?? row.position?.abbreviation
