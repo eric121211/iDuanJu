@@ -142,6 +142,13 @@ final class FootballLiveStore: ObservableObject {
 
     func match(id: String) -> FootballLiveMatch? { matches.first { $0.id == id } }
 
+    static func matches(onLocalDate date: Date, from matches: [FootballLiveMatch], calendar: Calendar = .current) -> [FootballLiveMatch] {
+        matches.filter { match in
+            guard let kickoff = match.kickoffAt else { return true }
+            return calendar.isDate(kickoff, inSameDayAs: date)
+        }
+    }
+
     static func makeCacheKey(slugs: [String], date: Date?) -> String {
         let sorted = Array(Set(slugs)).sorted().joined(separator: ",")
         guard let date else { return sorted + "|all" }
