@@ -52,9 +52,13 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
 
     /// One-shot, user-triggered probe. It does not alter normal scoreboard requests or cached data.
     func diagnoseChineseLanguage(leagueSlug: String = "eng.1") async -> String {
-        guard Self.isValidLeagueSlug(leagueSlug), let host = hosts.first else {
+        guard Self.isValidLeagueSlug(leagueSlug) else {
+            return "诊断失败：联赛标识无效。"
+        }
+        guard !hosts.isEmpty else {
             return "诊断失败：ESPN 服务地址不可用。"
         }
+
         let variants: [(String, String?, String?)] = [
             ("默认", nil, nil),
             ("lang=zh", "zh", nil),
@@ -63,55 +67,98 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
             ("lang=zh&region=cn", "zh", "cn")
         ]
         var lines = ["ESPN 中文参数实测（\(leagueSlug)）"]
+
         for (label, language, region) in variants {
-            do {
-                var request = try Self.makeRequest(host: host, leagueSlug: leagueSlug, date: nil)
-                if var components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false) {
+            var variantResult: String?
+            var lastFailure = "所有备用域名均请求失败"
+
+            for (hostIndex, host) in hosts.enumerated() {
+                do {
+                    var request = try Self.makeRequest(host: host, leagueSlug: leagueSlug, date: nil)
+                    guard let originalURL = request.url,
+                          var components = URLComponents(url: originalURL, resolvingAgainstBaseURL: false) else {
+                        throw ESPNFootballProviderError.invalidResponse
+                    }
+
                     var items = components.queryItems ?? []
-                    if let language { items.append(URLQueryItem(name: "lang", value: language)) }
-                    if let region { items.append(URLQueryItem(name: "region", value: region)) }
+                    if let language {
+                        items.removeAll { $0.name == "lang" }
+                        items.append(URLQueryItem(name: "lang", value: language))
+                    }
+                    if let region {
+                        items.removeAll { $0.name == "region" }
+                        items.append(URLQueryItem(name: "region", value: region))
+                    }
                     components.queryItems = items
-                    guard let url = components.url else { throw ESPNFootballProviderError.invalidResponse }
+                    guard let url = components.url else {
+                        throw ESPNFootballProviderError.invalidResponse
+                    }
                     request.url = url
+                    request.timeoutInterval = 15
+
+                    let (data, response) = try await session.data(for: request)
+                    guard let http = response as? HTTPURLResponse else {
+                        throw ESPNFootballProviderError.invalidResponse
+                    }
+                    guard (200..<300).contains(http.statusCode) else {
+                        lastFailure = "HTTP \(http.statusCode)（\(host.host ?? "未知域名")）"
+                        continue
+                    }
+                    guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          let events = root["events"] as? [[String: Any]],
+                          let event = events.first else {
+                        variantResult = "\(label)：HTTP 200，但未找到赛事数据（\(host.host ?? "未知域名")）"
+                        break
+                    }
+
+                    let competition = (event["competitions"] as? [[String: Any]])?.first
+                    let competitors = competition?["competitors"] as? [[String: Any]] ?? []
+                    let teams = competitors.compactMap { competitor -> String? in
+                        guard let team = competitor["team"] as? [String: Any] else { return nil }
+                        let names = ["displayName", "shortDisplayName", "name", "abbreviation"]
+                            .compactMap { team[$0] as? String }
+                            .filter { !$0.isEmpty }
+                        return names.isEmpty ? nil : names.joined(separator: " / ")
+                    }
+                    let status = competition?["status"] as? [String: Any]
+                    let statusType = status?["type"] as? [String: Any]
+                    let league = event["season"] as? [String: Any]
+                    let values = [
+                        event["name"] as? String,
+                        event["shortName"] as? String,
+                        event["week"] as? [String: Any]
+                            .flatMap { $0["text"] as? String },
+                        competition?["name"] as? String,
+                        competition?["shortName"] as? String,
+                        league?["name"] as? String,
+                        teams.joined(separator: " | "),
+                        statusType?["description"] as? String,
+                        statusType?["detail"] as? String,
+                        statusType?["shortDetail"] as? String
+                    ].compactMap { $0 }.filter { !$0.isEmpty }
+
+                    let chinese = values.contains { value in
+                        value.unicodeScalars.contains {
+                            let scalar = Int($0.value)
+                            return (0x3400...0x4DBF).contains(scalar) ||
+                                   (0x4E00...0x9FFF).contains(scalar) ||
+                                   (0xF900...0xFAFF).contains(scalar)
+                        }
+                    }
+                    let hostLabel = host.host ?? "未知域名"
+                    let hostNote = hostIndex > 0 ? "（备用域名）" : ""
+                    variantResult = "\(label)：HTTP 200，\(chinese ? "检测到中文" : "未检测到中文")；\(hostLabel)\(hostNote)"
+                    variantResult! += "\n  " + (values.isEmpty ? "关键字段为空" : values.joined(separator: " | "))
+                    break
+                } catch {
+                    lastFailure = "\(error.localizedDescription)（\(host.host ?? "未知域名")）"
                 }
-                request.timeoutInterval = 15
-                let (data, response) = try await session.data(for: request)
-                guard let http = response as? HTTPURLResponse else {
-                    lines.append("\(label)：无效 HTTP 响应")
-                    continue
-                }
-                guard (200..<300).contains(http.statusCode) else {
-                    lines.append("\(label)：HTTP \(http.statusCode)")
-                    continue
-                }
-                guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let events = root["events"] as? [[String: Any]],
-                      let event = events.first else {
-                    lines.append("\(label)：HTTP 200，但未找到赛事数据")
-                    continue
-                }
-                let competition = ((event["competitions"] as? [[String: Any]])?.first)
-                let competitors = competition?["competitors"] as? [[String: Any]] ?? []
-                let teams = competitors.compactMap { ($0["team"] as? [String: Any])?["displayName"] as? String }
-                let status = competition?["status"] as? [String: Any]
-                let statusType = status?["type"] as? [String: Any]
-                let values = [
-                    event["name"] as? String,
-                    competition?["name"] as? String,
-                    teams.joined(separator: " / "),
-                    statusType?["description"] as? String,
-                    statusType?["detail"] as? String
-                ].compactMap { $0 }.filter { !$0.isEmpty }
-                let chinese = values.contains { value in
-                    value.unicodeScalars.contains { (0x4E00...0x9FFF).contains(Int($0.value)) }
-                }
-                lines.append("\(label)：HTTP 200，\(chinese ? "检测到中文" : "未检测到中文")")
-                lines.append("  " + (values.isEmpty ? "关键字段为空" : values.joined(separator: " | ")))
-            } catch {
-                lines.append("\(label)：请求失败（\(error.localizedDescription)）")
             }
+
+            lines.append(variantResult ?? "\(label)：请求失败，\(lastFailure)")
         }
-        lines.append("说明：本次只探测比分列表字段；HTTP 200 不代表中文参数生效。")
+
+        lines.append("说明：本测试逐个尝试 ESPN 域名，成功后停止切换。中文检测仅代表返回字段中出现汉字，无法单凭响应证明服务端接受或应用了 lang/region 参数；本次也只检测比分列表字段。")
         return lines.joined(separator: "\n")
     }
 
