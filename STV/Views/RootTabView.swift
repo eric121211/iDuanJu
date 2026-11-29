@@ -18,12 +18,19 @@ struct RootTabView: View {
     @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
     @State private var tabBarHidden = false
     @State private var restoreTask: Task<Void, Never>?
+    @AppStorage("stv.home.showFootballLive") private var showFootballLive = true
 
-    static let items: [(String, String)] = [("首页", "house.fill"), ("TVBox", "tv.fill"),
-                                            ("找剧", "square.grid.2x2.fill"), ("我的", "person.crop.circle.fill"), ("足球", "sportscourt.fill")]
+    static let allItems: [(Int, String, String)] = [
+        (0, "首页", "house.fill"),
+        (1, "TVBox", "tv.fill"),
+        (2, "找剧", "square.grid.2x2.fill"),
+        (3, "我的", "person.crop.circle.fill"),
+        (4, "赛事", "sportscourt.fill")
+    ]
     var body: some View {
         GeometryReader { geo in
             let metrics = LayoutMetrics(width: geo.size.width, height: geo.size.height)
+            let navItems = Self.allItems.filter { $0.0 != 4 || showFootballLive }
             let showNav = paths[tab].isEmpty
             let showBottomBar = showNav && !metrics.useRail && !tabBarHidden
             HStack(spacing: 0) {
@@ -31,7 +38,7 @@ struct RootTabView: View {
                 // the layout of all six navigation stacks.
                 Group {
                     if showNav && metrics.useRail {
-                        GlassNavigationRail(selection: $tab, items: Self.items) { i in
+                        GlassNavigationRail(selection: $tab, items: navItems) { i in
                             if i == tab { paths[i] = NavigationPath() }
                         }
                         .transition(.move(edge: .leading).combined(with: .opacity))
@@ -76,7 +83,7 @@ struct RootTabView: View {
                 .overlay(alignment: .bottom) {
                     Group {
                         if showBottomBar {
-                            GlassTabBar(selection: $tab, items: Self.items) { i in
+                            GlassTabBar(selection: $tab, items: navItems) { i in
                                 if i == tab { paths[i] = NavigationPath() }
                             }
                             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -87,6 +94,11 @@ struct RootTabView: View {
                 .compatOnChange(of: tab) { _ in
                     restoreTask?.cancel()
                     tabBarHidden = false
+                }
+                .compatOnChange(of: showFootballLive) { enabled in
+                    if !enabled && tab == 4 {
+                        tab = 0
+                    }
                 }
                 .compatOnChange(of: showNav) { visible in
                     if !visible {
@@ -126,7 +138,7 @@ private struct Stack<V: View>: View {
 struct GlassTabBar: View {
     static let clearance: CGFloat = 72
     @Binding var selection: Int
-    let items: [(String, String)]
+    let items: [(Int, String, String)]
     var searchTag: Int? = nil
     var onReselect: (Int) -> Void = { _ in }
     @Namespace private var ns
@@ -135,8 +147,8 @@ struct GlassTabBar: View {
             HStack(spacing: 10) {
                 HStack(spacing: 4) {
                     ForEach(items.indices, id: \.self) { i in
-                        NavBarItem(title: items[i].0, symbol: items[i].1, on: i == selection, height: 48, ns: ns) { pick(i) }
-                            .accessibilityIdentifier("tab.\(i)")
+                        NavBarItem(title: items[i].1, symbol: items[i].2, on: items[i].0 == selection, height: 48, ns: ns) { pick(items[i].0) }
+                            .accessibilityIdentifier("tab.\(items[i].0)")
                     }
                 }
                 .padding(6)
@@ -209,7 +221,7 @@ private struct NavSearchButton: View {
 /// Vertical floating glass navigation rail for Expanded iPad / Stage Manager widths (>= 840pt).
 struct GlassNavigationRail: View {
     @Binding var selection: Int
-    let items: [(String, String)]
+    let items: [(Int, String, String)]
     var searchTag: Int? = nil
     var onReselect: (Int) -> Void = { _ in }
     @Namespace private var ns
@@ -221,8 +233,8 @@ struct GlassNavigationRail: View {
                 }
                 VStack(spacing: 6) {
                     ForEach(items.indices, id: \.self) { i in
-                        NavBarItem(title: items[i].0, symbol: items[i].1, on: i == selection, height: 56, ns: ns) { pick(i) }
-                            .accessibilityIdentifier("tab.\(i)")
+                        NavBarItem(title: items[i].1, symbol: items[i].2, on: items[i].0 == selection, height: 56, ns: ns) { pick(items[i].0) }
+                            .accessibilityIdentifier("tab.\(items[i].0)")
                     }
                 }
                 .padding(6)
