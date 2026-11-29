@@ -1558,15 +1558,6 @@ struct FootballMatchDetailView: View {
                 }
             }
 
-            let description = event.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !description.isEmpty && description.localizedCaseInsensitiveCompare(eventFallback(event.kind)) != .orderedSame {
-                Text(description)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .multilineTextAlignment(textAlignment)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
             if !event.playerNames.isEmpty {
                 Text(event.playerNames.joined(separator: " · "))
                     .font(.caption)
