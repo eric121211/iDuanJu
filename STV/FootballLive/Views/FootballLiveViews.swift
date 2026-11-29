@@ -1497,22 +1497,22 @@ struct FootballMatchDetailView: View {
             }
 
             VStack(spacing: 10) {
-                ForEach(Array(sortedEvents.enumerated()), id: \.element.id) { _, event in
+                ForEach(Array(sortedEvents.enumerated()), id: \.element.id) { sortedIndex, event in
                     if event.teamID == currentMatch.homeTeam.id {
                         HStack(alignment: .center, spacing: 7) {
                             eventCard(event, alignment: .trailing, textAlignment: .trailing)
-                            eventTimelineMarker(event)
+                            eventTimelineMarker(event, isFirst: sortedIndex == 0, isLast: sortedIndex == sortedEvents.count - 1)
                             Color.clear.frame(maxWidth: .infinity)
                         }
                     } else if event.teamID == currentMatch.awayTeam.id {
                         HStack(alignment: .center, spacing: 7) {
                             Color.clear.frame(maxWidth: .infinity)
-                            eventTimelineMarker(event)
+                            eventTimelineMarker(event, isFirst: sortedIndex == 0, isLast: sortedIndex == sortedEvents.count - 1)
                             eventCard(event, alignment: .leading, textAlignment: .leading)
                         }
                     } else {
                         VStack(spacing: 6) {
-                            eventTimelineMarker(event)
+                            eventTimelineMarker(event, isFirst: sortedIndex == 0, isLast: sortedIndex == sortedEvents.count - 1)
                             eventCard(event, alignment: .center, textAlignment: .center)
                                 .frame(maxWidth: .infinity)
                         }
@@ -1524,13 +1524,25 @@ struct FootballMatchDetailView: View {
         .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    private func eventTimelineMarker(_ event: FootballLiveEvent) -> some View {
-        VStack(spacing: 5) {
+    private func eventTimelineMarker(
+        _ event: FootballLiveEvent,
+        isFirst: Bool,
+        isLast: Bool
+    ) -> some View {
+        VStack(spacing: 0) {
+            if !isFirst {
+                Rectangle()
+                    .fill(Color.secondary.opacity(0.28))
+                    .frame(width: 2, height: 12)
+            }
+
             Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—")
                 .font(.caption2.weight(.bold).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
+                .padding(.vertical, 4)
+
             ZStack {
                 Circle().fill(eventColor(event.kind).opacity(0.15))
                 Image(systemName: eventIcon(event.kind))
@@ -1539,6 +1551,12 @@ struct FootballMatchDetailView: View {
             }
             .frame(width: 30, height: 30)
             .overlay(Circle().strokeBorder(eventColor(event.kind).opacity(0.22), lineWidth: 1))
+
+            if !isLast {
+                Rectangle()
+                    .fill(Color.secondary.opacity(0.28))
+                    .frame(width: 2, height: 12)
+            }
         }
         .frame(width: 52)
         .accessibilityElement(children: .combine)
