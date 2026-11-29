@@ -726,6 +726,7 @@ struct PlayerScreen: View {
             LiquidGlassGroup(spacing: 12) {
                 HStack(spacing: 12) {
                     PlayerIconButton(symbol: "chevron.left", label: "返回") { exitPlayer() }
+                        .accessibilityIdentifier("player.back")
                     Spacer()
                     PlayerIconCluster {
                         PlayerClusterIcon(symbol: "pip.enter", label: "画中画") { co.togglePiP() }
@@ -873,6 +874,7 @@ struct PlayerScreen: View {
             LiquidGlassGroup(spacing: 10) {
                 HStack(spacing: 10) {
                     PlayerIconButton(symbol: "chevron.left", label: "返回") { exitPlayer() }
+                        .accessibilityIdentifier("player.back")
                         .opacity(dim).modifier(ChromeFade(on: chrome))
                     if let i = co.current, co.episodes.indices.contains(i) {
                         VStack(alignment: .leading, spacing: 0) {
