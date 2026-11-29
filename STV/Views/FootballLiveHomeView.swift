@@ -522,6 +522,13 @@ private enum FootballDetailTab: String, CaseIterable {
     case commentary = "文字直播"
 }
 
+private struct FootballDetailTopScrollOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
 @MainActor
 struct FootballMatchDetailView: View {
     let match: FootballLiveMatch
@@ -535,6 +542,7 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceLoading = false
     @State private var liveSourceError: String?
     @State private var selectedDetailTab: FootballDetailTab = .matchData
+    @State private var topRegionCollapsed = false
     @State private var showLivePlayer = false
 
     init(match: FootballLiveMatch, store: FootballLiveStore) {
@@ -561,9 +569,27 @@ struct FootballMatchDetailView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 4)
                     .padding(.bottom, 8)
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: FootballDetailTopScrollOffsetKey.self,
+                                value: proxy.frame(in: .named("football.detail.topScroll")).minY
+                            )
+                        }
+                    }
+                }
+                .coordinateSpace(name: "football.detail.topScroll")
+                .onPreferenceChange(FootballDetailTopScrollOffsetKey.self) { offset in
+                    if !topRegionCollapsed && offset < -90 {
+                        withAnimation(.easeInOut(duration: 0.22)) { topRegionCollapsed = true }
+                    } else if topRegionCollapsed && offset > -30 {
+                        withAnimation(.easeInOut(duration: 0.22)) { topRegionCollapsed = false }
+                    }
                 }
                 .scrollIndicators(.hidden)
-                .frame(height: min(max(geometry.size.height * 0.40, 170), 340))
+                .frame(height: topRegionCollapsed
+                    ? min(max(geometry.size.height * 0.22, 140), 190)
+                    : min(max(geometry.size.height * 0.40, 170), 340))
                 .refreshable {
                     async let detailRefresh: Void = loadDetail(force: true)
                     async let sourceRefresh: Void = loadLiveSources()
