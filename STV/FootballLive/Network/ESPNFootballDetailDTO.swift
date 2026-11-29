@@ -115,7 +115,7 @@ struct ESPNFootballDetailDTO: Decodable {
             }
         }
     }
-    struct Position: Decodable { var displayName: String?; var abbreviation: String? }
+    struct Position: Decodable { var displayName: String?; var name: String?; var abbreviation: String? }
     struct Team: Decodable { var id: String? }
     struct Statistic: Decodable {
         var name: String?
@@ -212,7 +212,7 @@ enum ESPNFootballDetailMapper {
                     if playerMap[playerID] == nil { playerOrder.append(playerID) }
                     playerMap[playerID] = FootballLivePlayerDetail(
                         id: playerID, name: name, teamID: group.team?.id,
-                        position: athlete.position?.displayName ?? athlete.position?.abbreviation,
+                        position: athlete.position?.displayName ?? athlete.position?.name ?? athlete.position?.abbreviation,
                         jersey: athlete.jersey, statistics: values
                     )
                 }
@@ -237,7 +237,7 @@ enum ESPNFootballDetailMapper {
                     existing.teamID = existing.teamID ?? teamID
                     if let starter = row.starter { existing.isStarter = starter }
                     if existing.position == nil {
-                        existing.position = row.position?.displayName ?? row.position?.abbreviation
+                        existing.position = row.position?.displayName ?? row.position?.name ?? row.position?.abbreviation
                             ?? athlete.position?.displayName ?? athlete.position?.abbreviation
                     }
                     if existing.jersey == nil { existing.jersey = row.jersey ?? athlete.jersey }
