@@ -329,13 +329,46 @@ private struct FootballLeagueManagerView: View {
         Set(enabledSlugs.split(separator: ",").map(String.init))
     }
 
+    private var enabledCatalogCount: Int {
+        enabled.intersection(Set(options.map(\.slug))).count
+    }
+
+    private var regions: [String] {
+        let order = ["欧洲", "亚洲", "非洲", "北美洲", "南美洲", "大洋洲", "洲际赛事 / 国家队", "其他地区"]
+        return Array(Set(filteredOptions.map(\.region))).sorted {
+            let a = order.firstIndex(of: $0) ?? order.count
+            let b = order.firstIndex(of: $1) ?? order.count
+            return a == b ? $0.localizedCompare($1) == .orderedAscending : a < b
+        }
+    }
+
+    private var filteredOptions: [FootballLeagueOption] {
+        guard !searchText.isEmpty else { return options }
+        return options.filter {
+            $0.localizedName.localizedCaseInsensitiveContains(searchText) ||
+            $0.name.localizedCaseInsensitiveContains(searchText) ||
+            $0.slug.localizedCaseInsensitiveContains(searchText) ||
+            ($0.abbreviation?.localizedCaseInsensitiveContains(searchText) ?? false) ||
+            $0.region.localizedCaseInsensitiveContains(searchText)
+        }
+    }
+
     var body: some View {
         NavigationView {
             List {
                 Section {
-                    Text("已从 ESPN 动态读取联赛目录。开启需要查询的联赛；“全部”只加载已启用的项目，避免一次请求过多。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("ESPN 足球联赛目录").font(.headline)
+                        Text("共 \(options.count) 个联赛 · 已启用 \(enabledCatalogCount) 个")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 18) {
+                        Button("全部启用") { set(leagues: filteredOptions, enabled: true) }
+                        Button("全部关闭") { set(leagues: filteredOptions, enabled: false) }
+                    }
+                    .font(.subheadline)
+                    Text("目录来自 ESPN 足球联赛索引，地区按联赛代码归类。只有启用的联赛会显示在首页导航，并参与赛程和比分请求。")
+                        .font(.footnote).foregroundStyle(.secondary)
                     Button {
                         Task {
                             isRefreshingCatalog = true
@@ -348,7 +381,7 @@ private struct FootballLeagueManagerView: View {
                                 ProgressView().padding(.trailing, 4)
                                 Text("正在更新联赛目录…")
                             } else {
-                                Label("刷新 ESPN 全部联赛", systemImage: "arrow.clockwise")
+                                Label("刷新 ESPN 联赛目录", systemImage: "arrow.clockwise")
                             }
                         }
                     }
@@ -372,36 +405,38 @@ private struct FootballLeagueManagerView: View {
                     }
                     .disabled(isRunningLanguageDiagnostic)
                     Text("仅在你主动点击时请求 5 次 ESPN 比分接口，不影响正常比分刷新。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                ForEach(Array(Set(options.map(\.region))).sorted(), id: \.self) { region in
-                    let leagues = options.filter {
-                        $0.region == region && (
-                            searchText.isEmpty ||
-                            $0.localizedName.localizedCaseInsensitiveContains(searchText) ||
-                            $0.name.localizedCaseInsensitiveContains(searchText) ||
-                            $0.slug.localizedCaseInsensitiveContains(searchText) ||
-                            ($0.abbreviation?.localizedCaseInsensitiveContains(searchText) ?? false)
-                        )
-                    }
+
+                ForEach(regions, id: \.self) { region in
+                    let leagues = filteredOptions.filter { $0.region == region }
                     if !leagues.isEmpty {
-                        Section(region) {
+                        Section {
                             ForEach(leagues) { league in
                                 Toggle(isOn: binding(for: league)) {
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(league.localizedName)
                                         Text([league.slug, league.abbreviation].compactMap { $0 }.joined(separator: " · "))
-                                            .font(.caption2.monospaced())
-                                            .foregroundStyle(.tertiary)
+                                            .font(.caption2.monospaced()).foregroundStyle(.tertiary)
                                     }
                                 }
+                            }
+                        } header: {
+                            HStack {
+                                Text("\(region) · \(leagues.count)")
+                                Spacer()
+                                let allEnabled = Set(leagues.map(\.slug)).isSubset(of: enabled)
+                                Button(allEnabled ? "全部关闭" : "全部启用") {
+                                    set(leagues: leagues, enabled: !allEnabled)
+                                }
+                                .font(.caption)
+                                .textCase(nil)
                             }
                         }
                     }
                 }
             }
-            .searchable(text: $searchText, prompt: "搜索联赛名称或代码")
+            .searchable(text: $searchText, prompt: "搜索地区、联赛名称或代码")
             .navigationTitle("联赛管理")
             .navigationBarTitleDisplayMode(.inline)
             .alert("ESPN 中文参数测试结果", isPresented: $showLanguageDiagnostic) {
@@ -417,20 +452,23 @@ private struct FootballLeagueManagerView: View {
         }
     }
 
+    private func set(leagues: [FootballLeagueOption], enabled shouldEnable: Bool) {
+        var updated = enabled
+        for league in leagues {
+            if shouldEnable { updated.insert(league.slug) }
+            else { updated.remove(league.slug) }
+        }
+        enabledSlugs = options.map(\.slug).filter { updated.contains($0) }.joined(separator: ",")
+    }
+
     private func binding(for league: FootballLeagueOption) -> Binding<Bool> {
         Binding(
             get: { enabled.contains(league.slug) },
             set: { shouldEnable in
                 var updated = enabled
-                if shouldEnable {
-                    updated.insert(league.slug)
-                } else {
-                    // 至少保留一个启用联赛，避免首页进入空请求状态。
-                    guard updated.count > 1 else { return }
-                    updated.remove(league.slug)
-                }
-                let ordered = options.map(\.slug).filter { updated.contains($0) }
-                enabledSlugs = ordered.joined(separator: ",")
+                if shouldEnable { updated.insert(league.slug) }
+                else { updated.remove(league.slug) }
+                enabledSlugs = options.map(\.slug).filter { updated.contains($0) }.joined(separator: ",")
             }
         )
     }
