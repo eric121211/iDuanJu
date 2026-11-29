@@ -125,7 +125,7 @@ struct FootballLiveHomeView: View {
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 28)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle("足球").navigationBarTitleDisplayMode(.large)
+        .navigationTitle("赛事").navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button { refresh(force: true) } label: { Image(systemName: "arrow.clockwise") }
