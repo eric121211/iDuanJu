@@ -3,7 +3,30 @@ import SwiftUI
 private struct FootballLeagueOption: Identifiable, Hashable {
     let slug: String
     let name: String
+    let region: String
     var id: String { slug }
+}
+
+private enum FootballLeagueCatalog {
+    // ESPN scoreboard league slugs. 中国顶级联赛使用 ESPN 的 chn.1 标识；
+    // 若 ESPN 当前赛季未提供数据，页面会正常显示暂无赛事，不影响其他联赛。
+    static let all: [FootballLeagueOption] = [
+        .init(slug: "eng.1", name: "英超", region: "欧洲"),
+        .init(slug: "esp.1", name: "西甲", region: "欧洲"),
+        .init(slug: "ger.1", name: "德甲", region: "欧洲"),
+        .init(slug: "ita.1", name: "意甲", region: "欧洲"),
+        .init(slug: "fra.1", name: "法甲", region: "欧洲"),
+        .init(slug: "uefa.champions", name: "欧冠", region: "洲际赛事"),
+        .init(slug: "uefa.europa", name: "欧联", region: "洲际赛事"),
+        .init(slug: "fifa.world", name: "世界杯", region: "国家队"),
+        .init(slug: "usa.1", name: "美职联", region: "美洲"),
+        .init(slug: "chn.1", name: "中超", region: "亚洲")
+    ]
+
+    static let defaultEnabled = [
+        "eng.1", "esp.1", "ger.1", "ita.1", "fra.1",
+        "uefa.champions", "uefa.europa", "fifa.world", "usa.1"
+    ]
 }
 
 @MainActor
@@ -15,14 +38,14 @@ struct FootballLiveHomeView: View {
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
     @State private var datePickerDraft = Calendar.current.startOfDay(for: Date())
     @State private var isDatePickerPresented = false
+    @State private var isLeagueManagerPresented = false
+    @AppStorage("football.live.enabledLeagueSlugs")
+    private var enabledLeagueSlugs = FootballLeagueCatalog.defaultEnabled.joined(separator: ",")
 
-    private let leagues: [FootballLeagueOption] = [
-        .init(slug: "eng.1", name: "英超"), .init(slug: "esp.1", name: "西甲"),
-        .init(slug: "ger.1", name: "德甲"), .init(slug: "ita.1", name: "意甲"),
-        .init(slug: "fra.1", name: "法甲"), .init(slug: "uefa.champions", name: "欧冠"),
-        .init(slug: "uefa.europa", name: "欧联"), .init(slug: "fifa.world", name: "世界杯"),
-        .init(slug: "usa.1", name: "美职联")
-    ]
+    private var leagues: [FootballLeagueOption] {
+        let enabled = Set(enabledLeagueSlugs.split(separator: ",").map(String.init))
+        return FootballLeagueCatalog.all.filter { enabled.contains($0.slug) }
+    }
 
     init() {
         let store = FootballLiveStore()
@@ -163,6 +186,22 @@ struct FootballLiveHomeView: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("赛事中心").navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    isLeagueManagerPresented = true
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                }
+                .accessibilityLabel("联赛管理")
+            }
+        }
+        .sheet(isPresented: $isLeagueManagerPresented) {
+            FootballLeagueManagerView(
+                options: FootballLeagueCatalog.all,
+                enabledSlugs: $enabledLeagueSlugs
+            )
+        }
         .onAppear {
             scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
             scheduler.setForeground(scenePhase == .active)
@@ -171,6 +210,13 @@ struct FootballLiveHomeView: View {
         .onDisappear { scheduler.stop() }
         .onChange(of: selectedLeague) { _ in reloadSelection() }
         .onChange(of: selectedDate) { _ in reloadSelection() }
+        .onChange(of: enabledLeagueSlugs) { _ in
+            if selectedLeague != "all", !leagues.contains(where: { $0.slug == selectedLeague }) {
+                selectedLeague = "all"
+            } else {
+                reloadSelection()
+            }
+        }
         .onChange(of: scenePhase) { scheduler.setForeground($0 == .active) }
     }
 
@@ -193,6 +239,77 @@ struct FootballLiveHomeView: View {
         scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
     }
 
+}
+
+
+private struct FootballLeagueManagerView: View {
+    let options: [FootballLeagueOption]
+    @Binding var enabledSlugs: String
+    @Environment(\.dismiss) private var dismiss
+
+    private var enabled: Set<String> {
+        Set(enabledSlugs.split(separator: ",").map(String.init))
+    }
+
+    private var groupedOptions: [(String, [FootballLeagueOption])] {
+        let groups = Dictionary(grouping: options, by: \.region)
+        let order = ["欧洲", "洲际赛事", "亚洲", "美洲", "国家队"]
+        return order.compactMap { region in
+            guard let values = groups[region], !values.isEmpty else { return nil }
+            return (region, values)
+        }
+    }
+
+    var body: some View {
+        NavigationView {
+            List {
+                Section {
+                    Text("选择需要显示和查询的联赛。“全部”仅加载已启用的联赛，减少不必要的接口请求。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(groupedOptions, id: \.0) { region, leagues in
+                    Section(region) {
+                        ForEach(leagues) { league in
+                            Toggle(isOn: binding(for: league)) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(league.name)
+                                    Text(league.slug)
+                                        .font(.caption2.monospaced())
+                                        .foregroundStyle(.tertiary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("联赛管理")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func binding(for league: FootballLeagueOption) -> Binding<Bool> {
+        Binding(
+            get: { enabled.contains(league.slug) },
+            set: { shouldEnable in
+                var updated = enabled
+                if shouldEnable {
+                    updated.insert(league.slug)
+                } else {
+                    // 至少保留一个启用联赛，避免首页进入空请求状态。
+                    guard updated.count > 1 else { return }
+                    updated.remove(league.slug)
+                }
+                let ordered = options.map(\.slug).filter { updated.contains($0) }
+                enabledSlugs = ordered.joined(separator: ",")
+            }
+        )
+    }
 }
 
 private struct FootballMatchCard: View {
