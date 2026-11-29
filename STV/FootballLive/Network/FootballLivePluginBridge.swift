@@ -89,12 +89,48 @@ enum FootballLivePluginBridge {
         }
 
         let provider = JSVideoProvider(source: .plugin(pluginID))
+        // jrs 直连优先：赛程里已带 steamId，插件可直接从 sportsteam 赛事页取全部线路。
+        if let series = jrsSeries(for: match),
+           let detail = try? await provider.detail(series),
+           detail.isLive, !detail.lines.isEmpty {
+            return (series, detail)
+        }
         let series = try await resolve(match, provider: provider)
         let detail = try await provider.detail(series)
         guard detail.isLive else {
             throw ProviderError.upstream("88 看球没有返回本场直播频道")
         }
         return (series, detail)
+    }
+
+    /// jrs 赛程中的 `steamId` 对应 sportsteam 赛事页，插件据此返回全部直播线路。
+    private static func jrsSeries(for match: FootballLiveMatch) -> HGSeries? {
+        guard let steamID = match.steamID?.trimmingCharacters(in: .whitespacesAndNewlines),
+              steamID.range(of: #"^\d{4,12}$"#, options: .regularExpression) != nil else { return nil }
+        let status: String
+        switch match.state {
+        case .live, .halftime, .extraTime, .penalties, .suspended: status = "live"
+        case .finished: status = "finished"
+        default: status = "scheduled"
+        }
+        let scoreVisible = status != "scheduled"
+        let liveMatch = LiveMatchInfo(
+            home: LiveMatchTeam(name: match.homeTeam.name, logo: match.homeTeam.logoURL?.absoluteString),
+            away: LiveMatchTeam(name: match.awayTeam.name, logo: match.awayTeam.logoURL?.absoluteString),
+            league: match.competition.name,
+            homeScore: scoreVisible ? match.homeScore : nil,
+            awayScore: scoreVisible ? match.awayScore : nil,
+            status: status,
+            statusText: match.displayClock
+        )
+        return HGSeries(
+            source: .plugin(pluginID),
+            seriesId: "jrs:\(steamID)",
+            title: "\(match.homeTeam.name) vs \(match.awayTeam.name)",
+            cover: "",
+            orientation: "landscape",
+            liveMatch: liveMatch
+        )
     }
 
     private static func resolve(_ match: FootballLiveMatch, provider: JSVideoProvider) async throws -> HGSeries {
