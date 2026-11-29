@@ -144,20 +144,47 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
     private static func region(for slug: String) -> String {
         let prefix = slug.split(separator: ".").first.map(String.init) ?? slug
         if ["uefa", "fifa", "afc", "caf", "concacaf", "conmebol", "ofc", "intl"].contains(prefix) {
-            return "洲际 / 国家队"
+            return "洲际赛事 / 国家队"
         }
-        if ["eng", "esp", "ger", "ita", "fra", "ned", "por", "sco", "tur", "bel", "gre", "aut", "sui", "ukr", "rus"].contains(prefix) {
-            return "欧洲"
-        }
-        if ["usa", "mex", "can", "bra", "arg", "col", "chi", "uru", "ecu", "per"].contains(prefix) {
-            return "美洲"
-        }
-        if ["chn", "jpn", "kor", "aus", "ind", "tha", "ksa", "qat", "uae", "irn"].contains(prefix) {
-            return "亚洲 / 大洋洲"
-        }
-        if ["rsa", "egy", "mar", "nga", "gha", "tun", "sen"].contains(prefix) {
-            return "非洲"
-        }
+
+        // ESPN league slugs generally use a country/association prefix. Keep this
+        // mapping explicit and deterministic; ESPN's league endpoint does not expose
+        // a dependable country/continent field for every competition.
+        let europe: Set<String> = [
+            "eng", "esp", "ger", "ita", "fra", "ned", "por", "sco", "tur", "bel",
+            "gre", "aut", "sui", "ukr", "rus", "irl", "nir", "wal", "den", "swe",
+            "nor", "fin", "isl", "pol", "cze", "svk", "hun", "rou", "bul", "cro",
+            "srb", "svn", "bih", "mkd", "alb", "mne", "lux", "mlt", "cyp", "est",
+            "lat", "ltu", "geo", "arm", "aze", "isr", "kaz", "and", "far"
+        ]
+        let asia: Set<String> = [
+            "chn", "jpn", "kor", "aus", "ind", "tha", "ksa", "qat", "uae", "irn",
+            "irq", "uzb", "kgz", "tjk", "tkm", "hkg", "mac", "tpe", "idn", "mys",
+            "sgp", "vnm", "phl", "ban", "pak", "nep", "sri", "mng", "bhr", "oma",
+            "jor", "lib", "syr", "yem", "afg", "brn", "camb", "lao"
+        ]
+        let africa: Set<String> = [
+            "rsa", "egy", "mar", "nga", "gha", "tun", "sen", "alg", "ang", "cmr",
+            "civ", "cod", "cgo", "eth", "gab", "gam", "gui", "ken", "mali", "moz",
+            "nam", "niger", "rwa", "slo", "som", "ssd", "sudan", "tza", "uga",
+            "zam", "zim", "bfa", "ben", "bot", "bur", "cpv", "cha", "com", "les",
+            "mad", "maw", "mau", "sey", "swz", "tog"
+        ]
+        let northAmerica: Set<String> = [
+            "usa", "mex", "can", "crc", "hon", "jam", "pan", "gua", "slv", "cub",
+            "hai", "tri", "ber", "nca", "dom", "pur", "atg", "aru", "bah", "bar",
+            "blz", "dma", "grn", "guy", "skn", "lca", "vin", "sur"
+        ]
+        let southAmerica: Set<String> = [
+            "bra", "arg", "col", "chi", "uru", "ecu", "per", "par", "bol", "ven"
+        ]
+        let oceania: Set<String> = ["nzl", "fij", "png", "sol", "van", "samoa", "tah", "cal"]
+        if europe.contains(prefix) { return "欧洲" }
+        if asia.contains(prefix) { return "亚洲" }
+        if africa.contains(prefix) { return "非洲" }
+        if northAmerica.contains(prefix) { return "北美洲" }
+        if southAmerica.contains(prefix) { return "南美洲" }
+        if oceania.contains(prefix) { return "大洋洲" }
         return "其他地区"
     }
 
