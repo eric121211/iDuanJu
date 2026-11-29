@@ -61,6 +61,7 @@ struct FootballLiveHomeView: View {
     @State private var scheduler: FootballLiveScheduler
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedLeague = "all"
+    @State private var selectedMatchFilter: FootballMatchListFilter = .all
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
     @State private var datePickerDraft = Calendar.current.startOfDay(for: Date())
     @State private var isDatePickerPresented = false
@@ -92,9 +93,12 @@ struct FootballLiveHomeView: View {
         return utc.date(from: parts) ?? selectedDate
     }
 
+    private var dayMatches: [FootballLiveMatch] {
+        FootballLiveStore.matches(onLocalDate: selectedDate, from: store.matches)
+    }
+
     private var visibleMatches: [FootballLiveMatch] {
-        let localDayMatches = FootballLiveStore.matches(onLocalDate: selectedDate, from: store.matches)
-        return localDayMatches.sorted {
+        dayMatches.filter { selectedMatchFilter.includes($0.state) }.sorted {
             let liveA = [.live, .halftime, .extraTime, .penalties].contains($0.state)
             let liveB = [.live, .halftime, .extraTime, .penalties].contains($1.state)
             if liveA != liveB { return liveA }
@@ -143,6 +147,15 @@ struct FootballLiveHomeView: View {
                     HStack(spacing: 8) {
                         leagueChip("全部", value: "all")
                         ForEach(leagues) { league in leagueChip(league.localizedName, value: league.slug) }
+                    }
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        matchFilterChip(.all, count: dayMatches.count)
+                        matchFilterChip(.live, count: dayMatches.filter { [.live, .halftime, .extraTime, .penalties].contains($0.state) }.count)
+                        matchFilterChip(.upcoming, count: dayMatches.filter { $0.state == .scheduled }.count)
+                        matchFilterChip(.finished, count: dayMatches.filter { $0.state == .finished }.count)
                     }
                 }
 
@@ -278,6 +291,29 @@ struct FootballLiveHomeView: View {
                 .foregroundStyle(selected ? Color.white : Color.primary)
                 .padding(.horizontal, 14).padding(.vertical, 9)
                 .background(Capsule().fill(selected ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground)))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func matchFilterChip(_ filter: FootballMatchListFilter, count: Int) -> some View {
+        let selected = selectedMatchFilter == filter
+        return Button {
+            withAnimation(.easeInOut(duration: 0.18)) { selectedMatchFilter = filter }
+        } label: {
+            HStack(spacing: 5) {
+                if filter == .live {
+                    Circle().fill(selected ? Color.white : Color.red).frame(width: 6, height: 6)
+                }
+                Text(filter.title)
+                Text(count.formatted())
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(selected ? Color.white.opacity(0.78) : Color.secondary)
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(selected ? Color.white : Color.primary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Capsule().fill(selected ? Color.accentColor : Color(uiColor: .tertiarySystemGroupedBackground)))
         }
         .buttonStyle(.plain)
     }
@@ -474,81 +510,236 @@ private struct FootballLeagueManagerView: View {
     }
 }
 
+private enum FootballMatchListFilter: String, CaseIterable {
+    case all
+    case live
+    case upcoming
+    case finished
+
+    var title: String {
+        switch self {
+        case .all: "全部"
+        case .live: "进行中"
+        case .upcoming: "未开始"
+        case .finished: "已结束"
+        }
+    }
+
+    func includes(_ state: FootballLiveMatchState) -> Bool {
+        switch self {
+        case .all: true
+        case .live: [.live, .halftime, .extraTime, .penalties].contains(state)
+        case .upcoming: state == .scheduled
+        case .finished: state == .finished
+        }
+    }
+}
+
 private struct FootballMatchCard: View {
     let match: FootballLiveMatch
-    private var isLive: Bool { [.live, .halftime, .extraTime, .penalties].contains(match.state) }
+
+    private var isLive: Bool {
+        [.live, .halftime, .extraTime, .penalties].contains(match.state)
+    }
+
+    private var statusColor: Color {
+        if isLive { return .red }
+        switch match.state {
+        case .finished: return .secondary
+        case .scheduled: return .accentColor
+        case .postponed, .cancelled, .suspended: return .orange
+        default: return .secondary
+        }
+    }
+
+    private var recentEvents: [FootballLiveEvent] {
+        match.events
+            .sorted { ($0.elapsedSeconds ?? -1) > ($1.elapsedSeconds ?? -1) }
+            .prefix(2)
+            .map { $0 }
+    }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 11) {
             HStack(spacing: 7) {
-                if let url = match.competition.logoURL {
-                    AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { Image(systemName: "trophy").foregroundStyle(.tertiary) }
-                        .frame(width: 18, height: 18)
-                } else { Image(systemName: "trophy").foregroundStyle(.tertiary) }
-                Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Spacer()
-                Text(statusText(match)).font(.caption.weight(.semibold))
-                    .foregroundStyle(isLive ? Color.red : Color.secondary)
+                competitionLogo
+                Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                HStack(spacing: 5) {
+                    if isLive {
+                        Circle().fill(Color.red).frame(width: 6, height: 6)
+                    }
+                    Text(statusText(match))
+                        .font(.caption.weight(.bold))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(statusColor)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(statusColor.opacity(0.10), in: Capsule())
             }
-            HStack(spacing: 10) {
+
+            HStack(alignment: .center, spacing: 8) {
                 teamColumn(match.homeTeam)
+
                 VStack(spacing: 5) {
                     if match.state == .scheduled {
-                        Text("未开始")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                        Text("VS")
+                            .font(.system(size: 21, weight: .bold, design: .rounded))
+                            .foregroundStyle(.tertiary)
+                        Text(FootballLiveDateFormatter.string(
+                            from: match.kickoffAt,
+                            pattern: "HH:mm",
+                            timeZone: .autoupdatingCurrent
+                        ) ?? "待定")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
                     } else {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 7) {
                             Text(match.homeScore.map(String.init) ?? "–")
                             Text(":").foregroundStyle(.tertiary)
                             Text(match.awayScore.map(String.init) ?? "–")
                         }
-                        .font(.system(size: 27, weight: .bold, design: .rounded).monospacedDigit())
+                        .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.primary)
                         Text(match.displayClock ?? statusText(match))
-                            .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(isLive ? Color.red : Color.secondary)
                     }
-                    Text(FootballLiveDateFormatter.string(from: match.kickoffAt, pattern: "yyyy-MM-dd HH:mm", timeZone: .autoupdatingCurrent) ?? "开赛时间待定")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
                 }
-                .frame(minWidth: 90)
+                .frame(minWidth: 76)
+
                 teamColumn(match.awayTeam)
             }
-            if let venue = match.venueName {
-                HStack { Label(venue, systemImage: "mappin").lineLimit(1); Spacer() }
-                    .font(.caption2).foregroundStyle(.tertiary)
+
+            if !recentEvents.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(recentEvents) { event in
+                        HStack(spacing: 6) {
+                            Image(systemName: eventSymbol(event.kind))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(eventColor(event.kind))
+                                .frame(width: 14)
+                            Text(event.displayClock ?? "")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(minWidth: 28, alignment: .leading)
+                            Text(event.playerNames.joined(separator: ", ").isEmpty
+                                 ? (event.description ?? eventFallback(event.kind))
+                                 : event.playerNames.joined(separator: ", "))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 2)
+            } else if let venue = match.venueName, !venue.isEmpty {
+                HStack(spacing: 5) {
+                    Image(systemName: "mappin")
+                    Text([venue, match.venueCity].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
             }
         }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.primary.opacity(0.05)))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 13)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 17, style: .continuous)
+                .strokeBorder(isLive ? Color.red.opacity(0.22) : Color.primary.opacity(0.055), lineWidth: 1)
+        }
+    }
+
+    @ViewBuilder
+    private var competitionLogo: some View {
+        if let url = match.competition.logoURL {
+            AsyncImage(url: url) { image in
+                image.resizable().scaledToFit()
+            } placeholder: {
+                Image(systemName: "trophy").foregroundStyle(.tertiary)
+            }
+            .frame(width: 17, height: 17)
+        } else {
+            Image(systemName: "trophy")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+        }
     }
 
     private func teamColumn(_ team: FootballLiveTeam) -> some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 7) {
             if let url = team.logoURL {
-                AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: {
+                AsyncImage(url: url) { image in
+                    image.resizable().scaledToFit()
+                } placeholder: {
                     Image(systemName: "shield.fill").foregroundStyle(.tertiary)
-                }.frame(width: 38, height: 38)
+                }
+                .frame(width: 39, height: 39)
             } else {
-                Image(systemName: "shield.fill").font(.system(size: 30)).foregroundStyle(.tertiary).frame(width: 38, height: 38)
+                Image(systemName: "shield.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 39, height: 39)
             }
-            Text(team.shortName ?? team.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+            Text(team.shortName ?? team.name)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .foregroundStyle(.primary)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func eventSymbol(_ kind: FootballLiveEventKind) -> String {
+        switch kind {
+        case .goal, .ownGoal: "soccerball"
+        case .penalty: "scope"
+        case .yellowCard, .redCard: "rectangle.portrait.fill"
+        case .substitution: "arrow.left.arrow.right"
+        case .other: "bolt"
+        }
+    }
+
+    private func eventColor(_ kind: FootballLiveEventKind) -> Color {
+        switch kind {
+        case .yellowCard: .yellow
+        case .redCard: .red
+        case .goal, .ownGoal, .penalty: .green
+        case .substitution, .other: .secondary
+        }
+    }
+
+    private func eventFallback(_ kind: FootballLiveEventKind) -> String {
+        switch kind {
+        case .goal: "进球"
+        case .yellowCard: "黄牌"
+        case .redCard: "红牌"
+        case .substitution: "换人"
+        case .penalty: "点球"
+        case .ownGoal: "乌龙球"
+        case .other: "比赛事件"
+        }
     }
 
     private func statusText(_ match: FootballLiveMatch) -> String {
         switch match.state {
         case .scheduled: "未开始"
-        case .live: "进行中"
+        case .live: match.displayClock ?? "进行中"
         case .halftime: "中场"
-        case .extraTime: "加时"
+        case .extraTime: match.displayClock ?? "加时"
         case .penalties: "点球"
-        case .suspended: "中断"
-        case .postponed: "延期"
-        case .cancelled: "取消"
+        case .suspended: "比赛中断"
+        case .postponed: "比赛延期"
+        case .cancelled: "比赛取消"
         case .finished: "完场"
         case .unknown: match.rawStatus ?? "状态未知"
         }
