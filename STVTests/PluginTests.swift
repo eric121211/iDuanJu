@@ -1042,8 +1042,7 @@ final class PluginTests: XCTestCase {
 
     func testNetGuardCanBypassPositiveDNSCacheAndFailsClosedOnEmptyResolution() {
         var count = 0
-        let cachedHost = "cache-bypass-\\(UUID().uuidString.lowercased()).example.com"
-        var count = 0
+        let cachedHost = "cache-bypass-\(UUID().uuidString.lowercased()).example.com"
         NetGuard.resolverOverride = { host in
             XCTAssertEqual(host, cachedHost)
             count += 1
@@ -1058,7 +1057,7 @@ final class PluginTests: XCTestCase {
         XCTAssertFalse(NetGuard.resolvesToBlocked(cachedHost, useCache: false))
         XCTAssertEqual(count, 2, "useCache:false must force a fresh DNS resolution")
 
-        let emptyHost = "empty-resolution-\\(UUID().uuidString.lowercased()).example.com"
+        let emptyHost = "empty-resolution-\(UUID().uuidString.lowercased()).example.com"
         NetGuard.resolverOverride = { _ in [] }
         XCTAssertTrue(NetGuard.resolvesToBlocked(emptyHost), "empty DNS resolution must fail closed")
     }
