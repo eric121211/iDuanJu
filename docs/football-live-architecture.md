@@ -1,6 +1,6 @@
 # 足球直播模块开发方案与兼容性约束
 
-> 文档状态：开发前设计基线（待实现）
+> 文档状态：实施中；Phase B 数据层与 Phase C 首版 Store/Cache/Scheduler 已提交，UI 尚未接入
 >
 > 目标分支：`feature/live-match-score-card`
 >
@@ -307,14 +307,17 @@ FootballLiveStore (@MainActor)
 - 不修改 UI 和现有项目文件。
 
 ### 阶段 B：纯数据层
-- 实现 Models、DTO、Mapper、APIClient、Service。
-- 使用 mock URLProtocol/fixture 测试，不接入主导航。
-- 验证取消、超时、请求合并和解析容错。
+- [x] 实现 Models、ESPN DTO、Mapper、独立 URLSession Provider 和多联赛 Service。
+- [x] 增加比分缺失、未知状态、延期、事件、日期 URL 和多联赛去重专项测试。
+- [ ] 使用 mock URLProtocol/fixture 验证主/备用 Host、HTTP 错误、超时与取消。
+- [ ] 核验真实目标联赛覆盖、数据条款与正式发布许可。
 
 ### 阶段 C：Store、Cache、Scheduler
-- 实现单一状态源、独立缓存和前后台刷新策略。
-- 通过确定性时钟/注入式调度器测试，避免测试依赖真实等待。
-- 验证旧请求保护和共享请求订阅生命周期。
+- [x] 实现 MainActor 单一赛事 Store、独立版本化磁盘缓存和可见性/前后台调度器首版。
+- [x] 加入缓存隔离、过期快照、TTL 和刷新间隔测试。
+- [ ] 增加请求合并/订阅者生命周期测试，并完善 429 Retry-After 降频。
+- [ ] 接入真实应用生命周期与页面可见性；当前 Scheduler 仅提供显式控制 API，尚未接 UI。
+- [ ] 全量 XCTest 成功后再进入 UI 接入。
 
 ### 阶段 D：UI 接入
 - 新增足球首页卡片和详情页。
@@ -410,7 +413,7 @@ FootballLiveStore (@MainActor)
 - [x] 基准分支和 SHA 已固定。
 - [x] 基准提交的 iOS unsigned package 成功。
 - [x] 基准提交的 Android APK 构建成功。
-- [ ] XCTest 全量测试结果待补充。
+- [ ] XCTest 全量测试结果待补充（新代码提交后由最新工作流验证）。
 - [ ] 关键功能人工回归记录待补充。
 
 Phase 0 在 XCTest 与关键功能人工回归记录补齐前，视为**部分完成**；不得宣称完整基线测试全部通过。
