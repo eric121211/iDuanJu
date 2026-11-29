@@ -129,11 +129,6 @@ struct FlexibleInt: Decodable, Equatable {
 
 enum ESPNFootballMapper {
     static func map(_ payload: ESPNFootballScoreboardDTO, receivedAt: Date = Date()) -> [FootballLiveMatch] {
-        let leaguesByID = Dictionary(uniqueKeysWithValues: payload.leagues.compactMap { league -> (String, ESPNFootballScoreboardDTO.League)? in
-            guard let id = league.id else { return nil }
-            return (id, league)
-        })
-
         return payload.events.compactMap { event in
             guard let competition = event.competitions?.first,
                   let competitors = competition.competitors,
@@ -205,20 +200,19 @@ enum ESPNFootballMapper {
     }
 
     private static func matchState(rawState: String?, name: String?, description: String?, period: Int?) -> FootballLiveMatchState {
+        let text = "\(name ?? "") \(description ?? "")".lowercased()
+        if text.contains("postpon") { return .postponed }
+        if text.contains("cancel") { return .cancelled }
+        if text.contains("suspend") || text.contains("abandon") { return .suspended }
         switch rawState?.lowercased() {
         case "pre": return .scheduled
         case "post": return .finished
         case "in":
-            let text = "\(name ?? "") \(description ?? "")".lowercased()
             if text.contains("halftime") || text.contains("half time") { return .halftime }
             if text.contains("penalt") { return .penalties }
             if text.contains("extra time") || (period ?? 0) > 2 { return .extraTime }
             return .live
         default:
-            let text = "\(name ?? "") \(description ?? "")".lowercased()
-            if text.contains("postpon") { return .postponed }
-            if text.contains("cancel") { return .cancelled }
-            if text.contains("suspend") { return .suspended }
             return .unknown
         }
     }
