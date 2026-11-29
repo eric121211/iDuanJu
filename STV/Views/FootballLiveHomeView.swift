@@ -1082,7 +1082,34 @@ struct FootballMatchDetailView: View {
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.primary.opacity(0.04)))
     }
 
-               if !tabs.isEmpty {
+
+    private func availableDetailTabs(for detail: FootballLiveMatchDetail) -> [FootballDetailTab] {
+        var tabs: [FootballDetailTab] = []
+        let hasMatchData = !detail.events.isEmpty ||
+            detail.teamStatistics.contains { !$0.statistics.isEmpty || $0.formation != nil } ||
+            !detail.players.isEmpty
+        if hasMatchData { tabs.append(.matchData) }
+        if detail.commentary.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            tabs.append(.commentary)
+        }
+        return tabs
+    }
+
+    private var matchDataPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("比赛数据").font(.headline)
+                Spacer()
+                if let detail {
+                    Text(detail.receivedAt.formatted(date: .omitted, time: .shortened))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+            }
+
+            if let detail {
+                let tabs = availableDetailTabs(for: detail)
+                if !tabs.isEmpty {
                     Picker("比赛详情", selection: Binding(
                         get: { tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0] },
                         set: { selectedDetailTab = $0 }
