@@ -54,6 +54,10 @@ final class FootballLiveStoreTests: XCTestCase {
         XCTAssertEqual(FootballLiveScheduler.refreshInterval(for: [makeMatch("live")]), 20)
         XCTAssertEqual(FootballLiveScheduler.refreshInterval(for: [makeMatch("half", state: .halftime)]), 45)
         XCTAssertEqual(FootballLiveScheduler.refreshInterval(for: [makeMatch("done", state: .finished)]), 600)
+        XCTAssertEqual(FootballLiveScheduler.detailRefreshInterval(for: .live), 60)
+        XCTAssertEqual(FootballLiveScheduler.detailRefreshInterval(for: .halftime), 120)
+        XCTAssertNil(FootballLiveScheduler.detailRefreshInterval(for: .finished))
+        XCTAssertNil(FootballLiveScheduler.detailRefreshInterval(for: .scheduled))
     }
 
     func testStorePublishesFetchedSnapshotAndCancelsOldQueryGeneration() async throws {
