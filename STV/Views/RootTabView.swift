@@ -50,7 +50,12 @@ struct RootTabView: View {
                     Stack(path: $paths[1]) { TVBoxHubView() }.tag(1)
                     Stack(path: $paths[2]) { CategoryView() }.tag(2)
                     Stack(path: $paths[3]) { ProfileView() }.tag(3)
-                    Stack(path: $paths[4]) { FootballLiveHomeView() }.tag(4)
+                    Stack(path: $paths[4]) {
+                        FootballLiveHomeView()
+                            .navigationBarBackButtonHidden(true)
+                            .navigationBarHidden(true)
+                            .toolbar(.hidden, for: .navigationBar)
+                    }.tag(4)
                     Stack(path: $paths[5]) { SearchView() }.tag(5)
                 }
                 .tint(STVTheme.accent)
