@@ -1,0 +1,109 @@
+import Foundation
+
+enum FootballLiveMatchState: String, Codable, CaseIterable {
+    case scheduled
+    case live
+    case halftime
+    case extraTime
+    case penalties
+    case suspended
+    case postponed
+    case cancelled
+    case finished
+    case unknown
+}
+
+enum FootballLivePeriod: String, Codable {
+    case firstHalf
+    case halftime
+    case secondHalf
+    case extraTimeFirstHalf
+    case extraTimeHalftime
+    case extraTimeSecondHalf
+    case penalties
+    case fullTime
+    case unknown
+}
+
+enum FootballLiveEventKind: String, Codable {
+    case goal
+    case yellowCard
+    case redCard
+    case substitution
+    case penalty
+    case ownGoal
+    case other
+}
+
+struct FootballLiveCompetition: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var abbreviation: String?
+    var logoURL: URL?
+    var seasonYear: Int?
+}
+
+struct FootballLiveTeam: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var shortName: String?
+    var abbreviation: String?
+    var logoURL: URL?
+}
+
+struct FootballLiveStatistic: Codable, Hashable, Identifiable {
+    var id: String { name }
+    var name: String
+    var abbreviation: String?
+    var displayValue: String
+}
+
+struct FootballLiveEvent: Codable, Hashable, Identifiable {
+    var id: String
+    var kind: FootballLiveEventKind
+    var description: String?
+    var elapsedSeconds: Int?
+    var displayClock: String?
+    var teamID: String?
+    var playerNames: [String]
+    var isPenalty: Bool
+    var isOwnGoal: Bool
+}
+
+struct FootballLiveMatch: Codable, Hashable, Identifiable {
+    /// Provider-qualified identity; never use a bare event ID across providers.
+    var id: String
+    var providerID: String
+    var providerEventID: String
+    var competition: FootballLiveCompetition
+    var kickoffAt: Date?
+    var homeTeam: FootballLiveTeam
+    var awayTeam: FootballLiveTeam
+    var homeScore: Int?
+    var awayScore: Int?
+    var state: FootballLiveMatchState
+    var periodNumber: Int?
+    var period: FootballLivePeriod
+    var elapsedSeconds: Int?
+    var displayClock: String?
+    var events: [FootballLiveEvent]
+    var homeStatistics: [FootballLiveStatistic]
+    var awayStatistics: [FootballLiveStatistic]
+    var venueName: String?
+    var venueCity: String?
+    var rawStatus: String?
+    var sourceUpdatedAt: Date?
+    var receivedAt: Date
+}
+
+enum FootballLiveDateParser {
+    static func parse(_ value: String?) -> Date? {
+        guard let value, !value.isEmpty else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: value) { return date }
+        let standard = ISO8601DateFormatter()
+        standard.formatOptions = [.withInternetDateTime]
+        return standard.date(from: value)
+    }
+}
