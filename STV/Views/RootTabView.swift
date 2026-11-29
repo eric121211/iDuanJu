@@ -15,7 +15,7 @@ extension EnvironmentValues {
 /// 导航栏只在根页面显示；进入详情 / 播放器等二级页面时隐藏。
 struct RootTabView: View {
     @State private var tab = Int(ProcessInfo.processInfo.environment["STV_TAB"] ?? "") ?? 0
-    @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
+    @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
     @State private var tabBarHidden = false
     @State private var restoreTask: Task<Void, Never>?
     @AppStorage("stv.home.showFootballLive") private var showFootballLive = true
@@ -35,7 +35,7 @@ struct RootTabView: View {
             let showBottomBar = showNav && !metrics.useRail && !tabBarHidden
             HStack(spacing: 0) {
                 // The spring belongs to the bars alone: attached to the whole tree (as it was) every push and pop animated
-                // the layout of all six navigation stacks.
+                // the layout of all five navigation stacks.
                 Group {
                     if showNav && metrics.useRail {
                         GlassNavigationRail(selection: $tab, items: navItems) { i in
@@ -55,7 +55,6 @@ struct RootTabView: View {
                     Stack(path: $paths[4]) {
                         FootballLiveModuleView()
                     }.tag(4)
-                    Stack(path: $paths[5]) { SearchView() }.tag(5)
                 }
                 .tint(STVTheme.accent)
                 .environment(\.homeScrollChromeHidden, tabBarHidden)
