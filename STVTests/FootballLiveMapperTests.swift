@@ -312,6 +312,28 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertEqual(detail.events.map(\\.displayClock), ["45'", "90'+3'"])
     }
 
+    func testDetailEventMapsESPNAthletesInvolvedWhenParticipantsIsAbsent() throws {
+        let json = #"""
+        {
+          "keyEvents": [
+            {
+              "id": "goal-athlete",
+              "type": {"text": "Goal"},
+              "clock": {"displayValue": "23'"},
+              "team": {"id": "home"},
+              "scoringPlay": true,
+              "athletesInvolved": [
+                {"id": "player-1", "displayName": "Scorer One"}
+              ]
+            }
+          ]
+        }
+        """#
+        let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data(json.utf8))
+        let detail = ESPNFootballDetailMapper.map(dto, eventID: "athlete-event")
+        XCTAssertEqual(detail.events.first?.playerNames, ["Scorer One"])
+    }
+
     func testDetailEventsKeepOnlyGoalsCardsSubstitutionsAndStoppageTime() throws {
         let json = #"""
         {
