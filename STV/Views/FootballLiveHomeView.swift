@@ -6,7 +6,12 @@ struct FootballLeagueOption: Identifiable, Hashable, Codable, Sendable {
     let region: String
     let abbreviation: String?
     var id: String { slug }
-    var localizedName: String { Self.chineseNames[slug] ?? name }
+    var localizedName: String { Self.localizedName(for: slug, fallback: name) }
+
+    static func localizedName(for slug: String?, fallback: String) -> String {
+        guard let slug else { return fallback }
+        return chineseNames[slug] ?? fallback
+    }
 
     private static let chineseNames: [String: String] = [
         "eng.1": "英超", "eng.2": "英冠", "eng.3": "英甲", "eng.4": "英乙",
@@ -440,7 +445,7 @@ private struct FootballMatchCard: View {
                     AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { Image(systemName: "trophy").foregroundStyle(.tertiary) }
                         .frame(width: 18, height: 18)
                 } else { Image(systemName: "trophy").foregroundStyle(.tertiary) }
-                Text(match.competition.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer()
                 Text(statusText(match)).font(.caption.weight(.semibold))
                     .foregroundStyle(isLive ? Color.red : Color.secondary)
@@ -554,7 +559,7 @@ struct FootballMatchDetailView: View {
                     .accessibilityLabel("返回赛事列表")
                     VStack(alignment: .leading, spacing: 2) {
                         Text("比赛详情").font(.headline)
-                        Text(currentMatch.competition.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(FootballLeagueOption.localizedName(for: currentMatch.leagueSlug, fallback: currentMatch.competition.name)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer()
                 }
@@ -869,7 +874,7 @@ struct FootballMatchDetailView: View {
                 } else {
                     Image(systemName: "trophy").foregroundStyle(.tertiary)
                 }
-                Text(currentMatch.competition.name)
+                Text(FootballLeagueOption.localizedName(for: currentMatch.leagueSlug, fallback: currentMatch.competition.name))
                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
             }
             HStack(spacing: 8) {
