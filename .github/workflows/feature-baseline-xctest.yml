@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: feature-baseline-xctest-${{ github.ref }}
+  group: feature-baseline-xctest-v2-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
