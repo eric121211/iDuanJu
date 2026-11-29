@@ -1,5 +1,31 @@
 import Foundation
 
+enum FootballLiveSourceRequestAvailability: Equatable {
+    case allowed
+    case notStarted
+    case kickoffUnknown
+}
+
+enum FootballLiveSourceRequestPolicy {
+    static let leadTime: TimeInterval = 2 * 60 * 60
+
+    static func availability(
+        for match: FootballLiveMatch,
+        now: Date = Date()
+    ) -> FootballLiveSourceRequestAvailability {
+        switch match.state {
+        case .finished, .live, .halftime, .extraTime, .penalties, .suspended:
+            // Finished matches may still have award ceremonies, interviews, or post-match streams.
+            return .allowed
+        default:
+            break
+        }
+
+        guard let kickoff = match.kickoffAt else { return .kickoffUnknown }
+        return kickoff.timeIntervalSince(now) > leadTime ? .notStarted : .allowed
+    }
+}
+
 /// Adapts an ESPN match to the existing football JS plugin contract.
 /// The plugin remains the only owner of 88 Kanqiu discovery, matching and stream resolution.
 enum FootballLivePluginBridge {
