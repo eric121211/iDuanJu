@@ -64,6 +64,27 @@ final class FootballLiveStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testMatchesAreBucketedByLondonLocalDateAcrossBritishSummerTime() throws {
+        func match(_ id: String, kickoff: String) -> FootballLiveMatch {
+            var value = makeMatch(id)
+            value.kickoffAt = FootballLiveDateParser.parse(kickoff)
+            return value
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/London"))
+        let selectedDay = try XCTUnwrap(FootballLiveDateParser.parse("2026-06-01T00:00:00+01:00"))
+        let justAfterLocalMidnight = match("included-before-utc-midnight", kickoff: "2026-05-31T23:30:00Z")
+        let lateSameDay = match("included-late", kickoff: "2026-06-01T22:30:00Z")
+        let nextLocalDay = match("excluded-next-day", kickoff: "2026-06-01T23:30:00Z")
+        let result = FootballLiveStore.matches(
+            onLocalDate: selectedDay,
+            from: [justAfterLocalMidnight, lateSameDay, nextLocalDay],
+            calendar: calendar
+        )
+        XCTAssertEqual(result.map(\\.id), ["included-before-utc-midnight", "included-late"])
+    }
+
+    @MainActor
     func testCacheKeyAndRefreshIntervalsReflectMatchState() {
         XCTAssertEqual(FootballLiveStore.makeCacheKey(slugs: ["esp.1", "eng.1", "eng.1"], date: nil), "eng.1,esp.1|all")
         XCTAssertEqual(FootballLiveStore.cacheTTL(for: [makeMatch("live")]), 15)
