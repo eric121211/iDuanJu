@@ -208,7 +208,8 @@ struct FootballLiveHomeView: View {
         .sheet(isPresented: $isLeagueManagerPresented) {
             FootballLeagueManagerView(
                 options: leagueOptions,
-                enabledSlugs: $enabledLeagueSlugs
+                enabledSlugs: $enabledLeagueSlugs,
+                onRefreshCatalog: { await loadLeagueCatalog(forceRefresh: true) }
             )
         }
         .task { await loadLeagueCatalog() }
@@ -249,11 +250,11 @@ struct FootballLiveHomeView: View {
         scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
     }
 
-    private func loadLeagueCatalog() async {
-        guard !hasLoadedLeagueCatalog else { return }
+    private func loadLeagueCatalog(forceRefresh: Bool = false) async {
+        guard forceRefresh || !hasLoadedLeagueCatalog else { return }
         hasLoadedLeagueCatalog = true
         do {
-            let loaded = try await ESPNFootballProvider().fetchLeagueCatalog()
+            let loaded = try await ESPNFootballProvider().fetchLeagueCatalog(forceRefresh: forceRefresh)
             guard !loaded.isEmpty else { return }
             leagueOptions = loaded
             let known = Set(loaded.map(\.slug))
@@ -276,7 +277,9 @@ struct FootballLiveHomeView: View {
 private struct FootballLeagueManagerView: View {
     let options: [FootballLeagueOption]
     @Binding var enabledSlugs: String
+    let onRefreshCatalog: () async -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var isRefreshingCatalog = false
     @State private var isRunningLanguageDiagnostic = false
     @State private var showLanguageDiagnostic = false
     @State private var languageDiagnosticResult = ""
@@ -289,9 +292,26 @@ private struct FootballLeagueManagerView: View {
         NavigationView {
             List {
                 Section {
-                    Text("选择需要显示和查询的联赛。“全部”仅加载已启用的联赛，减少不必要的接口请求。")
+                    Text("已从 ESPN 动态读取联赛目录。开启需要查询的联赛；“全部”只加载已启用的项目，避免一次请求过多。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    Button {
+                        Task {
+                            isRefreshingCatalog = true
+                            await onRefreshCatalog()
+                            isRefreshingCatalog = false
+                        }
+                    } label: {
+                        HStack {
+                            if isRefreshingCatalog {
+                                ProgressView().padding(.trailing, 4)
+                                Text("正在更新联赛目录…")
+                            } else {
+                                Label("刷新 ESPN 全部联赛", systemImage: "arrow.clockwise")
+                            }
+                        }
+                    }
+                    .disabled(isRefreshingCatalog)
                     Button {
                         Task {
                             isRunningLanguageDiagnostic = true
@@ -322,7 +342,7 @@ private struct FootballLeagueManagerView: View {
                                 Toggle(isOn: binding(for: league)) {
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(league.name)
-                                        Text(league.slug)
+                                        Text([league.slug, league.abbreviation].compactMap { $0 }.joined(separator: " · "))
                                             .font(.caption2.monospaced())
                                             .foregroundStyle(.tertiary)
                                     }
