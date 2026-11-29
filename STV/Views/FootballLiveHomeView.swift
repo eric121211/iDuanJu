@@ -1039,7 +1039,8 @@ struct FootballMatchDetailView: View {
                             HStack(spacing: 8) {
                                 ForEach(sourceDetail.lines) { line in
                                     Button {
-                                        playLiveLine(line, in: series)
+                                        PlayLinePrefs.set(line.id, for: series)
+                                        appNavigationPath.wrappedValue.append(Route.play(series, 0))
                                     } label: {
                                         Text(line.name)
                                             .font(.caption.weight(.semibold))
@@ -1116,10 +1117,11 @@ struct FootballMatchDetailView: View {
             ScrollView {
                 LazyVStack(spacing: 8) {
                     if let series = liveSourceSeries, let sourceDetail = liveSourceDetail {
-                        ForEach(sourceDetail.lines) { line in
+                        ForEach(sourceDetail.lines, id: \.id) { line in
                             Button {
-                                playLiveLine(line, in: series)
+                                PlayLinePrefs.set(line.id, for: series)
                                 isAllLinesPresented = false
+                                appNavigationPath.wrappedValue.append(Route.play(series, 0))
                             } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: "dot.radiowaves.left.and.right")
@@ -1151,10 +1153,6 @@ struct FootballMatchDetailView: View {
         .accessibilityIdentifier("football.liveLinesSheet")
     }
 
-    private func playLiveLine(_ line: HGLine, in series: HGSeries) {
-        PlayLinePrefs.set(line.id, for: series)
-        appNavigationPath.wrappedValue.append(Route.play(series, 0))
-    }
 
     private func availableDetailTabs(for detail: FootballLiveMatchDetail) -> [FootballDetailTab] {
         var tabs: [FootballDetailTab] = []
