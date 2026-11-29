@@ -1839,7 +1839,7 @@ struct FootballMatchDetailView: View {
             ("midfielder", players.filter { formationRole($0.position) == 2 }),
             ("forward", players.filter { formationRole($0.position) == 3 })
         ]
-        let xFractions: [CGFloat] = isHome ? [0.10, 0.29, 0.49, 0.70] : [0.90, 0.71, 0.51, 0.30]
+        let xFractions: [CGFloat] = isHome ? [0.11, 0.23, 0.33, 0.42] : [0.89, 0.77, 0.67, 0.58]
         var result: [(player: FootballLivePlayerDetail, point: CGPoint)] = []
         for (index, group) in groups.enumerated() {
             for (playerIndex, player) in group.1.enumerated() {
@@ -1858,12 +1858,12 @@ struct FootballMatchDetailView: View {
 
     private func formationRole(_ position: String?) -> Int? {
         guard let value = position?.lowercased(), !value.isEmpty else { return nil }
-        if value.contains("goalkeeper") || value == "gk" || value.contains("keeper") { return 0 }
+        if value.contains("goalkeeper") || value.contains("goalie") || value == "keeper" || value == "gk" || value == "g" { return 0 }
         if value.contains("defender") || value.contains("defence") || value.contains("defense") ||
-            value.contains("back") || value == "df" { return 1 }
-        if value.contains("midfielder") || value.contains("midfield") || value == "mf" { return 2 }
+            value.contains("back") || value == "df" || value == "d" { return 1 }
+        if value.contains("midfielder") || value.contains("midfield") || value == "mf" || value == "m" { return 2 }
         if value.contains("forward") || value.contains("striker") || value.contains("attacker") ||
-            value.contains("winger") || value == "fw" { return 3 }
+            value.contains("winger") || value.contains("att") || value == "fw" || value == "f" { return 3 }
         return nil
     }
 
@@ -1880,7 +1880,7 @@ struct FootballMatchDetailView: View {
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .frame(width: 66)
+                .frame(width: 54)
                 .shadow(color: .black.opacity(0.8), radius: 2, x: 0, y: 1)
         }
     }
