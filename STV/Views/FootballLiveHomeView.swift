@@ -56,23 +56,7 @@ struct FootballLiveHomeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("LIVE FOOTBALL").font(.caption.weight(.bold)).tracking(1.4).foregroundStyle(.secondary)
-                        Text("赛事比分").font(.title2.bold())
-                        if let receivedAt = store.lastReceivedAt {
-                            Text("客户端接收：\(receivedAt.formatted(date: .omitted, time: .shortened))")
-                                .font(.caption2).foregroundStyle(.tertiary)
-                        }
-                    }
-                    Spacer()
-                    Label("自动刷新", systemImage: "dot.radiowaves.left.and.right")
-                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(.thinMaterial, in: Capsule())
-                }
-
+            VStack(alignment: .leading, spacing: 12) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         leagueChip("全部", value: "all")
@@ -98,7 +82,6 @@ struct FootballLiveHomeView: View {
                         Image(systemName: "sportscourt.fill").font(.system(size: 36)).foregroundStyle(.tertiary)
                         Text("当天暂无赛事数据").font(.headline)
                         Text("可以切换联赛或日期查看赛程").font(.footnote).foregroundStyle(.secondary)
-                        Button("重新加载") { refresh(force: true) }
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 44)
                     .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
@@ -123,17 +106,13 @@ struct FootballLiveHomeView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 28)
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 28)
+        }
+        .refreshable {
+            await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(true)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button { refresh(force: true) } label: { Image(systemName: "arrow.clockwise") }
-                    .accessibilityLabel("刷新赛事")
-            }
-        }
+        .navigationTitle("赛事中心").navigationBarTitleDisplayMode(.inline)
         .onAppear {
             scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
             scheduler.setForeground(scenePhase == .active)
@@ -164,9 +143,6 @@ struct FootballLiveHomeView: View {
         scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
     }
 
-    private func refresh(force: Bool) {
-        Task { await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: force) }
-    }
 }
 
 private struct FootballMatchCard: View {
@@ -342,18 +318,19 @@ struct FootballMatchDetailView: View {
                 }
             }
         }
+        .refreshable {
+            async let detailRefresh: Void = loadDetail(force: true)
+            async let sourceRefresh: Void = loadLiveSources()
+            _ = await (detailRefresh, sourceRefresh)
+        }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle(currentMatch.competition.name).navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(false)
         .navigationDestination(isPresented: $showLivePlayer) {
             Group {
                 if let series = liveSourceSeries {
                     VerticalPlayerView(series: series, startIndex: 0)
                 }
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button { Task { await loadDetail(force: true) } } label: { Image(systemName: "arrow.clockwise") }
             }
         }
         .onAppear {
@@ -396,13 +373,6 @@ struct FootballMatchDetailView: View {
                         .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Capsule())
                 }
                 Spacer()
-                if footballPlugin?.enabled == true {
-                    Button { Task { await loadLiveSources() } } label: {
-                        Image(systemName: "arrow.clockwise").font(.subheadline.weight(.semibold))
-                    }
-                    .accessibilityLabel("刷新直播线路")
-                    .disabled(liveSourceLoading)
-                }
             }
             if footballPlugin == nil {
                 Text("请先在插件中心安装「足球直播」插件")
@@ -525,6 +495,7 @@ struct FootballMatchDetailView: View {
     }
 
     private func loadLiveSources() async {
+        guard !liveSourceLoading else { return }
         guard currentMatch.providerID == "espn" else {
             liveSourceError = "当前赛事数据源暂不支持直播插件匹配"
             return
