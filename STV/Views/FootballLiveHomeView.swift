@@ -704,6 +704,12 @@ private struct FootballMatchCard: View {
             HStack(spacing: 5) {
                 Image(systemName: "clock")
                 Text(kickoffLabel)
+                if let venue = match.venueName, !venue.isEmpty {
+                    Text("·")
+                    Image(systemName: "mappin")
+                    Text([venue, match.venueCity].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 0)
             }
             .font(.caption2)
@@ -746,7 +752,7 @@ private struct FootballMatchCard: View {
                 if isLive {
                     Circle().fill(Color.red).frame(width: 6, height: 6)
                 }
-                Text(statusText(match))
+                Text(competitionStatusText(match))
                     .font(.caption.weight(.bold))
                     .monospacedDigit()
             }
@@ -817,6 +823,16 @@ private struct FootballMatchCard: View {
         if event.isOwnGoal || event.kind == .ownGoal { return "\(scorer)(乌龙)" }
         if event.isPenalty || event.kind == .penalty { return "\(scorer)(点球)" }
         return scorer
+    }
+
+    private func competitionStatusText(_ match: FootballLiveMatch) -> String {
+        switch match.state {
+        case .live: "进行中"
+        case .halftime: "中场休息"
+        case .extraTime: "加时赛"
+        case .penalties: "点球大战"
+        default: statusText(match)
+        }
     }
 
     private func statusText(_ match: FootballLiveMatch) -> String {
