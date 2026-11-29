@@ -200,6 +200,28 @@ final class FootballLiveStoreTests: XCTestCase {
         let detailID = await MainActor.run { store.matchDetails["123"]?.id }
         XCTAssertEqual(detailID, "espn:123")
     }
+    func testEmptyLeagueSelectionClearsPreviousMatchSnapshot() async throws {
+        struct Stub: FootballLiveScoreboardProviding {
+            let result: [FootballLiveMatch]
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] { result }
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = await MainActor.run {
+            FootballLiveStore(
+                service: ESPNFootballService(provider: Stub(result: [makeMatch("previous")])),
+                cache: FootballLiveCache(directory: directory)
+            )
+        }
+        await store.load(leagueSlugs: ["eng.1"])
+        XCTAssertEqual(await MainActor.run { store.matches.map(\\.id) }, ["previous"])
+
+        await store.load(leagueSlugs: [])
+        let snapshot = await MainActor.run { (store.matches, store.isLoading, store.lastReceivedAt) }
+        XCTAssertTrue(snapshot.0.isEmpty)
+        XCTAssertFalse(snapshot.1)
+        XCTAssertNil(snapshot.2)
+    }
 }
 
 
