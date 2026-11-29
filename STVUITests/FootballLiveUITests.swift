@@ -9,8 +9,9 @@ final class FootballLiveUITests: XCTestCase {
         XCTAssertTrue(footballTab.waitForExistence(timeout: 8))
         footballTab.tap()
 
-        XCTAssertTrue(app.navigationBars["赛事"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["赛事比分"].exists)
+        XCTAssertTrue(app.staticTexts["赛事比分"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.navigationBars.buttons.matching(identifier: "Back").firstMatch.exists,
+                       "赛事中心根页面不应显示返回按钮")
 
         // Existing root tabs remain present and retain their original indices.
         XCTAssertTrue(app.buttons["tab.0"].exists)
