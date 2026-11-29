@@ -297,6 +297,23 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertEqual(detail.teamStatistics.first { $0.teamID == "away" }?.formation, "4-2-3-1")
     }
 
+    func testDetailAttendanceAcceptsESPNStringOrNumericValue() throws {
+        let json = #"""
+        {
+          "gameInfo": {
+            "attendance": "48750",
+            "venue": {"fullName": "Example Ground"},
+            "officials": [{"displayName": "Referee"}]
+          }
+        }
+        """#
+        let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data(json.utf8))
+        let detail = ESPNFootballDetailMapper.map(dto, eventID: "attendance-test")
+        XCTAssertEqual(detail.attendance, 48750)
+        XCTAssertEqual(detail.venueName, "Example Ground")
+        XCTAssertEqual(detail.officials, ["Referee"])
+    }
+
     func testEventTimelineFallsBackToDisplayClockIncludingStoppageTime() throws {
         let json = #"""
         {
