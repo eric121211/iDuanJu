@@ -57,6 +57,15 @@ final class FootballLiveScheduler {
         }
     }
 
+    /// Refresh detailed commentary/events while a match is active; stop polling completed fixtures.
+    static func detailRefreshInterval(for state: FootballLiveMatchState) -> TimeInterval? {
+        switch state {
+        case .live, .extraTime, .penalties, .suspended: return 60
+        case .halftime: return 120
+        default: return nil
+        }
+    }
+
     static func refreshInterval(for matches: [FootballLiveMatch]) -> TimeInterval {
         if matches.contains(where: { [.extraTime, .penalties].contains($0.state) }) { return 10 }
         if matches.contains(where: { $0.state == .live }) { return 20 }
