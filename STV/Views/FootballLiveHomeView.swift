@@ -67,6 +67,7 @@ private struct FootballMatchScrollOffsetKey: PreferenceKey {
 struct FootballLiveHomeView: View {
     @StateObject private var store: FootballLiveStore
     @State private var scheduler: FootballLiveScheduler
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedLeague = "all"
     @State private var selectedMatchFilter: FootballMatchListFilter = .all
@@ -911,8 +912,16 @@ struct FootballMatchDetailView: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("比赛详情")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonDisplayMode(.minimal)
+        .navigationBarBackButtonHidden(true)
         .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .accessibilityLabel("返回赛事中心")
+            }
+        }
         .refreshable {
             async let detailRefresh: Void = loadDetail(force: true)
             async let sourceRefresh: Void = loadLiveSources()
