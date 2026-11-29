@@ -6,7 +6,7 @@ final class FootballLiveStore: ObservableObject {
     @Published private(set) var matches: [FootballLiveMatch] = []
     @Published private(set) var matchDetails: [String: FootballLiveMatchDetail] = [:]
     @Published private(set) var detailLoadingIDs: Set<String> = []
-    @Published private(set) var detailErrors: [String: String] = []
+    @Published private(set) var detailErrors: [String: String] = [:]
     @Published private(set) var isLoading = false
     @Published private(set) var lastError: String?
     @Published private(set) var lastReceivedAt: Date?
