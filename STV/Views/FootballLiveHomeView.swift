@@ -881,14 +881,12 @@ struct FootballMatchDetailView: View {
     @ObservedObject var store: FootballLiveStore
     @State private var scheduler: FootballLiveScheduler
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var pluginStore = PluginStore.shared
     @State private var liveSourceSeries: HGSeries?
     @State private var liveSourceDetail: HGSeriesDetail?
     @State private var liveSourceLoading = false
     @State private var liveSourceError: String?
     @State private var selectedDetailTab: FootballDetailTab = .matchData
-    @State private var topRegionCollapsed = false
     @State private var showLivePlayer = false
 
     init(match: FootballLiveMatch, store: FootballLiveStore) {
@@ -901,58 +899,26 @@ struct FootballMatchDetailView: View {
     private var detail: FootballLiveMatchDetail? { store.matchDetails[currentMatch.providerEventID] }
 
     var body: some View {
-        GeometryReader { geometry in
-            VStack(spacing: 10) {
-                detailNavigationBar
-
-                // Score information and live lines have their own scroll area.
-                // Scrolling this region never moves the match-data panel off screen.
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        scoreHeader
-                        liveSourceSection
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 8)
-                    .background {
-                        GeometryReader { proxy in
-                            Color.clear.preference(
-                                key: FootballDetailTopScrollOffsetKey.self,
-                                value: proxy.frame(in: .named("football.detail.topScroll")).minY
-                            )
-                        }
-                    }
-                }
-                .coordinateSpace(name: "football.detail.topScroll")
-                .onPreferenceChange(FootballDetailTopScrollOffsetKey.self) { offset in
-                    if !topRegionCollapsed && offset < -24 {
-                        withAnimation(.easeInOut(duration: 0.22)) { topRegionCollapsed = true }
-                    } else if topRegionCollapsed && offset > -8 {
-                        withAnimation(.easeInOut(duration: 0.22)) { topRegionCollapsed = false }
-                    }
-                }
-                .scrollIndicators(.hidden)
-                .frame(height: topRegionCollapsed
-                    ? min(max(geometry.size.height * 0.19, 140), 170)
-                    : min(max(geometry.size.height * 0.31, 160), 270))
-                .refreshable {
-                    async let detailRefresh: Void = loadDetail(force: true)
-                    async let sourceRefresh: Void = loadLiveSources()
-                    _ = await (detailRefresh, sourceRefresh)
-                }
-
-                // The panel owns the remaining height; only its contents scroll.
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                scoreHeader
+                liveSourceSection
                 matchDataPanel
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 28)
         }
+        .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationBarBackButtonHidden(true)
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationTitle("比赛详情")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .refreshable {
+            async let detailRefresh: Void = loadDetail(force: true)
+            async let sourceRefresh: Void = loadLiveSources()
+            _ = await (detailRefresh, sourceRefresh)
+        }
         .navigationDestination(isPresented: $showLivePlayer) {
             Group {
                 if let series = liveSourceSeries {
@@ -1000,28 +966,6 @@ struct FootballMatchDetailView: View {
         }
     }
 
-    /// Matches the custom navigation control used by DramaDetailView.
-    /// The NavigationStack system bar stays hidden; only DSBackButton is shown.
-    private var detailNavigationBar: some View {
-        LiquidGlassGroup(spacing: 12) {
-            ZStack {
-                Text("比赛详情")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .padding(.horizontal, 68)
-                HStack(spacing: 0) {
-                    DSBackButton(tone: .glass) { dismiss() }
-                    Spacer(minLength: 0)
-                }
-            }
-        }
-        .frame(height: 44)
-        .padding(.horizontal, 16)
-        .padding(.top, 2)
-        .padding(.bottom, 4)
-    }
-
     private var footballPlugin: InstalledPlugin? {
         pluginStore.plugins.first { $0.id == FootballLivePluginBridge.pluginID }
     }
@@ -1041,6 +985,21 @@ struct FootballMatchDetailView: View {
                         .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Capsule())
                 }
                 Spacer()
+                if liveSourceAvailability == .allowed {
+                    Button {
+                        Task { await loadLiveSources() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 32, height: 32)
+                            .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(liveSourceLoading)
+                    .accessibilityLabel("重试加载直播线路")
+                    .accessibilityIdentifier("football.liveLinesRetry")
+                }
             }
             if liveSourceAvailability == .notStarted {
                 Text("未开始，开赛前 2 小时开放线路")
@@ -1063,8 +1022,6 @@ struct FootballMatchDetailView: View {
             } else if let liveSourceError {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(liveSourceError).font(.footnote).foregroundStyle(.secondary)
-                    Button("重试") { Task { await loadLiveSources() } }
-                        .font(.footnote.weight(.semibold))
                 }
             } else if let series = liveSourceSeries, let sourceDetail = liveSourceDetail {
                 if sourceDetail.lines.isEmpty {
@@ -1153,8 +1110,7 @@ struct FootballMatchDetailView: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("football.detailTabs")
 
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 20) {
                             if (tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]) == .matchData {
                                 if !detail.events.isEmpty { eventsSection(detail.events) }
                                 if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
@@ -1180,18 +1136,14 @@ struct FootballMatchDetailView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 4)
-                    }
-                    .scrollIndicators(.hidden)
                     .accessibilityIdentifier("football.matchDataScroll")
                 } else {
-                    ScrollView {
-                        emptyDetailCard("暂无可展示的比赛数据", subtitle: "技术统计、文字直播和球员数据将在接口返回有效内容时显示")
-                    }
-                    .scrollIndicators(.hidden)
+                    emptyDetailCard("暂无可展示的比赛数据", subtitle: "技术统计、文字直播和球员数据将在接口返回有效内容时显示")
                 }
             } else if store.detailLoadingIDs.contains(currentMatch.providerEventID) {
                 ProgressView("正在加载比赛详情…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 28)
             } else if let error = store.detailErrors[currentMatch.providerEventID] {
                 VStack(spacing: 10) {
                     Label("详情暂不可用", systemImage: "exclamationmark.triangle")
@@ -1200,14 +1152,14 @@ struct FootballMatchDetailView: View {
                     Button("重试") { Task { await loadDetail(force: true) } }
                         .font(.footnote.weight(.semibold))
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 20)
             } else {
                 emptyDetailCard("暂无比赛数据", subtitle: "正在等待赛事数据")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.primary.opacity(0.05)))
         .accessibilityIdentifier("football.matchDataPanel")
