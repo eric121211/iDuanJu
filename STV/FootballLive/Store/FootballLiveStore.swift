@@ -26,8 +26,10 @@ final class FootballLiveStore: ObservableObject {
         let requestGeneration = generation
         refreshTask?.cancel()
         refreshTask = nil
-        let slugs = Array(NSOrderedSet(array: leagueSlugs)).compactMap { $0 as? String }
-            .filter(ESPNFootballProvider.isValidLeagueSlug)
+        var seenSlugs = Set<String>()
+        let slugs = leagueSlugs.filter {
+            ESPNFootballProvider.isValidLeagueSlug($0) && seenSlugs.insert($0).inserted
+        }
         guard !slugs.isEmpty else {
             matches = []
             activeCacheKey = nil
