@@ -436,25 +436,7 @@ struct FootballMatchDetailView: View {
                             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
                         }
                         if let detail {
-                            if currentMatch.state == .scheduled {
-                                scheduledStatisticsContent(detail)
-                            } else {
-                                detailTabPicker(detail)
-                                Group {
-                                    switch selectedDetailTab {
-                                    case .events:
-                                        if detail.events.isEmpty {
-                                            emptyDetailCard("暂无比赛事件", subtitle: "进球、红黄牌和换人事件会显示在这里")
-                                        } else { eventsSection(detail.events) }
-                                    case .commentary:
-                                        if detail.commentary.isEmpty {
-                                            emptyDetailCard("暂无文字直播", subtitle: "数据源暂未提供逐分钟文字解说")
-                                        } else { commentarySection(detail.commentary) }
-                                    case .statistics:
-                                        statisticsContent(detail)
-                                    }
-                                }
-                            }
+                            detailContent(detail)
                             if let venue = detail.venueName {
                                 Label(venue, systemImage: "mappin.and.ellipse").font(.footnote).foregroundStyle(.secondary)
                             }
@@ -516,11 +498,30 @@ struct FootballMatchDetailView: View {
                 await loadDetail(force: true)
             }
         }
-        .task(id: currentMatch.id) { await loadLiveSources() }
+        .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(currentMatch.kickoffAt?.timeIntervalSince1970 ?? -1):\(scenePhase == .active)") {
+            guard scenePhase == .active else { return }
+            await loadLiveSources()
+            guard !Task.isCancelled,
+                  case .notStarted = FootballLiveSourceRequestPolicy.availability(for: currentMatch),
+                  let kickoff = currentMatch.kickoffAt else { return }
+            let delay = kickoff.addingTimeInterval(-FootballLiveSourceRequestPolicy.leadTime).timeIntervalSinceNow
+            guard delay > 0 else { return }
+            do {
+                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, scenePhase == .active else { return }
+            await loadLiveSources()
+        }
     }
 
     private var footballPlugin: InstalledPlugin? {
         pluginStore.plugins.first { $0.id == FootballLivePluginBridge.pluginID }
+    }
+
+    private var liveSourceAvailability: FootballLiveSourceRequestAvailability {
+        FootballLiveSourceRequestPolicy.availability(for: currentMatch)
     }
 
     private var liveSourceSection: some View {
@@ -535,7 +536,13 @@ struct FootballMatchDetailView: View {
                 }
                 Spacer()
             }
-            if footballPlugin == nil {
+            if liveSourceAvailability == .notStarted {
+                Text("未开始，开赛前 2 小时开放线路")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if liveSourceAvailability == .kickoffUnknown {
+                Text("开赛时间待确认，暂不请求线路")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if footballPlugin == nil {
                 Text("请先在插件中心安装「足球直播」插件")
                     .font(.footnote).foregroundStyle(.secondary)
             } else if footballPlugin?.enabled != true {
@@ -602,30 +609,47 @@ struct FootballMatchDetailView: View {
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.primary.opacity(0.04)))
     }
 
-    private func scheduledStatisticsContent(_ detail: FootballLiveMatchDetail) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("赛前技术统计").font(.headline)
-                Spacer()
-                Text("开赛前数据").font(.caption2).foregroundStyle(.secondary)
+    private func availableDetailTabs(for detail: FootballLiveMatchDetail) -> [FootballDetailTab] {
+        var tabs: [FootballDetailTab] = []
+        if !detail.events.isEmpty { tabs.append(.events) }
+        if detail.commentary.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            tabs.append(.commentary)
+        }
+        let hasTeamStatistics = detail.teamStatistics.contains {
+            !$0.statistics.isEmpty || $0.formation != nil
+        }
+        if hasTeamStatistics || !detail.players.isEmpty { tabs.append(.statistics) }
+        return tabs
+    }
+
+    @ViewBuilder
+    private func detailContent(_ detail: FootballLiveMatchDetail) -> some View {
+        let tabs = availableDetailTabs(for: detail)
+        if !tabs.isEmpty {
+            detailTabPicker(detail, tabs: tabs)
+            let activeTab = tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]
+            switch activeTab {
+            case .events:
+                eventsSection(detail.events)
+            case .commentary:
+                commentarySection(detail.commentary.filter {
+                    !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                })
+            case .statistics:
+                statisticsContent(detail)
             }
-            statisticsContent(detail)
         }
     }
 
     @ViewBuilder
     private func statisticsContent(_ detail: FootballLiveMatchDetail) -> some View {
-        if detail.teamStatistics.isEmpty && detail.players.isEmpty {
-            emptyDetailCard("暂无技术统计", subtitle: "球队和球员统计将在数据源提供后显示")
-        } else {
-            VStack(alignment: .leading, spacing: 12) {
-                if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
-                if !detail.players.isEmpty { playersSection(detail.players) }
-            }
+        VStack(alignment: .leading, spacing: 12) {
+            if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
+            if !detail.players.isEmpty { playersSection(detail.players) }
         }
     }
 
-    private func detailTabPicker(_ detail: FootballLiveMatchDetail) -> some View {
+    private func detailTabPicker(_ detail: FootballLiveMatchDetail, tabs: [FootballDetailTab]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("比赛数据").font(.headline)
@@ -633,10 +657,17 @@ struct FootballMatchDetailView: View {
                 Text(detail.receivedAt.formatted(date: .omitted, time: .shortened))
                     .font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
             }
-            Picker("比赛数据", selection: $selectedDetailTab) {
-                Text("事件 \(detail.events.count)").tag(FootballDetailTab.events)
-                Text("文字直播 \(detail.commentary.count)").tag(FootballDetailTab.commentary)
-                Text("统计").tag(FootballDetailTab.statistics)
+            Picker("比赛数据", selection: Binding(
+                get: { tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0] },
+                set: { selectedDetailTab = $0 }
+            )) {
+                ForEach(tabs, id: \.self) { tab in
+                    switch tab {
+                    case .events: Text("事件 \(detail.events.count)").tag(tab)
+                    case .commentary: Text("文字直播 \(detail.commentary.count)").tag(tab)
+                    case .statistics: Text("统计").tag(tab)
+                    }
+                }
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("football.detailTabs")
@@ -657,6 +688,15 @@ struct FootballMatchDetailView: View {
 
     private func loadLiveSources() async {
         guard !liveSourceLoading else { return }
+        switch liveSourceAvailability {
+        case .notStarted, .kickoffUnknown:
+            liveSourceError = nil
+            liveSourceDetail = nil
+            liveSourceSeries = nil
+            return
+        case .allowed:
+            break
+        }
         guard currentMatch.providerID == "espn" else {
             liveSourceError = "当前赛事数据源暂不支持直播插件匹配"
             return
