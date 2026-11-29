@@ -88,7 +88,39 @@ enum FootballLivePluginBridge {
         )
     }
 
-    static func fetchDetail(for match: FootballLiveMatch) async throws -> (series: HGSeries, detail: HGSeriesDetail) {
+    @MainActor
+    static func fetchDetail(for match: FootballLiveMatch, forceRefresh: Bool = false) async throws -> Source {
+        let key = cacheKey(for: match)
+        if !forceRefresh, let cached = cache[key],
+           Date().timeIntervalSince(cached.savedAt) < cacheLifetime {
+            return cached
+        }
+        let (series, detail) = try await resolveAndLoad(match)
+        let source = Source(series: series, detail: detail, savedAt: Date())
+        cache[key] = source
+        return source
+    }
+
+    struct Source {
+        let series: HGSeries
+        let detail: HGSeriesDetail
+        let savedAt: Date
+    }
+
+    /// 同一场比赛的线路短时间内不会变化：5 分钟内复用结果，手动刷新可绕过。
+    static let cacheLifetime: TimeInterval = 5 * 60
+
+    @MainActor private static var cache: [String: Source] = [:]
+
+    static func cacheKey(for match: FootballLiveMatch) -> String { match.id }
+
+    /// 已缓存的线路（可能过期，用于先渲染再刷新，避免返回详情页时清空重载）。
+    @MainActor
+    static func cachedSource(for match: FootballLiveMatch) -> Source? {
+        cache[cacheKey(for: match)]
+    }
+
+    private static func resolveAndLoad(_ match: FootballLiveMatch) async throws -> (HGSeries, HGSeriesDetail) {
         guard let installed = PluginStore.snapshot(pluginID) else {
             throw ProviderError.invalid("尚未安装「足球直播」插件")
         }

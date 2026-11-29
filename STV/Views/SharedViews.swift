@@ -285,6 +285,11 @@ enum Catalog {
         return d
     }
 
+    /// 详情页已经拿到直播线路时写入缓存，点线路进播放器时不再重复请求插件。
+    @MainActor static func primeDetail(_ d: HGSeriesDetail, for s: HGSeries) {
+        details[s.id] = d
+    }
+
     /// 红果 second pass: cast / tags / rating from the official site, merged into the cached detail.
     @MainActor static func enriched(_ s: HGSeries, _ d: HGSeriesDetail) async -> HGSeriesDetail? {
         guard s.source == .hongguo, d.cast.isEmpty, d.tags.isEmpty,
