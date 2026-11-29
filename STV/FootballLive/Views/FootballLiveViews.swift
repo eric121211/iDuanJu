@@ -900,6 +900,12 @@ struct FootballMatchDetailView: View {
         FootballLiveSourceRequestPolicy.availability(for: currentMatch)
     }
 
+    /// 当前线路来源：`jrs:` 前缀为 jrs 直连，其余为 88 看球回退。
+    private var liveSourceProviderLabel: String? {
+        guard let series = liveSourceSeries else { return nil }
+        return series.seriesId.hasPrefix("jrs:") ? "jrs 直连" : "88 看球"
+    }
+
     /// jrs33 数据面板：比分、半场、角球与进行时间（ESPN 统计在 jrs33 不可用）。
     private var matchInfoPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -941,6 +947,14 @@ struct FootballMatchDetailView: View {
                         .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Capsule())
+                }
+                if let provider = liveSourceProviderLabel {
+                    Text(provider)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Color.accentColor.opacity(0.12), in: Capsule())
+                        .accessibilityIdentifier("football.liveLinesProvider")
                 }
                 Spacer()
                 if liveSourceAvailability == .allowed {
