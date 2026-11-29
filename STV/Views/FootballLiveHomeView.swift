@@ -35,13 +35,19 @@ struct FootballLeagueOption: Identifiable, Hashable, Codable, Sendable {
 }
 
 private enum FootballLeagueCatalog {
-    // Offline fallback only. The live catalog is loaded from ESPN Core API.
-    static let fallback: [FootballLeagueOption] = [
+    // These five domestic top divisions are permanent home filters. Their order is intentional
+    // and must not depend on ESPN's directory response or the user's optional league settings.
+    static let fixedSlugs = ["eng.1", "esp.1", "ger.1", "ita.1", "fra.1"]
+    static let fixedOptions: [FootballLeagueOption] = [
         .init(slug: "eng.1", name: "英超", region: "欧洲"),
         .init(slug: "esp.1", name: "西甲", region: "欧洲"),
         .init(slug: "ger.1", name: "德甲", region: "欧洲"),
         .init(slug: "ita.1", name: "意甲", region: "欧洲"),
-        .init(slug: "fra.1", name: "法甲", region: "欧洲"),
+        .init(slug: "fra.1", name: "法甲", region: "欧洲")
+    ]
+
+    // ESPN supplies optional competitions; the five fixed leagues are always available offline.
+    static let fallback: [FootballLeagueOption] = fixedOptions + [
         .init(slug: "uefa.champions", name: "欧冠", region: "洲际赛事"),
         .init(slug: "uefa.europa", name: "欧联", region: "洲际赛事"),
         .init(slug: "fifa.world", name: "世界杯", region: "国家队"),
@@ -49,8 +55,7 @@ private enum FootballLeagueCatalog {
         .init(slug: "chn.1", name: "中超", region: "亚洲 / 大洋洲")
     ]
 
-    static let defaultEnabled = [
-        "eng.1", "esp.1", "ger.1", "ita.1", "fra.1",
+    static let defaultEnabled = fixedSlugs + [
         "uefa.champions", "uefa.europa", "fifa.world", "usa.1"
     ]
 }
@@ -83,7 +88,12 @@ struct FootballLiveHomeView: View {
 
     private var leagues: [FootballLeagueOption] {
         let enabled = Set(enabledLeagueSlugs.split(separator: ",").map(String.init))
-        return leagueOptions.filter { enabled.contains($0.slug) }
+        let fixed = FootballLeagueCatalog.fixedOptions
+        let fixedSlugs = Set(FootballLeagueCatalog.fixedSlugs)
+        let optional = leagueOptions.filter {
+            !fixedSlugs.contains($0.slug) && enabled.contains($0.slug)
+        }
+        return fixed + optional
     }
 
     init() {
@@ -391,14 +401,23 @@ struct FootballLiveHomeView: View {
         do {
             let loaded = try await ESPNFootballProvider().fetchLeagueCatalog(forceRefresh: forceRefresh)
             guard !loaded.isEmpty else { return }
-            leagueOptions = loaded
-            let known = Set(loaded.map(\.slug))
-            let enabled = enabledLeagueSlugs.split(separator: ",").map(String.init).filter { known.contains($0) }
-            if enabled.isEmpty {
-                enabledLeagueSlugs = FootballLeagueCatalog.defaultEnabled.filter { known.contains($0) }.joined(separator: ",")
-            } else {
-                enabledLeagueSlugs = enabled.joined(separator: ",")
-            }
+
+            let fixedSlugs = Set(FootballLeagueCatalog.fixedSlugs)
+            leagueOptions = FootballLeagueCatalog.fixedOptions
+                + loaded.filter { !fixedSlugs.contains($0.slug) }
+
+            let known = Set(leagueOptions.map(\.slug))
+            let saved = Set(enabledLeagueSlugs.split(separator: ",").map(String.init))
+                .intersection(known)
+            var normalized = saved.isEmpty
+                ? Set(FootballLeagueCatalog.defaultEnabled).intersection(known)
+                : saved
+            normalized.formUnion(FootballLeagueCatalog.fixedSlugs)
+            enabledLeagueSlugs = leagueOptions
+                .map(\.slug)
+                .filter { normalized.contains($0) }
+                .joined(separator: ",")
+
             if selectedLeague != "all", !known.contains(selectedLeague) { selectedLeague = "all" }
             scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
         } catch {
@@ -422,6 +441,7 @@ private struct FootballLeagueManagerView: View {
 
     private var enabled: Set<String> {
         Set(enabledSlugs.split(separator: ",").map(String.init))
+            .union(FootballLeagueCatalog.fixedSlugs)
     }
 
     private var enabledCatalogCount: Int {
@@ -511,10 +531,15 @@ private struct FootballLeagueManagerView: View {
                                 Toggle(isOn: binding(for: league)) {
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(league.localizedName)
-                                        Text([league.slug, league.abbreviation].compactMap { $0 }.joined(separator: " · "))
-                                            .font(.caption2.monospaced()).foregroundStyle(.tertiary)
+                                        Text(
+                                            FootballLeagueCatalog.fixedSlugs.contains(league.slug)
+                                                ? "\(league.slug) · 固定联赛"
+                                                : [league.slug, league.abbreviation].compactMap { $0 }.joined(separator: " · ")
+                                        )
+                                        .font(.caption2.monospaced()).foregroundStyle(.tertiary)
                                     }
                                 }
+                                .disabled(FootballLeagueCatalog.fixedSlugs.contains(league.slug))
                             }
                         } header: {
                             HStack {
@@ -553,6 +578,7 @@ private struct FootballLeagueManagerView: View {
             if shouldEnable { updated.insert(league.slug) }
             else { updated.remove(league.slug) }
         }
+        updated.formUnion(FootballLeagueCatalog.fixedSlugs)
         enabledSlugs = options.map(\.slug).filter { updated.contains($0) }.joined(separator: ",")
     }
 
@@ -561,8 +587,10 @@ private struct FootballLeagueManagerView: View {
             get: { enabled.contains(league.slug) },
             set: { shouldEnable in
                 var updated = enabled
+                guard !FootballLeagueCatalog.fixedSlugs.contains(league.slug) else { return }
                 if shouldEnable { updated.insert(league.slug) }
                 else { updated.remove(league.slug) }
+                updated.formUnion(FootballLeagueCatalog.fixedSlugs)
                 enabledSlugs = options.map(\.slug).filter { updated.contains($0) }.joined(separator: ",")
             }
         )
