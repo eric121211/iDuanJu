@@ -101,6 +101,7 @@ struct ESPNFootballDetailDTO: Decodable {
         var clock: PlayClock?
         var team: Team?
         var participants: [Participant]?
+        var athletesInvolved: [Athlete]?
         var scoringPlay: Bool?
         var redCard: Bool?
         var yellowCard: Bool?
@@ -263,7 +264,14 @@ enum ESPNFootballDetailMapper {
                 id: play.id ?? "\(eventID)-event-\(index)", kind: kind, description: description,
                 elapsedSeconds: play.clock?.value.map { Int($0) } ?? elapsedSeconds(from: play.clock?.displayValue), displayClock: play.clock?.displayValue,
                 teamID: play.team?.id,
-                playerNames: (play.participants ?? []).compactMap { $0.athlete?.displayName ?? $0.athlete?.fullName },
+                playerNames: {
+                    let participantNames = (play.participants ?? []).compactMap {
+                        $0.athlete?.displayName ?? $0.athlete?.fullName
+                    }
+                    return participantNames.isEmpty
+                        ? (play.athletesInvolved ?? []).compactMap { $0.displayName ?? $0.fullName }
+                        : participantNames
+                }(),
                 isPenalty: play.penaltyKick ?? false, isOwnGoal: play.ownGoal ?? false
             )
         }
