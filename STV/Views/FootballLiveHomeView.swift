@@ -240,6 +240,12 @@ private struct FootballMatchCard: View {
     }
 }
 
+private enum FootballDetailTab: String, CaseIterable {
+    case events = "比赛事件"
+    case commentary = "文字直播"
+    case statistics = "技术统计"
+}
+
 @MainActor
 struct FootballMatchDetailView: View {
     let match: FootballLiveMatch
@@ -251,6 +257,8 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceDetail: HGSeriesDetail?
     @State private var liveSourceLoading = false
     @State private var liveSourceError: String?
+    @State private var selectedDetailTab: FootballDetailTab = .events
+    @State private var showLivePlayer = false
 
     init(match: FootballLiveMatch, store: FootballLiveStore) {
         self.match = match
@@ -263,44 +271,79 @@ struct FootballMatchDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                scoreHeader
-                liveSourceSection
-                if store.detailLoadingIDs.contains(currentMatch.providerEventID) && detail == nil {
-                    ProgressView("正在加载比赛详情…").frame(maxWidth: .infinity).padding(.vertical, 24)
-                }
-                if let error = store.detailErrors[currentMatch.providerEventID] {
-                    VStack(spacing: 8) {
-                        Label("详情暂不可用", systemImage: "exclamationmark.triangle").font(.headline)
-                        Text(error).font(.footnote).foregroundStyle(.secondary)
-                        Button("重试") { Task { await loadDetail(force: true) } }
-                    }.frame(maxWidth: .infinity).padding(16)
-                }
-                if let detail {
-                    if !detail.events.isEmpty { eventsSection(detail.events) }
-                    if !detail.commentary.isEmpty { commentarySection(detail.commentary) }
-                    if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
-                    if !detail.players.isEmpty { playersSection(detail.players) }
-                    if detail.events.isEmpty && detail.commentary.isEmpty && detail.teamStatistics.isEmpty && detail.players.isEmpty {
-                        Text("数据源暂未提供本场详细事件或技术统计").font(.footnote).foregroundStyle(.secondary)
+            LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
+                Section {
+                    VStack(alignment: .leading, spacing: 16) {
+                        liveSourceSection
+                        if store.detailLoadingIDs.contains(currentMatch.providerEventID) && detail == nil {
+                            ProgressView("正在加载比赛详情…")
+                                .frame(maxWidth: .infinity).padding(.vertical, 24)
+                        }
+                        if let error = store.detailErrors[currentMatch.providerEventID] {
+                            VStack(spacing: 8) {
+                                Label("详情暂不可用", systemImage: "exclamationmark.triangle").font(.headline)
+                                Text(error).font(.footnote).foregroundStyle(.secondary)
+                                Button("重试") { Task { await loadDetail(force: true) } }
+                            }
+                            .frame(maxWidth: .infinity).padding(16)
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+                        }
+                        if let detail {
+                            detailTabPicker(detail)
+                            Group {
+                                switch selectedDetailTab {
+                                case .events:
+                                    if detail.events.isEmpty {
+                                        emptyDetailCard("暂无比赛事件", subtitle: "进球、红黄牌和换人事件会显示在这里")
+                                    } else { eventsSection(detail.events) }
+                                case .commentary:
+                                    if detail.commentary.isEmpty {
+                                        emptyDetailCard("暂无文字直播", subtitle: "数据源暂未提供逐分钟文字解说")
+                                    } else { commentarySection(detail.commentary) }
+                                case .statistics:
+                                    if detail.teamStatistics.isEmpty && detail.players.isEmpty {
+                                        emptyDetailCard("暂无技术统计", subtitle: "球队和球员统计将在数据源提供后显示")
+                                    } else {
+                                        VStack(alignment: .leading, spacing: 12) {
+                                            if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
+                                            if !detail.players.isEmpty { playersSection(detail.players) }
+                                        }
+                                    }
+                                }
+                            }
+                            if let venue = detail.venueName {
+                                Label(venue, systemImage: "mappin.and.ellipse").font(.footnote).foregroundStyle(.secondary)
+                            }
+                            if let attendance = detail.attendance {
+                                Label("现场观众：\(attendance.formatted())", systemImage: "person.2").font(.footnote).foregroundStyle(.secondary)
+                            }
+                            if !detail.officials.isEmpty {
+                                Label("裁判：\(detail.officials.joined(separator: "、"))", systemImage: "person.fill").font(.footnote).foregroundStyle(.secondary)
+                            }
+                            Text("详情更新于 \(detail.receivedAt.formatted(date: .omitted, time: .shortened))")
+                                .font(.caption2).foregroundStyle(.tertiary)
+                        }
                     }
-                    if let venue = detail.venueName {
-                        Label(venue, systemImage: "mappin.and.ellipse").font(.footnote).foregroundStyle(.secondary)
-                    }
-                    if let attendance = detail.attendance {
-                        Label("现场观众：\(attendance.formatted())", systemImage: "person.2").font(.footnote).foregroundStyle(.secondary)
-                    }
-                    if !detail.officials.isEmpty {
-                        Label("裁判：\(detail.officials.joined(separator: "、"))", systemImage: "person.fill").font(.footnote).foregroundStyle(.secondary)
-                    }
-                    Text("详情接收于 \(detail.receivedAt.formatted(date: .omitted, time: .shortened))")
-                        .font(.caption2).foregroundStyle(.tertiary)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 28)
+                } header: {
+                    scoreHeader
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 10)
+                        .background(Color(uiColor: .systemGroupedBackground).opacity(0.97))
                 }
             }
-            .padding(16)
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle(currentMatch.competition.name).navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(isPresented: $showLivePlayer) {
+            Group {
+                if let series = liveSourceSeries {
+                    VerticalPlayerView(series: series, startIndex: 0)
+                }
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button { Task { await loadDetail(force: true) } } label: { Image(systemName: "arrow.clockwise") }
@@ -337,8 +380,14 @@ struct FootballMatchDetailView: View {
 
     private var liveSourceSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("直播线路").font(.headline)
+            HStack(spacing: 8) {
+                Label("直播线路", systemImage: "dot.radiowaves.left.and.right").font(.headline)
+                if let sourceDetail = liveSourceDetail {
+                    Text("\(sourceDetail.lines.count) 条")
+                        .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Capsule())
+                }
                 Spacer()
                 if footballPlugin?.enabled == true {
                     Button { Task { await loadLiveSources() } } label: {
@@ -355,8 +404,11 @@ struct FootballMatchDetailView: View {
                 Text("足球直播插件已停用，请启用后重试")
                     .font(.footnote).foregroundStyle(.secondary)
             } else if liveSourceLoading {
-                ProgressView("正在获取直播线路…").font(.footnote)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("正在获取直播线路…").font(.footnote).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
             } else if let liveSourceError {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(liveSourceError).font(.footnote).foregroundStyle(.secondary)
@@ -368,34 +420,78 @@ struct FootballMatchDetailView: View {
                     Text("暂未匹配到本场赛事的直播线路")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
-                    ForEach(sourceDetail.lines, id: \.id) { line in
-                        NavigationLink(value: Route.play(series, 0)) {
-                            HStack(spacing: 10) {
-                                Image(systemName: "play.circle.fill")
-                                    .font(.system(size: 22)).foregroundStyle(Color.accentColor)
-                                Text(line.name).font(.subheadline.weight(.medium))
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                                Text("播放").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
-                                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 88, maximum: 120), spacing: 8)], spacing: 8) {
+                        ForEach(sourceDetail.lines, id: \.id) { line in
+                            Button {
+                                // Set the preferred source synchronously before presenting the player.
+                                // Avoid NavigationLink + simultaneousGesture ordering races.
+                                PlayLinePrefs.set(line.id, for: series)
+                                showLivePlayer = true
+                            } label: {
+                                VStack(spacing: 7) {
+                                    Image(systemName: "play.fill")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(Color.accentColor)
+                                    Text(line.name)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                        .multilineTextAlignment(.center)
+                                        .lineLimit(2)
+                                        .frame(maxWidth: .infinity, minHeight: 30)
+                                    Text("播放")
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 78)
+                                .padding(.horizontal, 6).padding(.vertical, 8)
+                                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.primary.opacity(0.06)))
+                                .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                             }
-                            .padding(.horizontal, 12).padding(.vertical, 10)
-                            .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-                            .contentShape(Rectangle())
+                            .buttonStyle(PressScale(scale: 0.97))
+                            .accessibilityIdentifier("football.liveLine.\(line.id)")
                         }
-                        .buttonStyle(.plain)
-                        .simultaneousGesture(TapGesture().onEnded {
-                            PlayLinePrefs.set(line.id, for: series)
-                        })
                     }
+                    .accessibilityIdentifier("football.liveLinesGrid")
                 }
             } else {
                 Text("暂无可用直播线路")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.primary.opacity(0.04)))
+    }
+
+    private func detailTabPicker(_ detail: FootballLiveMatchDetail) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("比赛数据").font(.headline)
+                Spacer()
+                Text(detail.receivedAt.formatted(date: .omitted, time: .shortened))
+                    .font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
+            }
+            Picker("比赛数据", selection: $selectedDetailTab) {
+                Text("事件 \(detail.events.count)").tag(FootballDetailTab.events)
+                Text("文字直播 \(detail.commentary.count)").tag(FootballDetailTab.commentary)
+                Text("统计").tag(FootballDetailTab.statistics)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("football.detailTabs")
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func emptyDetailCard(_ title: String, subtitle: String) -> some View {
+        VStack(spacing: 7) {
+            Image(systemName: "chart.bar.xaxis").font(.title2).foregroundStyle(.tertiary)
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(subtitle).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 28).padding(.horizontal, 16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private func loadLiveSources() async {
@@ -433,29 +529,43 @@ struct FootballMatchDetailView: View {
     }
 
     private var scoreHeader: some View {
-        VStack(spacing: 12) {
-            Text(currentMatch.competition.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            HStack(spacing: 4) {
-                teamHeader(currentMatch.homeTeam)
-                VStack(spacing: 5) {
-                    Text("\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
-                        .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
-                    Text(currentMatch.displayClock ?? statusName(currentMatch.state)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                }
-                teamHeader(currentMatch.awayTeam)
+        HStack(spacing: 8) {
+            teamHeader(currentMatch.homeTeam)
+            VStack(spacing: 3) {
+                Text(currentMatch.competition.name)
+                    .font(.caption2.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                Text("\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
+                    .font(.system(size: 25, weight: .bold, design: .rounded).monospacedDigit())
+                    .minimumScaleFactor(0.8).lineLimit(1)
+                Text(currentMatch.displayClock ?? statusName(currentMatch.state))
+                    .font(.caption.weight(.semibold)).foregroundStyle(
+                        [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.red : Color.secondary
+                    )
+                    .lineLimit(1)
             }
+            .frame(maxWidth: .infinity)
+            teamHeader(currentMatch.awayTeam)
         }
-        .padding(18).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.06)))
+        .accessibilityIdentifier("football.scoreHeader")
     }
 
     private func teamHeader(_ team: FootballLiveTeam) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 5) {
             if let url = team.logoURL {
-                AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { Image(systemName: "shield") }
-                    .frame(width: 48, height: 48)
-            } else { Image(systemName: "shield.fill").font(.largeTitle).foregroundStyle(.tertiary).frame(width: 48, height: 48) }
-            Text(team.name).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center).lineLimit(2)
-        }.frame(maxWidth: .infinity)
+                AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: {
+                    Image(systemName: "shield.fill").foregroundStyle(.tertiary)
+                }
+                .frame(width: 34, height: 34)
+            } else {
+                Image(systemName: "shield.fill").font(.title2).foregroundStyle(.tertiary).frame(width: 34, height: 34)
+            }
+            Text(team.shortName ?? team.name)
+                .font(.caption.weight(.semibold)).multilineTextAlignment(.center).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func eventsSection(_ events: [FootballLiveEvent]) -> some View {
