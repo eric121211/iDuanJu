@@ -131,17 +131,6 @@ struct FootballLiveHomeView: View {
                         Text("实时比分 · 赛程").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
-                    Button {
-                        Task { await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true) }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 30, height: 30)
-                            .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("刷新赛事")
                     Button { isLeagueManagerPresented = true } label: {
                         Image(systemName: "slider.horizontal.3")
                             .font(.system(size: 14, weight: .medium))
