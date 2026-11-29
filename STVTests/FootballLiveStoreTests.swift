@@ -214,7 +214,8 @@ final class FootballLiveStoreTests: XCTestCase {
             )
         }
         await store.load(leagueSlugs: ["eng.1"])
-        XCTAssertEqual(await MainActor.run { store.matches.map(\\.id) }, ["previous"])
+        let initialIDs = await MainActor.run { store.matches.map(\.id) }
+        XCTAssertEqual(initialIDs, ["previous"])
 
         await store.load(leagueSlugs: [])
         let snapshot = await MainActor.run { (store.matches, store.isLoading, store.lastReceivedAt) }
