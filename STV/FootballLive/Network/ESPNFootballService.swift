@@ -18,9 +18,10 @@ final class ESPNFootballService {
         guard !slugs.isEmpty else { return [] }
 
         let provider = self.provider
+        let concurrency = maximumConcurrentLeagues
         let results = await withTaskGroup(of: (Int, [FootballLiveMatch], String?).self) { group in
             var nextIndex = 0
-            let initialCount = min(maximumConcurrentLeagues, slugs.count)
+            let initialCount = min(concurrency, slugs.count)
             for _ in 0..<initialCount {
                 let index = nextIndex
                 nextIndex += 1

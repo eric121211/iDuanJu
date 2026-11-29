@@ -148,7 +148,12 @@ final class FootballLiveMapperTests: XCTestCase {
           "plays":[
             {"id":"play1","text":"Goal - Header","clock":{"value":2400,"displayValue":"40'"},"team":{"id":"357"},"scoringPlay":true,"participants":[{"athlete":{"displayName":"Player One"}}]},
             {"id":"play2","text":"Yellow Card","clock":{"displayValue":"55'"},"team":{"id":"388"},"yellowCard":true}
-          ]
+          ],
+          "rosters":[{"team":{"id":"357"},"formation":"4-3-3","players":[
+            {"athlete":{"id":"p1","displayName":"Player One","position":{"displayName":"Forward"},"jersey":"9"},"starter":true}
+          ]}],
+          "commentary":[{"id":"c1","text":"Goal for the home side","time":"40'"}],
+          "gameInfo":{"officials":[{"fullName":"Referee One"}]}
         }
         """#
         let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data(json.utf8))
@@ -159,8 +164,12 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertEqual(detail.teamStatistics.first?.statistics.first?.displayValue, "54%")
         XCTAssertEqual(detail.players.first?.name, "Player One")
         XCTAssertEqual(detail.players.first?.statistics, ["MIN: 90", "G: 1"])
+        XCTAssertEqual(detail.players.first?.isStarter, true)
+        XCTAssertEqual(detail.teamStatistics.first?.formation, "4-3-3")
         XCTAssertEqual(detail.events.map(\.kind), [.goal, .yellowCard])
-        XCTAssertNil(detail.summary)
+        XCTAssertEqual(detail.commentary.first?.text, "Goal for the home side")
+        XCTAssertEqual(detail.officials, ["Referee One"])
+        XCTAssertEqual(detail.summary, "Goal for the home side")
     }
 
     func testEmptyDetailPayloadMapsToEmptyOptionalSections() throws {

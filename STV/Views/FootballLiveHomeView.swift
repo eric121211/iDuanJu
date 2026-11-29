@@ -60,9 +60,13 @@ struct FootballLiveHomeView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("LIVE FOOTBALL").font(.caption.weight(.bold)).tracking(1.4).foregroundStyle(.secondary)
                         Text("赛事比分").font(.title2.bold())
+                        if let receivedAt = store.lastReceivedAt {
+                            Text("客户端接收：\(receivedAt.formatted(date: .omitted, time: .shortened))")
+                                .font(.caption2).foregroundStyle(.tertiary)
+                        }
                     }
                     Spacer()
-                    Label("实时更新", systemImage: "dot.radiowaves.left.and.right")
+                    Label("自动刷新", systemImage: "dot.radiowaves.left.and.right")
                         .font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         .padding(.horizontal, 10).padding(.vertical, 7)
                         .background(.thinMaterial, in: Capsule())
@@ -266,9 +270,10 @@ struct FootballMatchDetailView: View {
                 }
                 if let detail {
                     if !detail.events.isEmpty { eventsSection(detail.events) }
+                    if !detail.commentary.isEmpty { commentarySection(detail.commentary) }
                     if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
                     if !detail.players.isEmpty { playersSection(detail.players) }
-                    if detail.events.isEmpty && detail.teamStatistics.isEmpty && detail.players.isEmpty {
+                    if detail.events.isEmpty && detail.commentary.isEmpty && detail.teamStatistics.isEmpty && detail.players.isEmpty {
                         Text("数据源暂未提供本场详细事件或技术统计").font(.footnote).foregroundStyle(.secondary)
                     }
                     if let venue = detail.venueName {
@@ -276,6 +281,9 @@ struct FootballMatchDetailView: View {
                     }
                     if let attendance = detail.attendance {
                         Label("现场观众：\(attendance.formatted())", systemImage: "person.2").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if !detail.officials.isEmpty {
+                        Label("裁判：\(detail.officials.joined(separator: "、"))", systemImage: "person.text.rectangle").font(.footnote).foregroundStyle(.secondary)
                     }
                     Text("详情接收于 \(detail.receivedAt.formatted(date: .omitted, time: .shortened))")
                         .font(.caption2).foregroundStyle(.tertiary)
@@ -292,7 +300,7 @@ struct FootballMatchDetailView: View {
         }
         .onAppear {
             if let slug = match.leagueSlug {
-                scheduler.configure(leagueSlugs: [slug])
+                scheduler.configure(leagueSlugs: [slug], date: match.kickoffAt)
                 scheduler.setForeground(scenePhase == .active)
                 scheduler.setVisible(true)
             }
@@ -350,12 +358,28 @@ struct FootballMatchDetailView: View {
         .padding(16).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
     }
 
+    private func commentarySection(_ items: [FootballLiveCommentary]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("文字直播").font(.headline)
+            ForEach(items.prefix(40)) { item in
+                HStack(alignment: .top, spacing: 10) {
+                    Text(item.clock ?? " ").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 46, alignment: .leading)
+                    Text(item.text).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .padding(16).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+    }
+
     private func statisticsSection(_ teams: [FootballLiveTeamDetail]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("技术统计").font(.headline)
             ForEach(teams) { team in
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(teamName(team.teamID)).font(.subheadline.weight(.semibold))
+                    HStack {
+                        Text(teamName(team.teamID)).font(.subheadline.weight(.semibold))
+                        if let formation = team.formation { Text(formation).font(.caption).foregroundStyle(.secondary) }
+                    }
                     ForEach(team.statistics) { stat in
                         HStack {
                             Text(stat.name); Spacer()
@@ -370,11 +394,13 @@ struct FootballMatchDetailView: View {
 
     private func playersSection(_ players: [FootballLivePlayerDetail]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("球员数据").font(.headline)
+            Text("球员阵容与数据").font(.headline)
             ForEach(players) { player in
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         Text(player.name).font(.subheadline.weight(.semibold))
+                        if player.isStarter == true { Text("首发").font(.caption2).foregroundStyle(.green) }
+                        else if player.isStarter == false { Text("替补").font(.caption2).foregroundStyle(.secondary) }
                         if let position = player.position { Text(position).font(.caption).foregroundStyle(.secondary) }
                         Spacer()
                         if let jersey = player.jersey { Text("#\(jersey)").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }

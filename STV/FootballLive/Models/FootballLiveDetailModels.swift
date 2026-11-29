@@ -7,12 +7,20 @@ struct FootballLivePlayerDetail: Codable, Hashable, Identifiable {
     var position: String?
     var jersey: String?
     var statistics: [String]
+    var isStarter: Bool? = nil
 }
 
 struct FootballLiveTeamDetail: Codable, Hashable, Identifiable {
     var id: String { teamID }
     var teamID: String
+    var formation: String? = nil
     var statistics: [FootballLiveStatistic]
+}
+
+struct FootballLiveCommentary: Codable, Hashable, Identifiable {
+    var id: String
+    var clock: String?
+    var text: String
 }
 
 struct FootballLiveMatchDetail: Codable, Hashable, Identifiable {
@@ -22,9 +30,11 @@ struct FootballLiveMatchDetail: Codable, Hashable, Identifiable {
     var summary: String?
     var venueName: String?
     var attendance: Int?
+    var officials: [String] = []
     var teamStatistics: [FootballLiveTeamDetail]
     var players: [FootballLivePlayerDetail]
     var events: [FootballLiveEvent]
+    var commentary: [FootballLiveCommentary] = []
     var receivedAt: Date
 }
 

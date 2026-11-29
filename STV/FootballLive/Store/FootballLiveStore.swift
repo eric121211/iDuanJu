@@ -107,6 +107,7 @@ final class FootballLiveStore: ObservableObject {
                         return
                     }
                 }
+                try Task.checkCancellation()
                 let detail = try await service.fetchMatchDetail(leagueSlug: leagueSlug, eventID: eventID)
                 try Task.checkCancellation()
                 guard let self else { return }

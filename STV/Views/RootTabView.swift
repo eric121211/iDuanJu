@@ -20,7 +20,7 @@ struct RootTabView: View {
     @State private var restoreTask: Task<Void, Never>?
 
     static let items: [(String, String)] = [("首页", "house.fill"), ("TVBox", "tv.fill"),
-                                            ("找剧", "square.grid.2x2.fill"), ("我的", "person.crop.circle.fill"), ("足球", "soccerball")]
+                                            ("找剧", "square.grid.2x2.fill"), ("我的", "person.crop.circle.fill"), ("足球", "sportscourt.fill")]
     var body: some View {
         GeometryReader { geo in
             let metrics = LayoutMetrics(width: geo.size.width, height: geo.size.height)

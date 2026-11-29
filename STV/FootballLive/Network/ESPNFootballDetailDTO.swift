@@ -4,15 +4,21 @@ struct ESPNFootballDetailDTO: Decodable {
     var header: Header?
     var boxscore: Boxscore?
     var plays: [Play]?
+    var keyEvents: [Play]?
+    var rosters: [Roster]?
     var commentary: Commentary?
+    var gameInfo: GameInfo?
 
-    private enum CodingKeys: String, CodingKey { case header, boxscore, plays, commentary }
+    private enum CodingKeys: String, CodingKey { case header, boxscore, plays, keyEvents, rosters, commentary, gameInfo }
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         header = try? container.decode(Header.self, forKey: .header)
         boxscore = try? container.decode(Boxscore.self, forKey: .boxscore)
         plays = try? container.decode([Play].self, forKey: .plays)
+        keyEvents = try? container.decode([Play].self, forKey: .keyEvents)
+        rosters = try? container.decode([Roster].self, forKey: .rosters)
         commentary = try? container.decode(Commentary.self, forKey: .commentary)
+        gameInfo = try? container.decode(GameInfo.self, forKey: .gameInfo)
     }
 
     struct Header: Decodable { var id: String?; var competitions: [Competition]? }
@@ -23,6 +29,18 @@ struct ESPNFootballDetailDTO: Decodable {
     struct PlayerGroup: Decodable { var team: Team?; var statistics: [PlayerCategory]? }
     struct PlayerCategory: Decodable { var name: String?; var labels: [String]?; var athletes: [AthleteStatistics]? }
     struct AthleteStatistics: Decodable { var athlete: Athlete?; var stats: [String]? }
+    struct Roster: Decodable {
+        var team: Team?
+        var formation: String?
+        var players: [RosterPlayer]?
+        var athletes: [RosterPlayer]?
+    }
+    struct RosterPlayer: Decodable {
+        var athlete: Athlete?
+        var starter: Bool?
+        var position: Position?
+        var jersey: String?
+    }
     struct Athlete: Decodable {
         var id: String?
         var displayName: String?
@@ -55,43 +73,113 @@ struct ESPNFootballDetailDTO: Decodable {
     struct PlayType: Decodable { var text: String?; var name: String? }
     struct PlayClock: Decodable { var value: Double?; var displayValue: String? }
     struct Participant: Decodable { var athlete: Athlete? }
-    struct Commentary: Decodable { var items: [CommentaryItem]? }
-    struct CommentaryItem: Decodable { var id: String?; var text: String?; var time: String? }
+    struct Commentary: Decodable {
+        var items: [CommentaryItem]?
+        private enum CodingKeys: String, CodingKey { case items }
+        init(from decoder: Decoder) throws {
+            if let single = try? decoder.singleValueContainer(),
+               let array = try? single.decode([CommentaryItem].self) {
+                items = array
+                return
+            }
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            items = try? container.decode([CommentaryItem].self, forKey: .items)
+        }
+    }
+    struct CommentaryItem: Decodable {
+        var id: String?
+        var text: String?
+        var time: String?
+        private enum CodingKeys: String, CodingKey { case id, text, time, clock }
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try? container.decode(String.self, forKey: .id)
+            text = try? container.decode(String.self, forKey: .text)
+            time = try? container.decode(String.self, forKey: .time)
+            if time == nil, let clock = try? container.decode(PlayClock.self, forKey: .clock) {
+                time = clock.displayValue
+            }
+        }
+    }
+    struct GameInfo: Decodable {
+        var venue: Venue?
+        var attendance: Int?
+        var officials: [Official]?
+    }
+    struct Official: Decodable {
+        var fullName: String?
+        var displayName: String?
+    }
 }
 
 enum ESPNFootballDetailMapper {
     static func map(_ dto: ESPNFootballDetailDTO, eventID: String, receivedAt: Date = Date()) -> FootballLiveMatchDetail {
         let competition = dto.header?.competitions?.first
-        let teamStatistics = (dto.boxscore?.teams ?? []).compactMap { item -> FootballLiveTeamDetail? in
-            guard let teamID = item.team?.id else { return nil }
+        let venue = dto.gameInfo?.venue?.fullName ?? competition?.venue?.fullName
+        let attendance = dto.gameInfo?.attendance ?? competition?.attendance
+
+        var teamMap: [String: FootballLiveTeamDetail] = [:]
+        for item in dto.boxscore?.teams ?? [] {
+            guard let teamID = item.team?.id else { continue }
             let stats = (item.statistics ?? []).compactMap { stat -> FootballLiveStatistic? in
                 guard let name = stat.displayName ?? stat.name ?? stat.label,
                       let value = stat.displayValue else { return nil }
                 return FootballLiveStatistic(name: name, abbreviation: stat.abbreviation, displayValue: value)
             }
-            return FootballLiveTeamDetail(teamID: teamID, statistics: stats)
+            teamMap[teamID] = FootballLiveTeamDetail(teamID: teamID, statistics: stats)
         }
 
-        var players: [FootballLivePlayerDetail] = []
+        var playerMap: [String: FootballLivePlayerDetail] = [:]
+        var playerOrder: [String] = []
         for group in dto.boxscore?.players ?? [] {
             for category in group.statistics ?? [] {
                 for row in category.athletes ?? [] {
                     guard let athlete = row.athlete,
                           let name = athlete.displayName ?? athlete.fullName else { continue }
-                    let values = zip(category.labels ?? [], row.stats ?? []).map { pair in
-                        "\(pair.0): \(pair.1)"
+                    let playerID = athlete.id ?? "\(group.team?.id ?? "team")-\(name)"
+                    let labels = category.labels ?? []
+                    let values = (row.stats ?? []).enumerated().map { index, value in
+                        index < labels.count ? "\(labels[index]): \(value)" : value
                     }
-                    players.append(FootballLivePlayerDetail(
-                        id: athlete.id ?? "\(group.team?.id ?? "team")-\(name)",
-                        name: name, teamID: group.team?.id,
+                    if playerMap[playerID] == nil { playerOrder.append(playerID) }
+                    playerMap[playerID] = FootballLivePlayerDetail(
+                        id: playerID, name: name, teamID: group.team?.id,
                         position: athlete.position?.displayName ?? athlete.position?.abbreviation,
                         jersey: athlete.jersey, statistics: values
-                    ))
+                    )
                 }
             }
         }
 
-        let events = (dto.plays ?? []).enumerated().compactMap { index, play -> FootballLiveEvent? in
+        for roster in dto.rosters ?? [] {
+            guard let teamID = roster.team?.id else { continue }
+            if teamMap[teamID] == nil {
+                teamMap[teamID] = FootballLiveTeamDetail(teamID: teamID, formation: roster.formation, statistics: [])
+            } else {
+                teamMap[teamID]?.formation = roster.formation
+            }
+            for row in roster.players ?? roster.athletes ?? [] {
+                guard let athlete = row.athlete,
+                      let name = athlete.displayName ?? athlete.fullName else { continue }
+                let playerID = athlete.id ?? "\(teamID)-\(name)"
+                if var existing = playerMap[playerID] {
+                    existing.isStarter = row.starter
+                    if existing.position == nil { existing.position = row.position?.displayName ?? row.position?.abbreviation }
+                    if existing.jersey == nil { existing.jersey = row.jersey ?? athlete.jersey }
+                    playerMap[playerID] = existing
+                } else {
+                    playerOrder.append(playerID)
+                    playerMap[playerID] = FootballLivePlayerDetail(
+                        id: playerID, name: name, teamID: teamID,
+                        position: row.position?.displayName ?? row.position?.abbreviation ?? athlete.position?.displayName,
+                        jersey: row.jersey ?? athlete.jersey, statistics: [], isStarter: row.starter
+                    )
+                }
+            }
+        }
+
+        let sourceEvents = dto.keyEvents ?? dto.plays ?? []
+        let events = sourceEvents.enumerated().compactMap { index, play -> FootballLiveEvent? in
             let description = play.text ?? play.type?.text ?? play.type?.name
             guard let description, !description.isEmpty else { return nil }
             let normalized = description.lowercased()
@@ -104,7 +192,7 @@ enum ESPNFootballDetailMapper {
             else if play.scoringPlay == true || normalized.contains("goal") { kind = .goal }
             else { kind = .other }
             return FootballLiveEvent(
-                id: play.id ?? "\(eventID)-play-\(index)", kind: kind, description: description,
+                id: play.id ?? "\(eventID)-event-\(index)", kind: kind, description: description,
                 elapsedSeconds: play.clock?.value.map { Int($0) }, displayClock: play.clock?.displayValue,
                 teamID: play.team?.id,
                 playerNames: (play.participants ?? []).compactMap { $0.athlete?.displayName ?? $0.athlete?.fullName },
@@ -112,11 +200,18 @@ enum ESPNFootballDetailMapper {
             )
         }
 
+        let commentary = (dto.commentary?.items ?? []).enumerated().compactMap { index, item -> FootballLiveCommentary? in
+            guard let text = item.text, !text.isEmpty else { return nil }
+            return FootballLiveCommentary(id: item.id ?? "\(eventID)-commentary-\(index)", clock: item.time, text: text)
+        }
+        let officials = (dto.gameInfo?.officials ?? []).compactMap { $0.fullName ?? $0.displayName }
+
         return FootballLiveMatchDetail(
             id: "espn:\(eventID)", providerID: ESPNFootballProvider.providerID, providerEventID: eventID,
-            summary: dto.commentary?.items?.compactMap(\.text).first,
-            venueName: competition?.venue?.fullName, attendance: competition?.attendance,
-            teamStatistics: teamStatistics, players: players, events: events, receivedAt: receivedAt
+            summary: commentary.first?.text, venueName: venue, attendance: attendance, officials: officials,
+            teamStatistics: teamMap.values.sorted { $0.teamID < $1.teamID },
+            players: playerOrder.compactMap { playerMap[$0] }, events: events,
+            commentary: commentary, receivedAt: receivedAt
         )
     }
 }

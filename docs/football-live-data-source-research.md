@@ -71,7 +71,7 @@
 
 `https://site.api.espn.com/apis/site/v2/sports/soccer/{league}/summary?event={eventId}`
 
-备用 Host：`site.web.api.espn.com`。单场详情只在用户打开比赛详情页时请求，不会为首页每张卡片额外请求。当前 DTO 尝试读取 header/venue/attendance、boxscore teams/players、plays 和 commentary；不同联赛字段可能不完整，解码对可选区块采用容错策略，缺失字段不生成占位统计。广播信息不作为播放 URL。
+备用 Host：`site.web.api.espn.com`。单场详情只在用户打开比赛详情页时请求，不会为首页每张卡片额外请求。当前 DTO 尝试读取 header、boxscore teams/players、keyEvents/plays、commentary、rosters（首发/替补/阵型）及 gameInfo（场地/观众数/裁判）；不同联赛字段可能不完整，解码对可选区块采用容错策略，缺失字段不生成占位统计。广播信息即使后续加入展示，也只作为转播元数据，绝不作为播放 URL。该接口文档样例仅作为 DTO 设计参考，仍需真实脱敏 JSON fixture 对照验证。
 
 参考接口目录：
 - https://sportsapis.dev/espn-api

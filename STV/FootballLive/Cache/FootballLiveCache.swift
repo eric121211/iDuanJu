@@ -28,7 +28,7 @@ struct FootballLiveCacheEntry {
 actor FootballLiveCache {
     private let directory: URL
     private let fileManager: FileManager
-    private let schemaVersion = 1
+    private let schemaVersion = 2
 
     init(directory: URL? = nil, fileManager: FileManager = .default) {
         self.fileManager = fileManager
