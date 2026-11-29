@@ -32,6 +32,9 @@ struct ESPNFootballDetailDTO: Decodable {
     struct Roster: Decodable {
         var team: Team?
         var formation: String?
+        // ESPN Soccer Summary uses "roster" (singular). Keep legacy aliases
+        // to tolerate older mirrors/fixtures without losing the official field.
+        var roster: [RosterPlayer]?
         var players: [RosterPlayer]?
         var athletes: [RosterPlayer]?
     }
@@ -40,6 +43,40 @@ struct ESPNFootballDetailDTO: Decodable {
         var starter: Bool?
         var position: Position?
         var jersey: String?
+        var formationPlace: Int?
+        var subbedIn: Bool?
+        var subbedOut: Bool?
+
+        private enum CodingKeys: String, CodingKey {
+            case athlete, starter, position, jersey, formationPlace, subbedIn, subbedOut
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            athlete = try? container.decode(Athlete.self, forKey: .athlete)
+            starter = try? container.decode(Bool.self, forKey: .starter)
+            position = try? container.decode(Position.self, forKey: .position)
+            jersey = try? container.decode(String.self, forKey: .jersey)
+            formationPlace = (try? container.decode(Int.self, forKey: .formationPlace))
+                ?? (try? container.decode(String.self, forKey: .formationPlace)).flatMap(Int.init)
+            subbedIn = Self.decodeSubstitutionFlag(from: container, forKey: .subbedIn)
+            subbedOut = Self.decodeSubstitutionFlag(from: container, forKey: .subbedOut)
+        }
+
+        private static func decodeSubstitutionFlag(
+            from container: KeyedDecodingContainer<CodingKeys>,
+            forKey key: CodingKeys
+        ) -> Bool? {
+            if let value = try? container.decode(Bool.self, forKey: key) { return value }
+            if let value = try? container.decode(SubstitutionState.self, forKey: key) {
+                return value.didSub
+            }
+            return nil
+        }
+    }
+
+    struct SubstitutionState: Decodable {
+        var didSub: Bool?
     }
     struct Athlete: Decodable {
         var id: String?
