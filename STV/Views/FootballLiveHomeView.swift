@@ -887,6 +887,15 @@ struct FootballMatchDetailView: View {
     private var currentMatch: FootballLiveMatch { store.match(id: match.id) ?? match }
     private var detail: FootballLiveMatchDetail? { store.matchDetails[currentMatch.providerEventID] }
 
+    /// Match the home list's UTC date key so detail polling refreshes the exact same scoreboard snapshot.
+    private var scoreboardQueryDate: Date? {
+        guard let kickoff = currentMatch.kickoffAt else { return nil }
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: kickoff)
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        return utc.date(from: parts)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -917,7 +926,7 @@ struct FootballMatchDetailView: View {
         }
         .onAppear {
             if let slug = currentMatch.leagueSlug {
-                scheduler.configure(leagueSlugs: [slug], date: currentMatch.kickoffAt)
+                scheduler.configure(leagueSlugs: [slug], date: scoreboardQueryDate)
                 scheduler.setForeground(scenePhase == .active)
                 scheduler.setVisible(true)
             }
