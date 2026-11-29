@@ -606,6 +606,7 @@ private enum FootballMatchListFilter: String, CaseIterable {
 
 private struct FootballMatchCard: View {
     let match: FootballLiveMatch
+    @State private var liveDotVisible = true
 
     private var isLive: Bool {
         [.live, .halftime, .extraTime, .penalties].contains(match.state)
@@ -738,6 +739,13 @@ private struct FootballMatchCard: View {
         .contentShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("football.matchCard.\(match.id)")
+        .onAppear {
+            if isLive { liveDotVisible = false }
+        }
+        .onChange(of: isLive) { active in
+            if active { liveDotVisible = false }
+            else { liveDotVisible = true }
+        }
     }
 
     private var competitionHeader: some View {
@@ -750,7 +758,11 @@ private struct FootballMatchCard: View {
             Spacer(minLength: 4)
             HStack(spacing: 5) {
                 if isLive {
-                    Circle().fill(Color.red).frame(width: 6, height: 6)
+                    Circle()
+                        .fill(Color.red)
+                        .frame(width: 6, height: 6)
+                        .opacity(liveDotVisible ? 1 : 0.25)
+                        .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: liveDotVisible)
                 }
                 Text(competitionStatusText(match))
                     .font(.caption.weight(.bold))
