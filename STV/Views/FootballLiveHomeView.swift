@@ -1037,7 +1037,7 @@ struct FootballMatchDetailView: View {
                     HStack(spacing: 8) {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
-                                ForEach(sourceDetail.lines) { line in
+                                ForEach(sourceDetail.lines, id: \.id) { line in
                                     Button {
                                         PlayLinePrefs.set(line.id, for: series)
                                         appNavigationPath.wrappedValue.append(Route.play(series, 0))
