@@ -187,7 +187,7 @@ struct FootballLiveHomeView: View {
         .navigationTitle("赛事中心").navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
                     isLeagueManagerPresented = true
                 } label: {
@@ -251,15 +251,6 @@ private struct FootballLeagueManagerView: View {
         Set(enabledSlugs.split(separator: ",").map(String.init))
     }
 
-    private var groupedOptions: [(String, [FootballLeagueOption])] {
-        let groups = Dictionary(grouping: options, by: \.region)
-        let order = ["欧洲", "洲际赛事", "亚洲", "美洲", "国家队"]
-        return order.compactMap { region in
-            guard let values = groups[region], !values.isEmpty else { return nil }
-            return (region, values)
-        }
-    }
-
     var body: some View {
         NavigationView {
             List {
@@ -268,9 +259,11 @@ private struct FootballLeagueManagerView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-                ForEach(groupedOptions, id: \.0) { region, leagues in
-                    Section(region) {
-                        ForEach(leagues) { league in
+                ForEach(["欧洲", "洲际赛事", "亚洲", "美洲", "国家队"], id: \.self) { region in
+                    let leagues = options.filter { $0.region == region }
+                    if !leagues.isEmpty {
+                        Section(region) {
+                            ForEach(leagues) { league in
                             Toggle(isOn: binding(for: league)) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(league.name)
