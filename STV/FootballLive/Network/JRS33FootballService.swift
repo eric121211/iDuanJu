@@ -99,7 +99,8 @@ struct JRS33FootballService: @unchecked Sendable {
 
             let homeLogo = text.firstCapture(#"<li class="lab_team_home"[\s\S]*?<img[^>]+src=["]([^"]+)["]"#)
             let awayLogo = text.firstCapture(#"<li class="lab_team_away"[\s\S]*?<img[^>]+src=["]([^"]+)["]"#)
-            let steamID = text.firstCapture(#"getPlayUrl\(["]line1["],\s*["](\d+)["]\)"#)
+            // line1/line2/line3 指向同一个 sportsteam 赛事页；取任意一条线路的 steamId。
+            let steamID = text.firstCapture(#"getPlayUrl\(["]line\d+["],\s*["](\d+)["]\)"#)
 
             let competitionName = league.isEmpty ? "足球" : league
             matches.append(FootballLiveMatch(

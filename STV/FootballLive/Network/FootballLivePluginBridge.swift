@@ -89,11 +89,26 @@ enum FootballLivePluginBridge {
         }
 
         let provider = JSVideoProvider(source: .plugin(pluginID))
-        // jrs 直连优先：赛程里已带 steamId，插件可直接从 sportsteam 赛事页取全部线路。
-        if let series = jrsSeries(for: match),
-           let detail = try? await provider.detail(series),
-           detail.isLive, !detail.lines.isEmpty {
-            return (series, detail)
+        // 插件「直播来源」设置：仅 jrs 时不再回退 88，避免把 jrs 的失败误报成 88 匹配失败。
+        let sourceMode = installed.settings["source"] ?? ""
+        var jrsError: Error?
+        if sourceMode != "仅 88" {
+            if let series = jrsSeries(for: match) {
+                do {
+                    let detail = try await provider.detail(series)
+                    if detail.isLive, !detail.lines.isEmpty {
+                        return (series, detail)
+                    }
+                    jrsError = ProviderError.upstream("jrs 没有返回本场直播线路")
+                } catch {
+                    jrsError = error
+                }
+            } else {
+                jrsError = ProviderError.upstream("该场比赛没有 jrs 线路编号")
+            }
+        }
+        if sourceMode == "仅 jrs" {
+            throw jrsError ?? ProviderError.upstream("jrs 暂无本场直播线路")
         }
         let series = try await resolve(match, provider: provider)
         let detail = try await provider.detail(series)
