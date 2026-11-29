@@ -126,8 +126,7 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
                     let values = [
                         event["name"] as? String,
                         event["shortName"] as? String,
-                        event["week"] as? [String: Any]
-                            .flatMap { $0["text"] as? String },
+                        (event["week"] as? [String: Any])?["text"] as? String,
                         competition?["name"] as? String,
                         competition?["shortName"] as? String,
                         league?["name"] as? String,
@@ -147,8 +146,8 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
                     }
                     let hostLabel = host.host ?? "未知域名"
                     let hostNote = hostIndex > 0 ? "（备用域名）" : ""
-                    variantResult = "\(label)：HTTP 200，\(chinese ? "检测到中文" : "未检测到中文")；\(hostLabel)\(hostNote)"
-                    variantResult! += "\n  " + (values.isEmpty ? "关键字段为空" : values.joined(separator: " | "))
+                    variantResult = "\(label)：HTTP 200，\(chinese ? "检测到中文" : "未检测到中文")；\(hostLabel)\(hostNote)" +
+                        "\n  " + (values.isEmpty ? "关键字段为空" : values.joined(separator: " | "))
                     break
                 } catch {
                     lastFailure = "\(error.localizedDescription)（\(host.host ?? "未知域名")）"
