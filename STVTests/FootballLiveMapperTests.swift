@@ -25,11 +25,12 @@ final class FootballLiveMapperTests: XCTestCase {
         }
         """#)
         let receivedAt = Date(timeIntervalSince1970: 1_800_000_000)
-        let matches = ESPNFootballMapper.map(payload, receivedAt: receivedAt)
+        let matches = ESPNFootballMapper.map(payload, receivedAt: receivedAt, leagueSlug: "eng.1")
         XCTAssertEqual(matches.count, 1)
         let match = try XCTUnwrap(matches.first)
         XCTAssertEqual(match.id, "espn:401879227")
         XCTAssertEqual(match.competition.name, "English Premier League")
+        XCTAssertEqual(match.leagueSlug, "eng.1")
         XCTAssertEqual(match.homeTeam.name, "Leeds United")
         XCTAssertEqual(match.awayTeam.name, "Coventry City")
         XCTAssertEqual(match.homeScore, 3)
@@ -96,7 +97,8 @@ final class FootballLiveMapperTests: XCTestCase {
         struct Stub: FootballLiveScoreboardProviding {
             let data: [String: [FootballLiveMatch]]
             func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
-                data[leagueSlug] ?? []
+                if leagueSlug == "bad.1" { throw NSError(domain: "test", code: 503) }
+                return data[leagueSlug] ?? []
             }
         }
         func match(_ id: String) -> FootballLiveMatch {
@@ -115,7 +117,7 @@ final class FootballLiveMapperTests: XCTestCase {
             "eng.1": [match("shared"), match("eng-only")],
             "esp.1": [match("shared"), match("esp-only")]
         ]))
-        let result = try await service.fetchScoreboards(leagueSlugs: ["eng.1", "eng.1", "../bad", "esp.1"])
+        let result = try await service.fetchScoreboards(leagueSlugs: ["eng.1", "eng.1", "../bad", "bad.1", "esp.1"])
         XCTAssertEqual(result.map(\.id), ["shared", "eng-only", "esp-only"])
     }
 

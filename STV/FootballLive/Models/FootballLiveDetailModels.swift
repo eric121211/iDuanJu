@@ -1,6 +1,6 @@
 import Foundation
 
-struct FootballLivePlayerDetail: Codable, Hashable, Identifiable {
+struct FootballLivePlayerDetail: Codable, Hashable, Identifiable, Sendable {
     var id: String
     var name: String
     var teamID: String?
@@ -10,20 +10,20 @@ struct FootballLivePlayerDetail: Codable, Hashable, Identifiable {
     var isStarter: Bool? = nil
 }
 
-struct FootballLiveTeamDetail: Codable, Hashable, Identifiable {
+struct FootballLiveTeamDetail: Codable, Hashable, Identifiable, Sendable {
     var id: String { teamID }
     var teamID: String
     var formation: String? = nil
     var statistics: [FootballLiveStatistic]
 }
 
-struct FootballLiveCommentary: Codable, Hashable, Identifiable {
+struct FootballLiveCommentary: Codable, Hashable, Identifiable, Sendable {
     var id: String
     var clock: String?
     var text: String
 }
 
-struct FootballLiveMatchDetail: Codable, Hashable, Identifiable {
+struct FootballLiveMatchDetail: Codable, Hashable, Identifiable, Sendable {
     var id: String
     var providerID: String
     var providerEventID: String
@@ -38,7 +38,7 @@ struct FootballLiveMatchDetail: Codable, Hashable, Identifiable {
     var receivedAt: Date
 }
 
-struct FootballLiveDetailCacheEntry {
+struct FootballLiveDetailCacheEntry: Sendable {
     let detail: FootballLiveMatchDetail
     let savedAt: Date
     let expiresAt: Date

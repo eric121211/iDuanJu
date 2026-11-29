@@ -1,10 +1,10 @@
 import Foundation
 
-protocol FootballLiveScoreboardProviding {
+protocol FootballLiveScoreboardProviding: Sendable {
     func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch]
 }
 
-final class ESPNFootballService {
+final class ESPNFootballService: Sendable {
     private let provider: FootballLiveScoreboardProviding
     private let maximumConcurrentLeagues = 3
 

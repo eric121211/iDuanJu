@@ -97,7 +97,7 @@ final class FootballLiveStoreTests: XCTestCase {
             private(set) var value = 0
             func increment() { value += 1 }
         }
-        final class Stub: FootballLiveScoreboardProviding, FootballLiveMatchDetailProviding {
+        struct Stub: FootballLiveScoreboardProviding, FootballLiveMatchDetailProviding {
             let counter = Counter()
             func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] { [] }
             func fetchMatchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetail {

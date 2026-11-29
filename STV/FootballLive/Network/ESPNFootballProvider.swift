@@ -8,7 +8,7 @@ enum ESPNFootballProviderError: Error {
     case httpStatus(Int)
 }
 
-final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveMatchDetailProviding {
+final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveMatchDetailProviding, @unchecked Sendable {
     static let providerID = "espn"
     private let session: URLSession
     private let hosts: [URL]

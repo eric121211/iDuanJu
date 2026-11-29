@@ -18,7 +18,7 @@ private struct FootballLiveDetailCacheSnapshot: Codable {
     var detail: FootballLiveMatchDetail
 }
 
-struct FootballLiveCacheEntry {
+struct FootballLiveCacheEntry: Sendable {
     let matches: [FootballLiveMatch]
     let savedAt: Date
     let expiresAt: Date

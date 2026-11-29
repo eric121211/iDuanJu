@@ -1,6 +1,6 @@
 import Foundation
 
-enum FootballLiveMatchState: String, Codable, CaseIterable {
+enum FootballLiveMatchState: String, Codable, CaseIterable, Sendable {
     case scheduled
     case live
     case halftime
@@ -13,7 +13,7 @@ enum FootballLiveMatchState: String, Codable, CaseIterable {
     case unknown
 }
 
-enum FootballLivePeriod: String, Codable {
+enum FootballLivePeriod: String, Codable, Sendable {
     case firstHalf
     case halftime
     case secondHalf
@@ -25,7 +25,7 @@ enum FootballLivePeriod: String, Codable {
     case unknown
 }
 
-enum FootballLiveEventKind: String, Codable {
+enum FootballLiveEventKind: String, Codable, Sendable {
     case goal
     case yellowCard
     case redCard
@@ -35,7 +35,7 @@ enum FootballLiveEventKind: String, Codable {
     case other
 }
 
-struct FootballLiveCompetition: Codable, Hashable, Identifiable {
+struct FootballLiveCompetition: Codable, Hashable, Identifiable, Sendable {
     var id: String
     var name: String
     var abbreviation: String?
@@ -43,7 +43,7 @@ struct FootballLiveCompetition: Codable, Hashable, Identifiable {
     var seasonYear: Int?
 }
 
-struct FootballLiveTeam: Codable, Hashable, Identifiable {
+struct FootballLiveTeam: Codable, Hashable, Identifiable, Sendable {
     var id: String
     var name: String
     var shortName: String?
@@ -51,14 +51,14 @@ struct FootballLiveTeam: Codable, Hashable, Identifiable {
     var logoURL: URL?
 }
 
-struct FootballLiveStatistic: Codable, Hashable, Identifiable {
+struct FootballLiveStatistic: Codable, Hashable, Identifiable, Sendable {
     var id: String { name }
     var name: String
     var abbreviation: String?
     var displayValue: String
 }
 
-struct FootballLiveEvent: Codable, Hashable, Identifiable {
+struct FootballLiveEvent: Codable, Hashable, Identifiable, Sendable {
     var id: String
     var kind: FootballLiveEventKind
     var description: String?
@@ -70,7 +70,7 @@ struct FootballLiveEvent: Codable, Hashable, Identifiable {
     var isOwnGoal: Bool
 }
 
-struct FootballLiveMatch: Codable, Hashable, Identifiable {
+struct FootballLiveMatch: Codable, Hashable, Identifiable, Sendable {
     /// Provider-qualified identity; never use a bare event ID across providers.
     var id: String
     var providerID: String

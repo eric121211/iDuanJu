@@ -160,7 +160,6 @@ struct FootballLiveHomeView: View {
 
     private func reloadSelection() {
         scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
-        refresh(force: false)
     }
 
     private func refresh(force: Bool) {
@@ -252,16 +251,17 @@ struct FootballMatchDetailView: View {
         _scheduler = State(initialValue: FootballLiveScheduler(store: store))
     }
 
-    private var detail: FootballLiveMatchDetail? { store.matchDetails[match.providerEventID] }
+    private var currentMatch: FootballLiveMatch { store.match(id: match.id) ?? match }
+    private var detail: FootballLiveMatchDetail? { store.matchDetails[currentMatch.providerEventID] }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 scoreHeader
-                if store.detailLoadingIDs.contains(match.providerEventID) && detail == nil {
+                if store.detailLoadingIDs.contains(currentMatch.providerEventID) && detail == nil {
                     ProgressView("正在加载比赛详情…").frame(maxWidth: .infinity).padding(.vertical, 24)
                 }
-                if let error = store.detailErrors[match.providerEventID] {
+                if let error = store.detailErrors[currentMatch.providerEventID] {
                     VStack(spacing: 8) {
                         Label("详情暂不可用", systemImage: "exclamationmark.triangle").font(.headline)
                         Text(error).font(.footnote).foregroundStyle(.secondary)
@@ -292,35 +292,35 @@ struct FootballMatchDetailView: View {
             .padding(16)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle(match.competition.name).navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(currentMatch.competition.name).navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button { Task { await loadDetail(force: true) } } label: { Image(systemName: "arrow.clockwise") }
             }
         }
         .onAppear {
-            if let slug = match.leagueSlug {
-                scheduler.configure(leagueSlugs: [slug], date: match.kickoffAt)
+            if let slug = currentMatch.leagueSlug {
+                scheduler.configure(leagueSlugs: [slug], date: currentMatch.kickoffAt)
                 scheduler.setForeground(scenePhase == .active)
                 scheduler.setVisible(true)
             }
         }
-        .onDisappear { scheduler.stop(); store.cancelDetail(eventID: match.providerEventID) }
+        .onDisappear { scheduler.stop(); store.cancelDetail(eventID: currentMatch.providerEventID) }
         .onChange(of: scenePhase) { scheduler.setForeground($0 == .active) }
         .task { await loadDetail(force: false) }
     }
 
     private var scoreHeader: some View {
         VStack(spacing: 12) {
-            Text(match.competition.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(currentMatch.competition.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             HStack(spacing: 4) {
-                teamHeader(match.homeTeam)
+                teamHeader(currentMatch.homeTeam)
                 VStack(spacing: 5) {
-                    Text("\(match.homeScore.map(String.init) ?? "–") : \(match.awayScore.map(String.init) ?? "–")")
+                    Text("\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
                         .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
-                    Text(match.displayClock ?? statusName(match.state)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(currentMatch.displayClock ?? statusName(currentMatch.state)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
-                teamHeader(match.awayTeam)
+                teamHeader(currentMatch.awayTeam)
             }
         }
         .padding(18).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
@@ -416,8 +416,8 @@ struct FootballMatchDetailView: View {
     }
 
     private func teamName(_ id: String) -> String {
-        if id == match.homeTeam.id { return match.homeTeam.name }
-        if id == match.awayTeam.id { return match.awayTeam.name }
+        if id == currentMatch.homeTeam.id { return currentMatch.homeTeam.name }
+        if id == currentMatch.awayTeam.id { return currentMatch.awayTeam.name }
         return "球队"
     }
 
@@ -448,7 +448,7 @@ struct FootballMatchDetailView: View {
     }
 
     private func loadDetail(force: Bool) async {
-        guard let slug = match.leagueSlug else { return }
-        await store.loadDetail(leagueSlug: slug, eventID: match.providerEventID, forceRefresh: force)
+        guard let slug = currentMatch.leagueSlug else { return }
+        await store.loadDetail(leagueSlug: slug, eventID: currentMatch.providerEventID, forceRefresh: force)
     }
 }

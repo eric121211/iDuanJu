@@ -1,5 +1,5 @@
 import Foundation
 
-protocol FootballLiveMatchDetailProviding {
+protocol FootballLiveMatchDetailProviding: Sendable {
     func fetchMatchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetail
 }
