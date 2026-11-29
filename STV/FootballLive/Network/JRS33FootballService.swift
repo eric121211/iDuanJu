@@ -72,6 +72,8 @@ struct JRS33FootballService: @unchecked Sendable {
         var hs2: Int?
         var corner1: Int?
         var corner2: Int?
+        /// 当前阶段开始时间（上半场开球 / 下半场开球），用于本地推算进行分钟。
+        var start: Date?
         var clock: String?
     }
 
@@ -177,6 +179,7 @@ struct JRS33FootballService: @unchecked Sendable {
                     hs2: Self.int(row["hs2"]),
                     corner1: Self.int(row["corner1"]),
                     corner2: Self.int(row["corner2"]),
+                    start: Self.date(millis: row["st_second"]),
                     clock: Self.text(row["chtime"])
                 )
             }
@@ -190,10 +193,22 @@ struct JRS33FootballService: @unchecked Sendable {
         switch row.status {
         case 0:
             updated.state = .scheduled
+            updated.period = .unknown
         case 1:
             updated.state = .live
-        default:
+            updated.period = .firstHalf
+        case 2:
+            updated.state = .halftime
+            updated.period = .halftime
+        case 3:
+            updated.state = .live
+            updated.period = .secondHalf
+        case 4:
             updated.state = .finished
+            updated.period = .fullTime
+        default:
+            updated.state = row.status < 0 ? .unknown : .finished
+            updated.period = .unknown
         }
         if row.status != 0 {
             updated.homeScore = row.s1
@@ -203,14 +218,33 @@ struct JRS33FootballService: @unchecked Sendable {
             updated.homeCorners = row.corner1
             updated.awayCorners = row.corner2
         }
-        if let clock = row.clock, !clock.isEmpty {
-            updated.displayClock = clock
-        }
+        // jrs33 的 chtime 通常为空，站点自己用 st_second + status 计算分钟：
+        // 上半场 1 = now - 开球；下半场 3 = now - 下半场开球 + 45。
+        updated.displayClock = Self.clock(status: row.status, start: row.start, source: row.clock)
         updated.sourceUpdatedAt = Date()
         return updated
     }
 
     // MARK: - Helpers
+
+    private static func date(millis value: Any?) -> Date? {
+        guard let milliseconds = int(value), milliseconds > 0 else { return nil }
+        return Date(timeIntervalSince1970: Double(milliseconds) / 1000)
+    }
+
+    /// 与 jrs33 前端一致的进行时间算法。
+    private static func clock(status: Int, start: Date?, source: String?) -> String? {
+        if let source, !source.isEmpty { return source }
+        guard (status == 1 || status == 3), let start else { return nil }
+        let elapsed = Int(Date().timeIntervalSince(start) / 60)
+        if status == 1 {
+            if elapsed < 0 { return "0'" }
+            return elapsed > 45 ? "45+" : "\(elapsed)'"
+        }
+        let minute = elapsed + 45
+        if minute < 46 { return "46'" }
+        return minute > 90 ? "90+" : "\(minute)'"
+    }
 
     private static func kickoff(_ value: String) -> Date? {
         let parts = value.split(separator: " ")

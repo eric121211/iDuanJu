@@ -84,13 +84,25 @@ struct FootballLiveHomeView: View {
         _scheduler = State(initialValue: FootballLiveScheduler(store: store))
     }
 
-    /// jrs33 快照里的中文联赛名直接作为筛选值，不再依赖 ESPN 联赛目录。
+    /// 常看联赛优先排序，其余按名称排；筛选值就是 jrs33 的中文联赛名。
+    private static let preferredLeagues = [
+        "英超", "西甲", "意甲", "德甲", "法甲", "欧冠", "欧联", "中超",
+        "亚冠", "日职联", "韩K联", "美职联", "英冠", "荷甲", "葡超", "土超"
+    ]
+
     private var leagues: [FootballLeagueOption] {
         var seen = Set<String>()
-        return store.matches.compactMap { match in
+        var options: [FootballLeagueOption] = []
+        for match in store.matches {
             let name = match.competition.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !name.isEmpty, seen.insert(name).inserted else { return nil }
-            return FootballLeagueOption(slug: name, name: name, region: "")
+            guard !name.isEmpty, seen.insert(name).inserted else { continue }
+            options.append(FootballLeagueOption(slug: name, name: name, region: ""))
+        }
+        return options.sorted { lhs, rhs in
+            let li = Self.preferredLeagues.firstIndex(of: lhs.name) ?? Int.max
+            let ri = Self.preferredLeagues.firstIndex(of: rhs.name) ?? Int.max
+            if li != ri { return li < ri }
+            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
         }
     }
 
@@ -716,7 +728,7 @@ private struct FootballMatchCard: View {
 
     private func competitionStatusText(_ match: FootballLiveMatch) -> String {
         switch match.state {
-        case .live: "进行中"
+        case .live: match.displayClock ?? "进行中"
         case .halftime: "中场休息"
         case .extraTime: "加时赛"
         case .penalties: "点球大战"
@@ -740,10 +752,6 @@ private struct FootballMatchCard: View {
     }
 }
 
-private enum FootballDetailTab: String, CaseIterable {
-    case matchData = "比赛数据"
-    case commentary = "文字直播"
-}
 
 private struct FootballDetailTopScrollOffsetKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
@@ -763,7 +771,6 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceDetail: HGSeriesDetail?
     @State private var liveSourceLoading = false
     @State private var liveSourceError: String?
-    @State private var selectedDetailTab: FootballDetailTab = .matchData
     @State private var isScoreHeaderCompact = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appNavigationPath) private var appNavigationPath
@@ -775,16 +782,7 @@ struct FootballMatchDetailView: View {
     }
 
     private var currentMatch: FootballLiveMatch { store.match(id: match.id) ?? match }
-    private var detail: FootballLiveMatchDetail? { store.matchDetails[currentMatch.providerEventID] }
 
-    /// Match the home list's UTC date key so detail polling refreshes the exact same scoreboard snapshot.
-    private var scoreboardQueryDate: Date? {
-        guard let kickoff = currentMatch.kickoffAt else { return nil }
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: kickoff)
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(secondsFromGMT: 0)!
-        return utc.date(from: parts)
-    }
 
     var body: some View {
         ScrollView {
@@ -966,26 +964,25 @@ struct FootballMatchDetailView: View {
                     Text("暂未匹配到本场赛事的直播线路")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(sourceDetail.lines, id: \.id) { line in
-                                Button {
-                                    PlayLinePrefs.set(line.id, for: series)
-                                    appNavigationPath.wrappedValue.append(Route.play(series, 0))
-                                } label: {
-                                    Text(line.name)
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
-                                        .padding(.horizontal, 13)
-                                        .frame(height: 38)
-                                        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Capsule())
-                                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.06)))
-                                }
-                                .buttonStyle(PressScale(scale: 0.97))
-                                .accessibilityIdentifier("football.liveLine.\(line.id)")
+                    // 线路可能很多（88 常见 10 条以上），保持原胶囊样式并按行自动换行。
+                    ChipWrap(spacing: 8) {
+                        ForEach(sourceDetail.lines, id: \.id) { line in
+                            Button {
+                                PlayLinePrefs.set(line.id, for: series)
+                                appNavigationPath.wrappedValue.append(Route.play(series, 0))
+                            } label: {
+                                Text(line.name)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .padding(.horizontal, 13)
+                                    .frame(height: 38)
+                                    .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.06)))
                             }
+                            .buttonStyle(PressScale(scale: 0.97))
+                            .accessibilityIdentifier("football.liveLine.\(line.id)")
                         }
                     }
                     .accessibilityIdentifier("football.liveLinesRow")
@@ -1001,108 +998,6 @@ struct FootballMatchDetailView: View {
     }
 
 
-    private func availableDetailTabs(for detail: FootballLiveMatchDetail) -> [FootballDetailTab] {
-        var tabs: [FootballDetailTab] = []
-        let hasMatchData = !detail.events.isEmpty ||
-            detail.teamStatistics.contains { !$0.statistics.isEmpty || $0.formation != nil } ||
-            !detail.players.isEmpty
-        if hasMatchData { tabs.append(.matchData) }
-        if detail.commentary.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
-            tabs.append(.commentary)
-        }
-        return tabs
-    }
-
-    private var matchDataPanel: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("比赛数据").font(.headline)
-                Spacer()
-                if let detail {
-                    Text(detail.receivedAt.formatted(date: .omitted, time: .shortened))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.tertiary)
-                }
-            }
-
-            if let detail {
-                let tabs = availableDetailTabs(for: detail)
-                if !tabs.isEmpty {
-                    Picker("比赛详情", selection: Binding(
-                        get: { tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0] },
-                        set: { selectedDetailTab = $0 }
-                    )) {
-                        ForEach(tabs, id: \.self) { tab in
-                            Text(tab.rawValue).tag(tab)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("football.detailTabs")
-
-                    VStack(alignment: .leading, spacing: 20) {
-                            if (tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]) == .matchData {
-                                if !detail.events.isEmpty { eventsSection(detail.events) }
-                                if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
-                                if !detail.players.isEmpty { playersSection(detail.players) }
-                            } else {
-                                commentarySection(detail.commentary.filter {
-                                    !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                })
-                            }
-
-                            if let venue = detail.venueName {
-                                Label(venue, systemImage: "mappin.and.ellipse")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                            if let attendance = detail.attendance {
-                                Label("现场观众：\(attendance.formatted())", systemImage: "person.2")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                            if !detail.officials.isEmpty {
-                                Label("裁判：\(detail.officials.joined(separator: "、"))", systemImage: "person.fill")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 4)
-                    .accessibilityIdentifier("football.matchDataScroll")
-                } else {
-                    emptyDetailCard("暂无可展示的比赛数据", subtitle: "技术统计、文字直播和球员数据将在接口返回有效内容时显示")
-                }
-            } else if store.detailLoadingIDs.contains(currentMatch.providerEventID) {
-                ProgressView("正在加载比赛详情…")
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 28)
-            } else if let error = store.detailErrors[currentMatch.providerEventID] {
-                VStack(spacing: 10) {
-                    Label("详情暂不可用", systemImage: "exclamationmark.triangle")
-                        .font(.headline)
-                    Text(error).font(.footnote).foregroundStyle(.secondary)
-                    Button("重试") { Task { await loadDetail(force: true) } }
-                        .font(.footnote.weight(.semibold))
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 20)
-            } else {
-                emptyDetailCard("暂无比赛数据", subtitle: "正在等待赛事数据")
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.primary.opacity(0.05)))
-        .accessibilityIdentifier("football.matchDataPanel")
-    }
-
-    private func emptyDetailCard(_ title: String, subtitle: String) -> some View {
-        VStack(spacing: 7) {
-            Image(systemName: "chart.bar.xaxis").font(.title2).foregroundStyle(.tertiary)
-            Text(title).font(.subheadline.weight(.semibold))
-            Text(subtitle).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity).padding(.vertical, 28).padding(.horizontal, 16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
 
     private func loadLiveSources() async {
         guard !liveSourceLoading else { return }
@@ -1317,336 +1212,6 @@ struct FootballMatchDetailView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func eventsSection(_ events: [FootballLiveEvent]) -> some View {
-        let sortedEvents = events.sorted {
-            switch ($0.elapsedSeconds, $1.elapsedSeconds) {
-            case let (left?, right?): return left < right
-            case (_?, nil): return true
-            case (nil, _?): return false
-            default: return $0.id < $1.id
-            }
-        }
-
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("比赛事件").font(.headline)
-                    Text("按比赛时间排列 · 主队在左，客队在右")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text("\(sortedEvents.count) 项")
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(Color.primary.opacity(0.05), in: Capsule())
-            }
-
-            VStack(spacing: 10) {
-                ForEach(Array(sortedEvents.enumerated()), id: \.element.id) { _, event in
-                    if event.teamID == currentMatch.homeTeam.id {
-                        HStack(alignment: .center, spacing: 7) {
-                            eventCard(event, alignment: .trailing, textAlignment: .trailing)
-                            eventTimelineMarker(event)
-                            Color.clear.frame(maxWidth: .infinity)
-                        }
-                    } else if event.teamID == currentMatch.awayTeam.id {
-                        HStack(alignment: .center, spacing: 7) {
-                            Color.clear.frame(maxWidth: .infinity)
-                            eventTimelineMarker(event)
-                            eventCard(event, alignment: .leading, textAlignment: .leading)
-                        }
-                    } else {
-                        VStack(spacing: 6) {
-                            eventTimelineMarker(event)
-                            eventCard(event, alignment: .center, textAlignment: .center)
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(14)
-        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private func eventTimelineMarker(_ event: FootballLiveEvent) -> some View {
-        VStack(spacing: 5) {
-            Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—")
-                .font(.caption2.weight(.bold).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            ZStack {
-                Circle().fill(eventColor(event.kind).opacity(0.15))
-                Image(systemName: eventIcon(event.kind))
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(eventColor(event.kind))
-            }
-            .frame(width: 30, height: 30)
-            .overlay(Circle().strokeBorder(eventColor(event.kind).opacity(0.22), lineWidth: 1))
-        }
-        .frame(width: 52)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func eventCard(
-        _ event: FootballLiveEvent,
-        alignment: HorizontalAlignment,
-        textAlignment: TextAlignment
-    ) -> some View {
-        VStack(alignment: alignment, spacing: 5) {
-            HStack(spacing: 5) {
-                Text(eventFallback(event.kind))
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(eventColor(event.kind))
-                if let teamID = event.teamID {
-                    Text(teamName(teamID))
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-
-            let description = event.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !description.isEmpty && description.localizedCaseInsensitiveCompare(eventFallback(event.kind)) != .orderedSame {
-                Text(description)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .multilineTextAlignment(textAlignment)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if !event.playerNames.isEmpty {
-                Text(event.playerNames.joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(textAlignment)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: alignment == .trailing ? .trailing : alignment == .center ? .center : .leading)
-        .padding(10)
-        .background(eventColor(event.kind).opacity(0.055), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(eventColor(event.kind).opacity(0.13), lineWidth: 1)
-        }
-    }
-
-    private func eventColor(_ kind: FootballLiveEventKind) -> Color {
-        switch kind {
-        case .goal, .ownGoal, .penalty: .green
-        case .yellowCard: .yellow
-        case .redCard: .red
-        case .substitution: .blue
-        case .other: .secondary
-        }
-    }
-
-    private func eventFallback(_ kind: FootballLiveEventKind) -> String {
-        switch kind {
-        case .goal: "进球"
-        case .ownGoal: "乌龙球"
-        case .penalty: "点球"
-        case .yellowCard: "黄牌"
-        case .redCard: "红牌"
-        case .substitution: "换人"
-        case .other: "比赛事件"
-        }
-    }
-
-    private func commentarySection(_ items: [FootballLiveCommentary]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("文字直播").font(.headline)
-            ForEach(items.prefix(40)) { item in
-                HStack(alignment: .top, spacing: 10) {
-                    Text(item.clock ?? " ").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 46, alignment: .leading)
-                    Text(item.text).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-        }
-    }
-
-    private func statisticsSection(_ teams: [FootballLiveTeamDetail]) -> some View {
-        let home = teams.first { $0.teamID == currentMatch.homeTeam.id }
-        let away = teams.first { $0.teamID == currentMatch.awayTeam.id }
-        let paired = (home?.statistics ?? []).compactMap { homeStat -> (FootballLiveStatistic, FootballLiveStatistic)? in
-            guard let awayStat = away?.statistics.first(where: { $0.name == homeStat.name }) else { return nil }
-            return (homeStat, awayStat)
-        }
-        return VStack(alignment: .leading, spacing: 13) {
-            Text("技术统计").font(.headline)
-            HStack(spacing: 8) {
-                teamMiniHeader(currentMatch.homeTeam, formation: home?.formation)
-                Spacer(minLength: 4)
-                teamMiniHeader(currentMatch.awayTeam, formation: away?.formation)
-            }
-            if !paired.isEmpty {
-                VStack(spacing: 15) {
-                    ForEach(paired.indices, id: \.self) { index in
-                        let homeStat = paired[index].0
-                        let awayStat = paired[index].1
-                        VStack(spacing: 7) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(homeStat.displayValue).font(.subheadline.weight(.bold).monospacedDigit()).frame(minWidth: 44, alignment: .leading)
-                                Spacer(minLength: 4)
-                                Text(homeStat.name).font(.caption.weight(.medium)).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                                Spacer(minLength: 4)
-                                Text(awayStat.displayValue).font(.subheadline.weight(.bold).monospacedDigit()).frame(minWidth: 44, alignment: .trailing)
-                            }
-                            if let left = statisticNumber(homeStat.displayValue),
-                               let right = statisticNumber(awayStat.displayValue),
-                               max(left, right) > 0 {
-                                GeometryReader { proxy in
-                                    let total = max(left, right)
-                                    HStack(spacing: 3) {
-                                        HStack {
-                                            Spacer(minLength: 0)
-                                            Capsule().fill(Color.accentColor.opacity(0.88))
-                                                .frame(width: max(2, (proxy.size.width - 3) * 0.5 * left / total))
-                                        }
-                                        .frame(width: (proxy.size.width - 3) * 0.5)
-                                        HStack {
-                                            Capsule().fill(Color.secondary.opacity(0.55))
-                                                .frame(width: max(2, (proxy.size.width - 3) * 0.5 * right / total))
-                                            Spacer(minLength: 0)
-                                        }
-                                        .frame(width: (proxy.size.width - 3) * 0.5)
-                                    }
-                                }
-                                .frame(height: 5)
-                            }
-                        }
-                    }
-                }
-            } else {
-                ForEach(teams) { team in
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(teamName(team.teamID)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        ForEach(team.statistics) { stat in
-                            HStack {
-                                Text(stat.name).foregroundStyle(.secondary)
-                                Spacer()
-                                Text(stat.displayValue).fontWeight(.semibold).monospacedDigit()
-                            }.font(.footnote)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(14)
-        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private func teamMiniHeader(_ team: FootballLiveTeam, formation: String?) -> some View {
-        HStack(spacing: 5) {
-            Text(team.shortName ?? team.name)
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
-            if let formation, !formation.isEmpty {
-                Text(formation).font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
-            }
-        }
-    }
-
-    private func statisticNumber(_ value: String) -> Double? {
-        let normalized = value
-            .replacingOccurrences(of: ",", with: "")
-            .replacingOccurrences(of: "%", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let number = Double(normalized), number.isFinite, number >= 0 else { return nil }
-        return number
-    }
-
-    private func playersSection(_ players: [FootballLivePlayerDetail]) -> some View {
-        let homePlayers = players.filter { $0.teamID == currentMatch.homeTeam.id }
-            .sorted { ($0.isStarter ?? false) && !($1.isStarter ?? false) }
-        let awayPlayers = players.filter { $0.teamID == currentMatch.awayTeam.id }
-            .sorted { ($0.isStarter ?? false) && !($1.isStarter ?? false) }
-        let unassigned = players.filter { $0.teamID != currentMatch.homeTeam.id && $0.teamID != currentMatch.awayTeam.id }
-        return VStack(alignment: .leading, spacing: 12) {
-            Text("球员阵容与数据").font(.headline)
-            if !homePlayers.isEmpty || !awayPlayers.isEmpty {
-                HStack(alignment: .top, spacing: 10) {
-                    playerTeamColumn(currentMatch.homeTeam, players: homePlayers)
-                    playerTeamColumn(currentMatch.awayTeam, players: awayPlayers)
-                }
-            }
-            if !unassigned.isEmpty {
-                Text("其他球员").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                ForEach(unassigned) { playerRow($0) }
-            }
-        }
-    }
-
-    private func playerTeamColumn(_ team: FootballLiveTeam, players: [FootballLivePlayerDetail]) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Text(team.shortName ?? team.name)
-                .font(.subheadline.weight(.bold))
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if players.isEmpty {
-                Text("暂无阵容").font(.caption).foregroundStyle(.tertiary)
-            } else {
-                let starters = players.filter { $0.isStarter == true }
-                let substitutes = players.filter { $0.isStarter != true }
-                if !starters.isEmpty {
-                    Text("首发").font(.caption2.weight(.bold)).foregroundStyle(.green)
-                    ForEach(starters) { playerRow($0) }
-                }
-                if !substitutes.isEmpty {
-                    Text("替补").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-                    ForEach(substitutes) { playerRow($0) }
-                }
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
-    private func playerRow(_ player: FootballLivePlayerDetail) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                if let jersey = player.jersey {
-                    Text("#\(jersey)").font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
-                }
-                Text(player.name).font(.caption.weight(.semibold)).lineLimit(2)
-            }
-            if let position = player.position, !position.isEmpty {
-                Text(position).font(.caption2).foregroundStyle(.secondary)
-            }
-            if !player.statistics.isEmpty {
-                Text(player.statistics.joined(separator: " · "))
-                    .font(.caption2).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 5)
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.primary.opacity(0.07)).frame(height: 0.5) }
-    }
-
-    private func teamName(_ id: String) -> String {
-        if id == currentMatch.homeTeam.id { return currentMatch.homeTeam.name }
-        if id == currentMatch.awayTeam.id { return currentMatch.awayTeam.name }
-        return "球队"
-    }
-
-    private func eventIcon(_ kind: FootballLiveEventKind) -> String {
-        switch kind {
-        case .goal: "soccerball"
-        case .ownGoal: "arrow.uturn.backward"
-        case .yellowCard, .redCard: "rectangle.fill"
-        case .substitution: "arrow.left.arrow.right"
-        case .penalty: "scope"
-        case .other: "circle"
-        }
-    }
-
     private func statusName(_ state: FootballLiveMatchState) -> String {
         switch state {
         case .scheduled: "未开始"
@@ -1662,8 +1227,4 @@ struct FootballMatchDetailView: View {
         }
     }
 
-    private func loadDetail(force: Bool) async {
-        guard let slug = currentMatch.leagueSlug else { return }
-        await store.loadDetail(leagueSlug: slug, eventID: currentMatch.providerEventID, forceRefresh: force)
-    }
 }

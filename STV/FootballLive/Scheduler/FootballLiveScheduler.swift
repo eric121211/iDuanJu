@@ -70,6 +70,13 @@ final class FootballLiveScheduler {
         if matches.contains(where: { [.extraTime, .penalties].contains($0.state) }) { return 10 }
         if matches.contains(where: { $0.state == .live }) { return 20 }
         if matches.contains(where: { $0.state == .halftime }) { return 45 }
+        // 临近开赛的场次加快轮询，避免开赛后两三分钟还显示“未开始”。
+        let soon = matches.contains { match in
+            guard match.state == .scheduled, let kickoff = match.kickoffAt else { return false }
+            let delta = kickoff.timeIntervalSinceNow
+            return delta < 15 * 60 && delta > -10 * 60
+        }
+        if soon { return 30 }
         if matches.contains(where: { $0.state == .scheduled }) { return 180 }
         return 600
     }
