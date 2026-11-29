@@ -876,7 +876,7 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceLoading = false
     @State private var liveSourceError: String?
     @State private var selectedDetailTab: FootballDetailTab = .matchData
-    @State private var showLivePlayer = false
+    @Environment(\.appNavigationPath) private var appNavigationPath
 
     init(match: FootballLiveMatch, store: FootballLiveStore) {
         self.match = match
@@ -916,13 +916,6 @@ struct FootballMatchDetailView: View {
             async let detailRefresh: Void = loadDetail(force: true)
             async let sourceRefresh: Void = loadLiveSources()
             _ = await (detailRefresh, sourceRefresh)
-        }
-        .navigationDestination(isPresented: $showLivePlayer) {
-            Group {
-                if let series = liveSourceSeries {
-                    VerticalPlayerView(series: series, startIndex: 0)
-                }
-            }
         }
         .onAppear {
             if let slug = currentMatch.leagueSlug {
@@ -1032,7 +1025,7 @@ struct FootballMatchDetailView: View {
                                 // Set the preferred source synchronously before presenting the player.
                                 // Avoid NavigationLink + simultaneousGesture ordering races.
                                 PlayLinePrefs.set(line.id, for: series)
-                                showLivePlayer = true
+                                appNavigationPath.wrappedValue.append(Route.play(series, 0))
                             } label: {
                                 VStack(spacing: 7) {
                                     Image(systemName: "play.fill")
