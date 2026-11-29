@@ -55,6 +55,26 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertEqual(fractional.timeIntervalSince(utc), 0.25, accuracy: 0.001)
     }
 
+    func testKickoffParserAcceptsESPNTimestampWithoutSecondsAndOffsets() throws {
+        let utc = try XCTUnwrap(FootballLiveDateParser.parse("2026-11-29T23:00Z"))
+        let offset = try XCTUnwrap(FootballLiveDateParser.parse("2026-11-30T07:00+08:00"))
+        XCTAssertEqual(utc, offset)
+    }
+
+    func testScoreboardDateCanBeReadFromCompetitionOrEpochValue() throws {
+        let nested = try decode(#"""
+        {"leagues":[{"id":"x","name":"League"}],"events":[{"id":"e1","competitions":[{"date":"2026-11-29T23:00Z","status":{"type":{"state":"pre"}},"competitors":[{"homeAway":"home","team":{"id":"h","displayName":"Home"}},{"homeAway":"away","team":{"id":"a","displayName":"Away"}}]}]}]}
+        """#)
+        let nestedMatch = try XCTUnwrap(ESPNFootballMapper.map(nested).first)
+        XCTAssertNotNil(nestedMatch.kickoffAt)
+
+        let epoch = try decode(#"""
+        {"leagues":[{"id":"x","name":"League"}],"events":[{"id":"e2","date":1795993200,"competitions":[{"status":{"type":{"state":"pre"}},"competitors":[{"homeAway":"home","team":{"id":"h","displayName":"Home"}},{"homeAway":"away","team":{"id":"a","displayName":"Away"}}]}]}]}
+        """#)
+        let epochMatch = try XCTUnwrap(ESPNFootballMapper.map(epoch).first)
+        XCTAssertNotNil(epochMatch.kickoffAt)
+    }
+
     func testKickoffDisplayUsesTheSelectedCurrentDeviceTimezone() throws {
         let kickoff = try XCTUnwrap(FootballLiveDateParser.parse("2026-11-29T17:30:00Z"))
         let china = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
