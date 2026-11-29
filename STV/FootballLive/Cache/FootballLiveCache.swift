@@ -13,7 +13,7 @@ struct FootballLiveCacheEntry {
     let matches: [FootballLiveMatch]
     let savedAt: Date
     let expiresAt: Date
-    var isStale: Bool { Date() >= expiresAt }
+    let isStale: Bool
 }
 
 /// Disk cache is isolated to Application Support/FootballLive and serialized by an actor.
@@ -37,7 +37,7 @@ actor FootballLiveCache {
               snapshot.cacheKey == cacheKey else {
             return nil
         }
-        return FootballLiveCacheEntry(matches: snapshot.matches, savedAt: snapshot.savedAt, expiresAt: snapshot.expiresAt)
+        return FootballLiveCacheEntry(matches: snapshot.matches, savedAt: snapshot.savedAt, expiresAt: snapshot.expiresAt, isStale: now >= snapshot.expiresAt)
     }
 
     func write(matches: [FootballLiveMatch], providerID: String, cacheKey: String, ttl: TimeInterval, now: Date = Date()) {
