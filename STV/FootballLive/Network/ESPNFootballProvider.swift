@@ -29,6 +29,138 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
         self.hosts = hosts
     }
 
+
+    /// Loads ESPN's complete soccer league directory. Directory references are expanded
+    /// into league metadata with bounded concurrency and cached for seven days.
+    func fetchLeagueCatalog(forceRefresh: Bool = false) async throws -> [FootballLeagueOption] {
+        let cacheKey = "football.live.espnLeagueCatalog.v1"
+        if !forceRefresh,
+           let cachedData = UserDefaults.standard.data(forKey: cacheKey),
+           let cachedAt = UserDefaults.standard.object(forKey: cacheKey + ".date") as? Date,
+           Date().timeIntervalSince(cachedAt) < 7 * 24 * 60 * 60,
+           let cached = try? JSONDecoder().decode([FootballLeagueOption].self, from: cachedData),
+           !cached.isEmpty {
+            return cached
+        }
+
+        guard let directoryURL = URL(string: "https://sports.core.api.espn.com/v2/sports/soccer/leagues") else {
+            throw ESPNFootballProviderError.invalidResponse
+        }
+        var references: [String] = []
+        var page = 1
+        var pageCount = 1
+        repeat {
+            try Task.checkCancellation()
+            var components = URLComponents(url: directoryURL, resolvingAgainstBaseURL: false)
+            components?.queryItems = [
+                URLQueryItem(name: "limit", value: "100"),
+                URLQueryItem(name: "page", value: String(page))
+            ]
+            guard let url = components?.url else { throw ESPNFootballProviderError.invalidResponse }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 20
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.setValue("iDuanJu/FootballLive", forHTTPHeaderField: "User-Agent")
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                throw ESPNFootballProviderError.invalidResponse
+            }
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let items = root["items"] as? [[String: Any]] else {
+                throw ESPNFootballProviderError.invalidResponse
+            }
+            references.append(contentsOf: items.compactMap { $0["$ref"] as? String })
+            pageCount = max(1, root["pageCount"] as? Int ?? page)
+            page += 1
+        } while page <= pageCount && page <= 100
+
+        var slugs: [String] = []
+        var seen = Set<String>()
+        for reference in references {
+            guard let components = URLComponents(string: reference),
+                  let slug = components.path.split(separator: "/").last.map(String.init),
+                  Self.isValidLeagueSlug(slug), seen.insert(slug).inserted else { continue }
+            slugs.append(slug)
+        }
+        guard !slugs.isEmpty else { throw ESPNFootballProviderError.invalidResponse }
+
+        var options: [FootballLeagueOption] = []
+        for start in stride(from: 0, to: slugs.count, by: 8) {
+            try Task.checkCancellation()
+            let batch = Array(slugs[start..<min(start + 8, slugs.count)])
+            let resolved = await withTaskGroup(of: FootballLeagueOption.self, returning: [FootballLeagueOption].self) { group in
+                for slug in batch {
+                    group.addTask { await self.fetchLeagueOption(slug: slug) }
+                }
+                var values: [FootballLeagueOption] = []
+                for await value in group { values.append(value) }
+                return values
+            }
+            options.append(contentsOf: resolved)
+        }
+
+        let sorted = options.sorted {
+            if $0.region != $1.region { return $0.region.localizedCompare($1.region) == .orderedAscending }
+            return $0.name.localizedCompare($1.name) == .orderedAscending
+        }
+        if let encoded = try? JSONEncoder().encode(sorted) {
+            UserDefaults.standard.set(encoded, forKey: cacheKey)
+            UserDefaults.standard.set(Date(), forKey: cacheKey + ".date")
+        }
+        return sorted
+    }
+
+    private func fetchLeagueOption(slug: String) async -> FootballLeagueOption {
+        guard let url = URL(string: "https://sports.core.api.espn.com/v2/sports/soccer/leagues/\(slug)") else {
+            return FootballLeagueOption(slug: slug, name: slug, region: Self.region(for: slug), abbreviation: nil)
+        }
+        do {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 12
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return FootballLeagueOption(slug: slug, name: slug, region: Self.region(for: slug), abbreviation: nil)
+            }
+            let name = (json["name"] as? String)
+                ?? (json["displayName"] as? String)
+                ?? (json["shortName"] as? String)
+                ?? (json["abbreviation"] as? String)
+                ?? slug
+            return FootballLeagueOption(
+                slug: slug,
+                name: name,
+                region: Self.region(for: slug),
+                abbreviation: json["abbreviation"] as? String
+            )
+        } catch {
+            return FootballLeagueOption(slug: slug, name: slug, region: Self.region(for: slug), abbreviation: nil)
+        }
+    }
+
+    private static func region(for slug: String) -> String {
+        let prefix = slug.split(separator: ".").first.map(String.init) ?? slug
+        if ["uefa", "fifa", "afc", "caf", "concacaf", "conmebol", "ofc", "intl"].contains(prefix) {
+            return "洲际 / 国家队"
+        }
+        if ["eng", "esp", "ger", "ita", "fra", "ned", "por", "sco", "tur", "bel", "gre", "aut", "sui", "ukr", "rus"].contains(prefix) {
+            return "欧洲"
+        }
+        if ["usa", "mex", "can", "bra", "arg", "col", "chi", "uru", "ecu", "per"].contains(prefix) {
+            return "美洲"
+        }
+        if ["chn", "jpn", "kor", "aus", "ind", "tha", "ksa", "qat", "uae", "irn"].contains(prefix) {
+            return "亚洲 / 大洋洲"
+        }
+        if ["rsa", "egy", "mar", "nga", "gha", "tun", "sen"].contains(prefix) {
+            return "非洲"
+        }
+        return "其他地区"
+    }
+
     func fetchScoreboard(leagueSlug: String, date: Date? = nil) async throws -> [FootballLiveMatch] {
         guard Self.isValidLeagueSlug(leagueSlug), !hosts.isEmpty else {
             throw ESPNFootballProviderError.invalidLeagueSlug
