@@ -580,16 +580,16 @@ struct FootballMatchDetailView: View {
                 }
                 .coordinateSpace(name: "football.detail.topScroll")
                 .onPreferenceChange(FootballDetailTopScrollOffsetKey.self) { offset in
-                    if !topRegionCollapsed && offset < -90 {
+                    if !topRegionCollapsed && offset < -24 {
                         withAnimation(.easeInOut(duration: 0.22)) { topRegionCollapsed = true }
-                    } else if topRegionCollapsed && offset > -30 {
+                    } else if topRegionCollapsed && offset > -8 {
                         withAnimation(.easeInOut(duration: 0.22)) { topRegionCollapsed = false }
                     }
                 }
                 .scrollIndicators(.hidden)
                 .frame(height: topRegionCollapsed
-                    ? min(max(geometry.size.height * 0.22, 140), 190)
-                    : min(max(geometry.size.height * 0.40, 170), 340))
+                    ? min(max(geometry.size.height * 0.19, 140), 170)
+                    : min(max(geometry.size.height * 0.31, 160), 270))
                 .refreshable {
                     async let detailRefresh: Void = loadDetail(force: true)
                     async let sourceRefresh: Void = loadLiveSources()
