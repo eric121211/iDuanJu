@@ -235,10 +235,10 @@ final class FootballLiveMapperTests: XCTestCase {
               "formation": "4-3-3",
               "roster": [
                 {
-                  "athlete": {"id": "h1", "displayName": "Home Starter", "position": {"abbreviation": "F"}},
+                  "athlete": {"id": "h1", "displayName": "Home Starter", "position": {"name": "Forward", "abbreviation": "F"}},
                   "starter": true,
                   "jersey": "9",
-                  "position": {"abbreviation": "F"},
+                  "position": {"name": "Forward", "abbreviation": "F"},
                   "formationPlace": 11,
                   "subbedIn": false,
                   "subbedOut": {"didSub": true}
@@ -277,7 +277,7 @@ final class FootballLiveMapperTests: XCTestCase {
         let homeStarter = try XCTUnwrap(detail.players.first { $0.id == "h1" })
         XCTAssertEqual(homeStarter.teamID, "home")
         XCTAssertEqual(homeStarter.isStarter, true)
-        XCTAssertEqual(homeStarter.position, "F")
+        XCTAssertEqual(homeStarter.position, "Forward")
         XCTAssertEqual(homeStarter.jersey, "9")
         XCTAssertEqual(homeStarter.formationPlace, 11)
         XCTAssertEqual(homeStarter.subbedIn, false)
@@ -373,7 +373,7 @@ final class FootballLiveMapperTests: XCTestCase {
         let detail = ESPNFootballDetailMapper.map(dto, eventID: "event-filter")
         XCTAssertEqual(
             detail.events.map(\.kind),
-            [.goal, .redCard, .yellowCard, .substitution, .stoppageTime]
+            [.goal, .redCard, .yellowCard, .substitution, .stoppageTime, .penalty]
         )
         XCTAssertEqual(detail.events.first?.id, "goal-1", "keyEvents and plays must be deduplicated")
         XCTAssertEqual(detail.events.last?.displayClock, "90'+4'")
