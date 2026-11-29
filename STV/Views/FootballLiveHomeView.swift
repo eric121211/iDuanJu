@@ -55,6 +55,14 @@ private enum FootballLeagueCatalog {
     ]
 }
 
+private struct FootballMatchScrollOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
 @MainActor
 struct FootballLiveHomeView: View {
     @StateObject private var store: FootballLiveStore
@@ -66,6 +74,7 @@ struct FootballLiveHomeView: View {
     @State private var datePickerDraft = Calendar.current.startOfDay(for: Date())
     @State private var isDatePickerPresented = false
     @State private var isLeagueManagerPresented = false
+    @State private var isMatchHeaderCollapsed = false
     @State private var leagueOptions = FootballLeagueCatalog.fallback
     @State private var hasLoadedLeagueCatalog = false
     @AppStorage("football.live.enabledLeagueSlugs")
@@ -113,9 +122,10 @@ struct FootballLiveHomeView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // 固定模块头部：标题、联赛、状态和日期筛选始终留在顶部。
+            // 标题区随列表上滑收起；联赛、状态和日期导航始终固定在顶部。
             VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center, spacing: 12) {
+                if !isMatchHeaderCollapsed {
+                    HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("赛事中心").font(.system(size: 25, weight: .bold, design: .rounded))
                         Text("实时比分 · 赛程").font(.caption).foregroundStyle(.secondary)
@@ -141,6 +151,8 @@ struct FootballLiveHomeView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("联赛管理")
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -196,6 +208,14 @@ struct FootballLiveHomeView: View {
             // 只有赛事列表滚动；上方模块与筛选栏不参与滚动。
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    GeometryReader { proxy in
+                        Color.clear.preference(
+                            key: FootballMatchScrollOffsetKey.self,
+                            value: proxy.frame(in: .named("football-match-list")).minY
+                        )
+                    }
+                    .frame(height: 0)
+
                     HStack(alignment: .firstTextBaseline) {
                         Text("赛事列表").font(.headline.weight(.bold))
                         Spacer()
@@ -252,6 +272,14 @@ struct FootballLiveHomeView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 28)
+            }
+            .coordinateSpace(name: "football-match-list")
+            .onPreferenceChange(FootballMatchScrollOffsetKey.self) { offset in
+                let shouldCollapse = offset < -24
+                guard shouldCollapse != isMatchHeaderCollapsed else { return }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isMatchHeaderCollapsed = shouldCollapse
+                }
             }
             .refreshable {
                 await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
