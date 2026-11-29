@@ -15,7 +15,7 @@ extension EnvironmentValues {
 /// 导航栏只在根页面显示；进入详情 / 播放器等二级页面时隐藏。
 struct RootTabView: View {
     @State private var tab = Int(ProcessInfo.processInfo.environment["STV_TAB"] ?? "") ?? 0
-    @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
+    @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
     @State private var tabBarHidden = false
     @State private var restoreTask: Task<Void, Never>?
     @AppStorage("stv.home.showFootballLive") private var showFootballLive = true
@@ -35,7 +35,7 @@ struct RootTabView: View {
             let showBottomBar = showNav && !metrics.useRail && !tabBarHidden
             HStack(spacing: 0) {
                 // The spring belongs to the bars alone: attached to the whole tree (as it was) every push and pop animated
-                // the layout of all six navigation stacks.
+                // the layout of all five navigation stacks.
                 Group {
                     if showNav && metrics.useRail {
                         GlassNavigationRail(selection: $tab, items: navItems) { i in
@@ -50,14 +50,11 @@ struct RootTabView: View {
                     Stack(path: $paths[1]) { TVBoxHubView() }.tag(1)
                     Stack(path: $paths[2]) { CategoryView() }.tag(2)
                     Stack(path: $paths[3]) { ProfileView() }.tag(3)
-                    // The football module owns its in-screen detail header; never inherit a
-                    // NavigationStack bar that can add a second back button on top of it.
-                    // The app shell gives the football feature its own tab navigation path.
-                    // Its entry point and all football destinations own their navigation chrome.
-                    Stack(path: $paths[4], hideNavigationBar: true) {
+                    // 赛事模块与 TVBox 一样是独立一级页面：根页面隐藏导航栏，
+                    // 导航栏可见性由模块内的页面自己声明，不在 NavigationStack 外层覆盖。
+                    Stack(path: $paths[4]) {
                         FootballLiveModuleView()
                     }.tag(4)
-                    Stack(path: $paths[5]) { SearchView() }.tag(5)
                 }
                 .tint(STVTheme.accent)
                 .environment(\.homeScrollChromeHidden, tabBarHidden)
@@ -129,7 +126,6 @@ struct RootTabView: View {
 private struct Stack<V: View>: View {
     @Binding var path: NavigationPath
     var reserveBottomBar: Bool = true
-    var hideNavigationBar: Bool = false
     @ViewBuilder var content: V
     @Namespace private var ns
     var body: some View {
@@ -139,22 +135,8 @@ private struct Stack<V: View>: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: reserveBottomBar ? GlassTabBar.clearance : 0) }
                 .routes()
         }
-        .modifier(RootNavigationBarVisibility(hidden: hideNavigationBar))
         .environment(\.zoomNS, ns)
         .environment(\.appNavigationPath, $path)
-    }
-}
-
-private struct RootNavigationBarVisibility: ViewModifier {
-    let hidden: Bool
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if hidden {
-            content.toolbar(.hidden, for: .navigationBar)
-        } else {
-            content
-        }
     }
 }
 

@@ -330,10 +330,8 @@ struct FootballLiveHomeView: View {
             }
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationBarBackButtonHidden(true)
-        .navigationBarHidden(true)
-        .toolbar(.hidden, for: .navigationBar)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $isDatePickerPresented) {
             NavigationView {
                 DatePicker(
@@ -974,10 +972,7 @@ struct FootballMatchDetailView: View {
         }
         .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
-        // Detail screens own one custom back control. Hide the native navigation bar
-        // on the destination itself as well as the module root to prevent a duplicate.
-        .navigationBarBackButtonHidden(true)
-        .toolbar(.hidden, for: .navigationBar)
+        // 详情页只保留一个自定义返回：系统导航栏在整条修饰链最后隐藏。
         .toolbarBackground(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: 12) {
@@ -1000,6 +995,7 @@ struct FootballMatchDetailView: View {
             .frame(height: 44)
             .background(.ultraThinMaterial)
         }
+        .toolbar(.hidden, for: .navigationBar)
         .refreshable {
             async let detailRefresh: Void = loadDetail(force: true)
             async let sourceRefresh: Void = loadLiveSources()
