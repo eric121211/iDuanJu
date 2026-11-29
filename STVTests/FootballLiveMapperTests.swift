@@ -46,6 +46,38 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertEqual(match.receivedAt, receivedAt)
     }
 
+
+    func testISO8601KickoffParsingPreservesAbsoluteInstantAcrossUTCAndOffsets() throws {
+        let utc = try XCTUnwrap(FootballLiveDateParser.parse("2026-11-29T17:30:00Z"))
+        let chinaOffset = try XCTUnwrap(FootballLiveDateParser.parse("2026-11-30T01:30:00+08:00"))
+        let fractional = try XCTUnwrap(FootballLiveDateParser.parse("2026-11-29T17:30:00.250Z"))
+        XCTAssertEqual(utc, chinaOffset)
+        XCTAssertEqual(fractional.timeIntervalSince(utc), 0.25, accuracy: 0.001)
+    }
+
+    func testKickoffDisplayUsesTheSelectedCurrentDeviceTimezone() throws {
+        let kickoff = try XCTUnwrap(FootballLiveDateParser.parse("2026-11-29T17:30:00Z"))
+        let china = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let london = try XCTUnwrap(TimeZone(identifier: "Europe/London"))
+        XCTAssertEqual(
+            FootballLiveDateFormatter.string(from: kickoff, pattern: "yyyy-MM-dd HH:mm", timeZone: china),
+            "2026-11-30 01:30"
+        )
+        XCTAssertEqual(
+            FootballLiveDateFormatter.string(from: kickoff, pattern: "yyyy-MM-dd HH:mm", timeZone: london),
+            "2026-11-29 17:30"
+        )
+    }
+
+    func testKickoffDisplayRespectsUKDaylightSavingTime() throws {
+        let kickoff = try XCTUnwrap(FootballLiveDateParser.parse("2026-06-01T17:30:00Z"))
+        let london = try XCTUnwrap(TimeZone(identifier: "Europe/London"))
+        XCTAssertEqual(
+            FootballLiveDateFormatter.string(from: kickoff, pattern: "yyyy-MM-dd HH:mm", timeZone: london),
+            "2026-06-01 18:30"
+        )
+    }
+
     func testMissingOrMalformedScoreStaysNilRatherThanZero() throws {
         let payload = try decode(#"""
         {"leagues":[{"id":"x","name":"League"}],"events":[{"id":"e1","competitions":[{"status":{"type":{"state":"pre"}},"competitors":[
