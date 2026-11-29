@@ -6,7 +6,7 @@ enum ESPNFootballProviderError: Error {
     case httpStatus(Int)
 }
 
-final class ESPNFootballProvider {
+final class ESPNFootballProvider: FootballLiveScoreboardProviding {
     static let providerID = "espn"
     private let session: URLSession
     private let hosts: [URL]
