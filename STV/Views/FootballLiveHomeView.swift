@@ -1417,15 +1417,15 @@ struct FootballMatchDetailView: View {
                 Spacer()
                 Text("\(events.count) 项").font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
             }
-            ForEach(events.sorted {
+            ForEach(Array(events.sorted {
                 ($0.elapsedSeconds ?? Int.max) < ($1.elapsedSeconds ?? Int.max)
-            }, id: \.id) { event in
+            }.enumerated()), id: \.element.id) { index, event in
                 HStack(alignment: .top, spacing: 11) {
                     Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—")
                         .font(.caption.weight(.bold).monospacedDigit())
                         .foregroundStyle(.secondary)
                         .frame(width: 43, alignment: .leading)
-                        .padding(.top, 3)
+                        .padding(.top, 5)
                     VStack(spacing: 0) {
                         ZStack {
                             Circle().fill(eventColor(event.kind).opacity(0.14))
@@ -1434,7 +1434,11 @@ struct FootballMatchDetailView: View {
                                 .foregroundStyle(eventColor(event.kind))
                         }
                         .frame(width: 29, height: 29)
-                        Rectangle().fill(Color.primary.opacity(0.10)).frame(width: 1, height: 22)
+                        if index < events.count - 1 {
+                            Rectangle()
+                                .fill(Color.primary.opacity(0.10))
+                                .frame(width: 1, height: 28)
+                        }
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
@@ -1456,6 +1460,7 @@ struct FootballMatchDetailView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
+                    .padding(.bottom, index < events.count - 1 ? 8 : 0)
                     Spacer(minLength: 0)
                 }
             }
