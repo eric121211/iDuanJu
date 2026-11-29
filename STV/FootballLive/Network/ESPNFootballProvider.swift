@@ -53,7 +53,8 @@ final class ESPNFootballProvider {
                 return ESPNFootballMapper.map(payload)
             } catch {
                 if Task.isCancelled { throw CancellationError() }
-                if case ESPNFootballProviderError.httpStatus(let code) = error, (400..<500).contains(code) {
+                if let providerError = error as? ESPNFootballProviderError,
+                   case .httpStatus(let code) = providerError, (400..<500).contains(code) {
                     throw error
                 }
                 lastError = error
