@@ -40,7 +40,8 @@ struct FootballLiveHomeView: View {
     }
 
     private var visibleMatches: [FootballLiveMatch] {
-        store.matches.sorted {
+        let localDayMatches = FootballLiveStore.matches(onLocalDate: selectedDate, from: store.matches)
+        return localDayMatches.sorted {
             let liveA = [.live, .halftime, .extraTime, .penalties].contains($0.state)
             let liveB = [.live, .halftime, .extraTime, .penalties].contains($1.state)
             if liveA != liveB { return liveA }
@@ -125,7 +126,8 @@ struct FootballLiveHomeView: View {
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 28)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle("赛事").navigationBarTitleDisplayMode(.large)
+        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button { refresh(force: true) } label: { Image(systemName: "arrow.clockwise") }
