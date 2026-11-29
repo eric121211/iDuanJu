@@ -314,10 +314,8 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
                 return data
             } catch {
                 if Task.isCancelled { throw CancellationError() }
-                if let providerError = error as? ESPNFootballProviderError,
-                   case .httpStatus(let code) = providerError, (400..<500).contains(code) {
-                    throw error
-                }
+                // A 400/404 can be host-specific for ESPN's site API. Try the
+                // alternate ESPN host before reporting the league as unavailable.
                 lastError = error
                 if index == hosts.count - 1 { throw error }
             }
