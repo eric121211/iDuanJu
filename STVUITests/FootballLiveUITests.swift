@@ -15,6 +15,9 @@ final class FootballLiveUITests: XCTestCase {
         XCTAssertFalse(app.navigationBars.buttons.matching(identifier: "Back").firstMatch.exists,
                        "赛事中心首页不应显示系统返回按钮")
 
+        XCTAssertFalse(app.buttons["刷新赛事"].exists,
+                       "赛事中心首页不应显示独立刷新按钮；保留下拉刷新")
+
         // Existing root tabs remain present and retain their original indices.
         XCTAssertTrue(app.buttons["tab.0"].exists)
         XCTAssertTrue(app.buttons["tab.1"].exists)
