@@ -339,7 +339,7 @@ private struct FootballMatchCard: View {
                         Text(match.displayClock ?? statusText(match))
                             .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                     }
-                    Text(FootballLiveDateFormatter.string(from: match.kickoffAt, dateStyle: .abbreviated, timeStyle: .short) ?? "开赛时间待定")
+                    Text(FootballLiveDateFormatter.string(from: match.kickoffAt, dateStyle: .medium, timeStyle: .short) ?? "开赛时间待定")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -740,7 +740,7 @@ struct FootballMatchDetailView: View {
                     Text("未开始")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    Text(FootballLiveDateFormatter.string(from: currentMatch.kickoffAt, dateStyle: .complete, timeStyle: .short) ?? "开赛时间待定")
+                    Text(FootballLiveDateFormatter.string(from: currentMatch.kickoffAt, dateStyle: .full, timeStyle: .short) ?? "开赛时间待定")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
