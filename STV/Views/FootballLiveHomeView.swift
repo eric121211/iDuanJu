@@ -264,12 +264,13 @@ private struct FootballLeagueManagerView: View {
                     if !leagues.isEmpty {
                         Section(region) {
                             ForEach(leagues) { league in
-                            Toggle(isOn: binding(for: league)) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(league.name)
-                                    Text(league.slug)
-                                        .font(.caption2.monospaced())
-                                        .foregroundStyle(.tertiary)
+                                Toggle(isOn: binding(for: league)) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(league.name)
+                                        Text(league.slug)
+                                            .font(.caption2.monospaced())
+                                            .foregroundStyle(.tertiary)
+                                    }
                                 }
                             }
                         }
