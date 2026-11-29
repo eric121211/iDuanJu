@@ -549,6 +549,26 @@ struct FootballMatchDetailView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
+                HStack(spacing: 12) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 34, height: 34)
+                            .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("返回赛事列表")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("比赛详情").font(.headline)
+                        Text(FootballLeagueOption.localizedName(for: currentMatch.leagueSlug, fallback: currentMatch.competition.name))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+
                 Section {
                     VStack(alignment: .leading, spacing: 16) {
                         if store.detailLoadingIDs.contains(currentMatch.providerEventID) && detail == nil {
