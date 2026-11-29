@@ -926,6 +926,16 @@ struct FootballMatchDetailView: View {
                 isScoreHeaderCompact = shouldCompact
             }
         }
+        .overlay(alignment: .top) {
+            if isScoreHeaderCompact {
+                compactScoreHeader
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .background(.ultraThinMaterial)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(1)
+                }
+        }
         .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
         .sheet(isPresented: $isAllLinesPresented) {
@@ -1318,13 +1328,8 @@ struct FootballMatchDetailView: View {
         }
     }
 
-    @ViewBuilder
     private var scoreHeader: some View {
-        if isScoreHeaderCompact {
-            compactScoreHeader
-        } else {
-            expandedScoreHeader
-        }
+        expandedScoreHeader
     }
 
     private var compactScoreHeader: some View {
