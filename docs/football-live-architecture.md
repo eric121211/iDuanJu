@@ -426,7 +426,7 @@ Phase 0 在 XCTest 与关键功能人工回归记录补齐前，视为**部分�
 
 ### 15.5 全量 XCTest 基线工作流（2026-11-29）
 
-为避免把打包成功误判为测试通过，新增独立工作流：
+为避免把打包成功误判为测试通过，新增独立工作流（当前并发组已升级为 v2，以避开先前取消后仍卡在清理阶段的旧 Run）：
 
 - 文件：`.github/workflows/feature-baseline-xctest.yml`
 - 触发：推送到 `feature/live-match-score-card` 或手动触发。
