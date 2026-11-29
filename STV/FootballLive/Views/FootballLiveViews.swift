@@ -1515,6 +1515,12 @@ struct FootballMatchDetailView: View {
                         }
                     }
                     .padding(.vertical, 6)
+                    .background(alignment: .center) {
+                        // 轴线绘制在整行背景中，包含上下留白；相邻行零间距时自然连续。
+                        Rectangle()
+                            .fill(Color.secondary.opacity(0.28))
+                            .frame(width: 2)
+                    }
                 }
             }
         }
@@ -1523,37 +1529,29 @@ struct FootballMatchDetailView: View {
     }
 
     private func eventTimelineMarker(_ event: FootballLiveEvent) -> some View {
-        ZStack {
-            // 每一行的轴线从行顶延伸到行底；列表行间距为零，因此节点之间连续。
-            Rectangle()
-                .fill(Color.secondary.opacity(0.28))
-                .frame(width: 2)
+        VStack(spacing: 5) {
+            Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—")
+                .font(.caption2.weight(.bold).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 3)
+                .padding(.vertical, 3)
+                .background(Color(uiColor: .tertiarySystemGroupedBackground))
 
-            VStack(spacing: 5) {
-                Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—")
-                    .font(.caption2.weight(.bold).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .padding(.horizontal, 3)
-                    .padding(.vertical, 3)
-                    .background(Color(uiColor: .tertiarySystemGroupedBackground))
-
-                ZStack {
-                    Circle()
-                        .fill(Color(uiColor: .tertiarySystemGroupedBackground))
-                    Circle()
-                        .fill(eventColor(event.kind).opacity(0.15))
-                    Image(systemName: eventIcon(event.kind))
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(eventColor(event.kind))
-                }
-                .frame(width: 30, height: 30)
-                .overlay(Circle().strokeBorder(eventColor(event.kind).opacity(0.22), lineWidth: 1))
+            ZStack {
+                Circle()
+                    .fill(Color(uiColor: .tertiarySystemGroupedBackground))
+                Circle()
+                    .fill(eventColor(event.kind).opacity(0.15))
+                Image(systemName: eventIcon(event.kind))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(eventColor(event.kind))
             }
+            .frame(width: 30, height: 30)
+            .overlay(Circle().strokeBorder(eventColor(event.kind).opacity(0.22), lineWidth: 1))
         }
         .frame(width: 52)
-        .frame(maxHeight: .infinity)
         .accessibilityElement(children: .combine)
     }
 
