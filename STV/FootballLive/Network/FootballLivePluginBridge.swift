@@ -100,16 +100,20 @@ enum FootballLivePluginBridge {
                         return (series, detail)
                     }
                     jrsError = ProviderError.upstream("jrs 没有返回本场直播线路")
+                    PluginLog.add(pluginID, "赛事中心：jrs 返回 0 条线路（steamId \(series.seriesId)）")
                 } catch {
                     jrsError = error
+                    PluginLog.add(pluginID, "赛事中心：jrs 线路失败（steamId \(series.seriesId)）\(error.localizedDescription)")
                 }
             } else {
                 jrsError = ProviderError.upstream("该场比赛没有 jrs 线路编号")
+                PluginLog.add(pluginID, "赛事中心：本场没有 jrs steamId，已跳过 jrs")
             }
         }
         if sourceMode == "仅 jrs" {
             throw jrsError ?? ProviderError.upstream("jrs 暂无本场直播线路")
         }
+        PluginLog.add(pluginID, "赛事中心：jrs 未成功，回退 88 匹配")
         let series = try await resolve(match, provider: provider)
         let detail = try await provider.detail(series)
         guard detail.isLive else {
