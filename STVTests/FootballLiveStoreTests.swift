@@ -81,7 +81,7 @@ final class FootballLiveStoreTests: XCTestCase {
             from: [justAfterLocalMidnight, lateSameDay, nextLocalDay],
             calendar: calendar
         )
-        XCTAssertEqual(result.map(\\.id), ["included-before-utc-midnight", "included-late"])
+        XCTAssertEqual(result.map(\.id), ["included-before-utc-midnight", "included-late"])
     }
 
     @MainActor
