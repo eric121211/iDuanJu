@@ -4,10 +4,18 @@ private struct HomeScrollChromeHiddenKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct RootTabBarHiddenKey: EnvironmentKey {
+    static let defaultValue: Binding<Bool> = .constant(false)
+}
+
 extension EnvironmentValues {
     var homeScrollChromeHidden: Bool {
         get { self[HomeScrollChromeHiddenKey.self] }
         set { self[HomeScrollChromeHiddenKey.self] = newValue }
+    }
+    var rootTabBarHidden: Binding<Bool> {
+        get { self[RootTabBarHiddenKey.self] }
+        set { self[RootTabBarHiddenKey.self] = newValue }
     }
 }
 
@@ -17,6 +25,7 @@ struct RootTabView: View {
     @State private var tab = Int(ProcessInfo.processInfo.environment["STV_TAB"] ?? "") ?? 0
     @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
     @State private var tabBarHidden = false
+    @State private var detailHidesTabBar = false
     @State private var restoreTask: Task<Void, Never>?
     @AppStorage("stv.home.showFootballLive") private var showFootballLive = true
 
@@ -32,7 +41,7 @@ struct RootTabView: View {
             let metrics = LayoutMetrics(width: geo.size.width, height: geo.size.height)
             let navItems = Self.allItems.filter { $0.0 != 4 || showFootballLive }
             let showNav = paths[tab].isEmpty
-            let showBottomBar = showNav && !metrics.useRail && !tabBarHidden
+            let showBottomBar = showNav && !metrics.useRail && !tabBarHidden && !detailHidesTabBar
             HStack(spacing: 0) {
                 // The spring belongs to the bars alone: attached to the whole tree (as it was) every push and pop animated
                 // the layout of all five navigation stacks.
@@ -52,7 +61,7 @@ struct RootTabView: View {
                     Stack(path: $paths[3]) { ProfileView() }.tag(3)
                     // 赛事模块与 TVBox 一样是独立一级页面：根页面隐藏导航栏，
                     // 导航栏可见性由模块内的页面自己声明，不在 NavigationStack 外层覆盖。
-                    Stack(path: $paths[4]) {
+                    Stack(path: $paths[4], rootTabBarHidden: $detailHidesTabBar) {
                         FootballLiveModuleView()
                     }.tag(4)
                 }
@@ -126,17 +135,19 @@ struct RootTabView: View {
 private struct Stack<V: View>: View {
     @Binding var path: NavigationPath
     var reserveBottomBar: Bool = true
+    var rootTabBarHidden: Binding<Bool> = .constant(false)
     @ViewBuilder var content: V
     @Namespace private var ns
     var body: some View {
         NavigationStack(path: $path) {
             content
                 .toolbar(.hidden, for: .tabBar)
-                .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: reserveBottomBar ? GlassTabBar.clearance : 0) }
+                .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: reserveBottomBar && !rootTabBarHidden.wrappedValue ? GlassTabBar.clearance : 0) }
                 .routes()
         }
         .environment(\.zoomNS, ns)
         .environment(\.appNavigationPath, $path)
+        .environment(\.rootTabBarHidden, rootTabBarHidden)
     }
 }
 
