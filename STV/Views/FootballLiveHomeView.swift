@@ -463,7 +463,7 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceDetail: HGSeriesDetail?
     @State private var liveSourceLoading = false
     @State private var liveSourceError: String?
-    @State private var selectedDetailTab: FootballDetailTab = .events
+    @State private var selectedDetailTab: FootballDetailTab = .matchData
     @State private var showLivePlayer = false
 
     init(match: FootballLiveMatch, store: FootballLiveStore) {
