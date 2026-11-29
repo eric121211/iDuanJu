@@ -282,8 +282,8 @@ enum ESPNFootballDetailMapper {
             } else if normalized.contains("added time") || normalized.contains("stoppage time") ||
                         normalized.contains("time added") {
                 kind = .stoppageTime
-            } else if play.penaltyKick == true &&
-                        (play.scoringPlay == true || normalized.contains("penalty goal")) {
+            } else if play.penaltyKick == true || normalized.contains("penalty") {
+                // 命中与未命中的点球都属于比赛事件，不能只记录点球进球。
                 kind = .penalty
             } else if play.scoringPlay == true || normalized.contains("goal") {
                 kind = .goal
