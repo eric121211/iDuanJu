@@ -1,0 +1,66 @@
+import Foundation
+
+@MainActor
+final class FootballLiveScheduler {
+    private let store: FootballLiveStore
+    private var loopTask: Task<Void, Never>?
+    private var leagueSlugs: [String] = []
+    private var date: Date?
+    private var isVisible = false
+    private var isForeground = true
+
+    init(store: FootballLiveStore) { self.store = store }
+
+    func configure(leagueSlugs: [String], date: Date? = nil) {
+        self.leagueSlugs = leagueSlugs
+        self.date = date
+        restartIfNeeded()
+    }
+
+    func setVisible(_ visible: Bool) {
+        isVisible = visible
+        restartIfNeeded()
+    }
+
+    func setForeground(_ foreground: Bool) {
+        isForeground = foreground
+        restartIfNeeded()
+    }
+
+    func stop() {
+        loopTask?.cancel()
+        loopTask = nil
+        store.cancelPendingRefresh()
+    }
+
+    private func restartIfNeeded() {
+        loopTask?.cancel()
+        loopTask = nil
+        guard isVisible, isForeground, !leagueSlugs.isEmpty else {
+            store.cancelPendingRefresh()
+            return
+        }
+        let slugs = leagueSlugs
+        let selectedDate = date
+        loopTask = Task { [weak self, weak store] in
+            guard let self, let store else { return }
+            await store.load(leagueSlugs: slugs, date: selectedDate)
+            while !Task.isCancelled {
+                let delay = Self.refreshInterval(for: store.matches)
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                } catch { break }
+                guard !Task.isCancelled, self.isVisible, self.isForeground else { break }
+                await store.load(leagueSlugs: slugs, date: selectedDate, forceRefresh: true)
+            }
+        }
+    }
+
+    static func refreshInterval(for matches: [FootballLiveMatch]) -> TimeInterval {
+        if matches.contains(where: { [.extraTime, .penalties].contains($0.state) }) { return 10 }
+        if matches.contains(where: { $0.state == .live }) { return 20 }
+        if matches.contains(where: { $0.state == .halftime }) { return 45 }
+        if matches.contains(where: { $0.state == .scheduled }) { return 180 }
+        return 600
+    }
+}
