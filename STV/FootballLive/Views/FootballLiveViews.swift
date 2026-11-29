@@ -1919,7 +1919,7 @@ struct FootballMatchDetailView: View {
             var upperBound = 1
             for (index, count) in counts.enumerated() {
                 upperBound += count
-                if place < upperBound { return index + 1 }
+                if place <= upperBound { return index + 1 }
             }
             return nil
         }
