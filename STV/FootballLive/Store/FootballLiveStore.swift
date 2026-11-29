@@ -22,17 +22,28 @@ final class FootballLiveStore: ObservableObject {
     }
 
     func load(leagueSlugs: [String], date: Date? = nil, forceRefresh: Bool = false) async {
+        generation &+= 1
+        let requestGeneration = generation
+        refreshTask?.cancel()
+        refreshTask = nil
         let slugs = Array(NSOrderedSet(array: leagueSlugs)).compactMap { $0 as? String }
             .filter(ESPNFootballProvider.isValidLeagueSlug)
         guard !slugs.isEmpty else {
             matches = []
             activeCacheKey = nil
+            lastReceivedAt = nil
+            isStale = false
+            isLoading = false
             return
         }
-        generation &+= 1
-        let requestGeneration = generation
         let key = Self.makeCacheKey(slugs: slugs, date: date)
+        let queryChanged = activeCacheKey != key
         activeCacheKey = key
+        if queryChanged {
+            matches = []
+            lastReceivedAt = nil
+            isStale = false
+        }
 
         if !forceRefresh, matches.isEmpty, let cached = await cache.read(providerID: providerID, cacheKey: key) {
             guard requestGeneration == generation else { return }
@@ -41,7 +52,6 @@ final class FootballLiveStore: ObservableObject {
             isStale = cached.isStale
         }
 
-        refreshTask?.cancel()
         isLoading = true
         lastError = nil
         let service = self.service
