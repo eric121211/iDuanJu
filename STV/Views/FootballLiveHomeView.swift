@@ -680,15 +680,16 @@ private struct FootballMatchCard: View {
             .padding(.vertical, 2)
 
             if !goalEvents.isEmpty {
-                HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
                     ForEach(goalEvents) { event in
-                        HStack(spacing: 4) {
+                        HStack(spacing: 5) {
                             Image(systemName: "soccerball")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.green)
                             Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)'"} ?? "进球")
                                 .font(.caption2.monospacedDigit().weight(.semibold))
                                 .foregroundStyle(.secondary)
+                                .frame(minWidth: 28, alignment: .leading)
                             Text(goalScorerLabel(event))
                                 .font(.caption2.weight(.medium))
                                 .foregroundStyle(.primary)
@@ -696,7 +697,7 @@ private struct FootballMatchCard: View {
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .center)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 1)
             }
 
