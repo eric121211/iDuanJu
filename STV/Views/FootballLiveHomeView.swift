@@ -648,25 +648,17 @@ private struct FootballMatchCard: View {
                         HStack(spacing: 8) {
                             Text(stat.home)
                                 .font(.caption.weight(.semibold).monospacedDigit())
-                                .frame(minWidth: 34, alignment: .leading)
-                            GeometryReader { geometry in
-                                HStack(spacing: 3) {
-                                    Capsule().fill(Color.accentColor.opacity(0.85))
-                                        .frame(width: geometry.size.width * 0.5, height: 4)
-                                    Capsule().fill(Color.secondary.opacity(0.25))
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: 4)
-                                }
-                            }
-                            .frame(height: 4)
+                                .frame(minWidth: 42, alignment: .leading)
+                            Spacer(minLength: 4)
                             Text(stat.name)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
-                                .frame(minWidth: 66)
+                                .multilineTextAlignment(.center)
+                            Spacer(minLength: 4)
                             Text(stat.away)
                                 .font(.caption.weight(.semibold).monospacedDigit())
-                                .frame(minWidth: 34, alignment: .trailing)
+                                .frame(minWidth: 42, alignment: .trailing)
                         }
                     }
                 }
