@@ -917,8 +917,9 @@ struct FootballMatchDetailView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .navigationTitle("比赛详情")
+        .navigationTitle(FootballLeagueOption.localizedName(for: currentMatch.leagueSlug, fallback: currentMatch.competition.name))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
@@ -1319,15 +1320,20 @@ struct FootballMatchDetailView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 6)
-                Text(statusName(currentMatch.state))
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle([.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.red : Color.secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(
-                        ([.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.red : Color.secondary).opacity(0.10),
-                        in: Capsule()
-                    )
+                HStack(spacing: 5) {
+                    if [.live, .extraTime, .penalties].contains(currentMatch.state) {
+                        Circle().fill(Color.red).frame(width: 6, height: 6)
+                    }
+                    Text(statusName(currentMatch.state))
+                        .font(.caption.weight(.bold))
+                }
+                .foregroundStyle([.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.red : Color.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    ([.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.red : Color.secondary).opacity(0.10),
+                    in: Capsule()
+                )
             }
 
             HStack(alignment: .center, spacing: 8) {
@@ -1339,7 +1345,7 @@ struct FootballMatchDetailView: View {
                             .foregroundStyle(.tertiary)
                     } else {
                         Text("\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
-                            .font(.system(size: 32, weight: .bold, design: .rounded).monospacedDigit())
+                            .font(.system(size: 36, weight: .bold, design: .rounded).monospacedDigit())
                             .minimumScaleFactor(0.8)
                             .lineLimit(1)
                     }
@@ -1392,7 +1398,7 @@ struct FootballMatchDetailView: View {
                 AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: {
                     Image(systemName: "shield.fill").foregroundStyle(.tertiary)
                 }
-                .frame(width: 48, height: 48)
+                .frame(width: 54, height: 54)
             } else {
                 Image(systemName: "shield.fill").font(.largeTitle).foregroundStyle(.tertiary).frame(width: 48, height: 48)
             }
