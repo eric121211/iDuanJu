@@ -3,6 +3,7 @@ import Foundation
 enum ESPNFootballProviderError: Error {
     case invalidLeagueSlug
     case invalidResponse
+    case invalidHost
     case httpStatus(Int)
 }
 
@@ -18,6 +19,7 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding {
         if let session { self.session = session }
         else {
             let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForResource = 20
             configuration.urlCache = nil
             configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
             configuration.httpMaximumConnectionsPerHost = 3
@@ -65,6 +67,9 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding {
     }
 
     static func makeRequest(host: URL, leagueSlug: String, date: Date?) throws -> URLRequest {
+        guard host.scheme?.lowercased() == "https", host.host != nil else {
+            throw ESPNFootballProviderError.invalidHost
+        }
         guard isValidLeagueSlug(leagueSlug),
               var components = URLComponents(url: host, resolvingAgainstBaseURL: false) else {
             throw ESPNFootballProviderError.invalidLeagueSlug
