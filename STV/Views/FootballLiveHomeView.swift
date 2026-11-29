@@ -1352,23 +1352,68 @@ struct FootballMatchDetailView: View {
     }
 
     private func eventsSection(_ events: [FootballLiveEvent]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("比赛事件").font(.headline)
-            ForEach(events) { event in
-                HStack(alignment: .top, spacing: 12) {
+        VStack(alignment: .leading, spacing: 13) {
+            HStack {
+                Text("比赛事件").font(.headline)
+                Spacer()
+                Text("\(events.count) 项").font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
+            }
+            ForEach(Array(events.sorted {
+                ($0.elapsedSeconds ?? Int.max) < ($1.elapsedSeconds ?? Int.max)
+            }.enumerated()), id: \.element.id) { index, event in
+                HStack(alignment: .top, spacing: 11) {
                     Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—")
-                        .font(.caption.monospacedDigit().weight(.semibold)).foregroundStyle(.secondary).frame(width: 48, alignment: .leading)
-                    Image(systemName: eventIcon(event.kind))
-                        .foregroundStyle(event.kind == .yellowCard ? Color.yellow : Color.primary)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(event.description ?? event.kind.rawValue).font(.subheadline.weight(.medium))
-                        if !event.playerNames.isEmpty {
-                            Text(event.playerNames.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(width: 43, alignment: .leading)
+                        .padding(.top, 3)
+                    VStack(spacing: 0) {
+                        ZStack {
+                            Circle().fill(eventColor(event.kind).opacity(0.14))
+                            Image(systemName: eventIcon(event.kind))
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(eventColor(event.kind))
+                        }
+                        .frame(width: 29, height: 29)
+                        if index < events.count - 1 {
+                            Rectangle().fill(Color.primary.opacity(0.10)).frame(width: 1, height: 27)
                         }
                     }
-                    Spacer()
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(eventFallback(event.kind))
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(eventColor(event.kind))
+                            if let teamID = event.teamID {
+                                Text(teamName(teamID))
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Text(event.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                             ? event.description! : eventFallback(event.kind))
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                        if !event.playerNames.isEmpty {
+                            Text(event.playerNames.joined(separator: " · "))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
                 }
             }
+        }
+        .padding(14)
+        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func eventColor(_ kind: FootballLiveEventKind) -> Color {
+        switch kind {
+        case .goal, .ownGoal, .penalty: .green
+        case .yellowCard: .yellow
+        case .redCard: .red
+        case .substitution: .blue
+        case .other: .secondary
         }
     }
 
@@ -1385,45 +1430,154 @@ struct FootballMatchDetailView: View {
     }
 
     private func statisticsSection(_ teams: [FootballLiveTeamDetail]) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let home = teams.first { $0.teamID == currentMatch.homeTeam.id }
+        let away = teams.first { $0.teamID == currentMatch.awayTeam.id }
+        let paired = (home?.statistics ?? []).compactMap { homeStat -> (FootballLiveStatistic, FootballLiveStatistic)? in
+            guard let awayStat = away?.statistics.first(where: { $0.name == homeStat.name }) else { return nil }
+            return (homeStat, awayStat)
+        }
+        return VStack(alignment: .leading, spacing: 13) {
             Text("技术统计").font(.headline)
-            ForEach(teams) { team in
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(teamName(team.teamID)).font(.subheadline.weight(.semibold))
-                        if let formation = team.formation { Text(formation).font(.caption).foregroundStyle(.secondary) }
-                    }
-                    ForEach(team.statistics) { stat in
-                        HStack {
-                            Text(stat.name); Spacer()
-                            Text(stat.displayValue).fontWeight(.semibold).monospacedDigit()
-                        }.font(.footnote)
+            HStack(spacing: 8) {
+                teamMiniHeader(currentMatch.homeTeam, formation: home?.formation)
+                Spacer(minLength: 4)
+                teamMiniHeader(currentMatch.awayTeam, formation: away?.formation)
+            }
+            if !paired.isEmpty {
+                VStack(spacing: 15) {
+                    ForEach(paired, id: \.0.id) { homeStat, awayStat in
+                        VStack(spacing: 7) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(homeStat.displayValue).font(.subheadline.weight(.bold).monospacedDigit()).frame(minWidth: 44, alignment: .leading)
+                                Spacer(minLength: 4)
+                                Text(homeStat.name).font(.caption.weight(.medium)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                                Spacer(minLength: 4)
+                                Text(awayStat.displayValue).font(.subheadline.weight(.bold).monospacedDigit()).frame(minWidth: 44, alignment: .trailing)
+                            }
+                            if let left = statisticNumber(homeStat.displayValue),
+                               let right = statisticNumber(awayStat.displayValue),
+                               max(left, right) > 0 {
+                                GeometryReader { proxy in
+                                    let total = max(left, right)
+                                    HStack(spacing: 3) {
+                                        Capsule().fill(Color.accentColor.opacity(0.88))
+                                            .frame(width: max(2, proxy.size.width * left / total))
+                                        Spacer(minLength: 0)
+                                        Capsule().fill(Color.secondary.opacity(0.55))
+                                            .frame(width: max(2, proxy.size.width * right / total))
+                                    }
+                                }
+                                .frame(height: 5)
+                            }
+                        }
                     }
                 }
+            } else {
+                ForEach(teams) { team in
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(teamName(team.teamID)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        ForEach(team.statistics) { stat in
+                            HStack {
+                                Text(stat.name).foregroundStyle(.secondary)
+                                Spacer()
+                                Text(stat.displayValue).fontWeight(.semibold).monospacedDigit()
+                            }.font(.footnote)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func teamMiniHeader(_ team: FootballLiveTeam, formation: String?) -> some View {
+        HStack(spacing: 5) {
+            Text(team.shortName ?? team.name)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+            if let formation, !formation.isEmpty {
+                Text(formation).font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
             }
         }
     }
 
+    private func statisticNumber(_ value: String) -> Double? {
+        let normalized = value
+            .replacingOccurrences(of: ",", with: "")
+            .replacingOccurrences(of: "%", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let number = Double(normalized), number.isFinite, number >= 0 else { return nil }
+        return number
+    }
+
     private func playersSection(_ players: [FootballLivePlayerDetail]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let homePlayers = players.filter { $0.teamID == currentMatch.homeTeam.id }
+            .sorted { ($0.isStarter ?? false) && !($1.isStarter ?? false) }
+        let awayPlayers = players.filter { $0.teamID == currentMatch.awayTeam.id }
+            .sorted { ($0.isStarter ?? false) && !($1.isStarter ?? false) }
+        let unassigned = players.filter { $0.teamID != currentMatch.homeTeam.id && $0.teamID != currentMatch.awayTeam.id }
+        return VStack(alignment: .leading, spacing: 12) {
             Text("球员阵容与数据").font(.headline)
-            ForEach(players) { player in
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Text(player.name).font(.subheadline.weight(.semibold))
-                        if player.isStarter == true { Text("首发").font(.caption2).foregroundStyle(.green) }
-                        else if player.isStarter == false { Text("替补").font(.caption2).foregroundStyle(.secondary) }
-                        if let position = player.position { Text(position).font(.caption).foregroundStyle(.secondary) }
-                        Spacer()
-                        if let jersey = player.jersey { Text("#\(jersey)").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
-                    }
-                    if !player.statistics.isEmpty {
-                        Text(player.statistics.joined(separator: "  ·  ")).font(.caption).foregroundStyle(.secondary)
-                    }
+            if !homePlayers.isEmpty || !awayPlayers.isEmpty {
+                HStack(alignment: .top, spacing: 10) {
+                    playerTeamColumn(currentMatch.homeTeam, players: homePlayers)
+                    playerTeamColumn(currentMatch.awayTeam, players: awayPlayers)
                 }
-                if player.id != players.last?.id { Divider() }
+            }
+            if !unassigned.isEmpty {
+                Text("其他球员").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                ForEach(unassigned) { playerRow($0) }
             }
         }
+    }
+
+    private func playerTeamColumn(_ team: FootballLiveTeam, players: [FootballLivePlayerDetail]) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(team.shortName ?? team.name)
+                .font(.subheadline.weight(.bold))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if players.isEmpty {
+                Text("暂无阵容").font(.caption).foregroundStyle(.tertiary)
+            } else {
+                let starters = players.filter { $0.isStarter == true }
+                let substitutes = players.filter { $0.isStarter != true }
+                if !starters.isEmpty {
+                    Text("首发").font(.caption2.weight(.bold)).foregroundStyle(.green)
+                    ForEach(starters) { playerRow($0) }
+                }
+                if !substitutes.isEmpty {
+                    Text("替补").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                    ForEach(substitutes) { playerRow($0) }
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func playerRow(_ player: FootballLivePlayerDetail) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if let jersey = player.jersey {
+                    Text("#\(jersey)").font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
+                }
+                Text(player.name).font(.caption.weight(.semibold)).lineLimit(2)
+            }
+            if let position = player.position, !position.isEmpty {
+                Text(position).font(.caption2).foregroundStyle(.secondary)
+            }
+            if !player.statistics.isEmpty {
+                Text(player.statistics.joined(separator: " · "))
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 5)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.primary.opacity(0.07)).frame(height: 0.5) }
     }
 
     private func teamName(_ id: String) -> String {
