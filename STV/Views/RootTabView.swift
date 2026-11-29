@@ -24,8 +24,8 @@ struct RootTabView: View {
         (0, "首页", "house.fill"),
         (1, "TVBox", "tv.fill"),
         (2, "找剧", "square.grid.2x2.fill"),
-        (3, "我的", "person.crop.circle.fill"),
-        (4, "赛事", "sportscourt.fill")
+        (4, "赛事", "sportscourt.fill"),
+        (3, "我的", "person.crop.circle.fill")
     ]
     var body: some View {
         GeometryReader { geo in
