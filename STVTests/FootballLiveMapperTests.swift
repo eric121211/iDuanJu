@@ -325,8 +325,8 @@ final class FootballLiveMapperTests: XCTestCase {
         """#
         let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data(json.utf8))
         let detail = ESPNFootballDetailMapper.map(dto, eventID: "clock-test")
-        XCTAssertEqual(detail.events.map(\\.elapsedSeconds), [2700, 5580])
-        XCTAssertEqual(detail.events.map(\\.displayClock), ["45'", "90'+3'"])
+        XCTAssertEqual(detail.events.map(\.elapsedSeconds), [2700, 5580])
+        XCTAssertEqual(detail.events.map(\.displayClock), ["45'", "90'+3'"])
     }
 
     func testDetailEventMapsESPNAthletesInvolvedWhenParticipantsIsAbsent() throws {
