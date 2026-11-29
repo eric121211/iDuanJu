@@ -372,6 +372,7 @@ private struct FootballLeagueManagerView: View {
                     let leagues = options.filter {
                         $0.region == region && (
                             searchText.isEmpty ||
+                            $0.localizedName.localizedCaseInsensitiveContains(searchText) ||
                             $0.name.localizedCaseInsensitiveContains(searchText) ||
                             $0.slug.localizedCaseInsensitiveContains(searchText) ||
                             ($0.abbreviation?.localizedCaseInsensitiveContains(searchText) ?? false)
