@@ -1792,13 +1792,13 @@ struct FootballMatchDetailView: View {
                     .frame(width: size.width * 0.12, height: size.height * 0.42)
                     .frame(maxWidth: .infinity, alignment: .trailing)
 
-                ForEach(formationCoordinates(homePlayers, isHome: true, size: size), id: \.player.id) { item in
-                    formationPlayerMarker(item.player)
-                        .position(item.point)
+                ForEach(Array(formationCoordinates(homePlayers, isHome: true, size: size).enumerated()), id: \.offset) { item in
+                    formationPlayerMarker(item.element.player)
+                        .position(item.element.point)
                 }
-                ForEach(formationCoordinates(awayPlayers, isHome: false, size: size), id: \.player.id) { item in
-                    formationPlayerMarker(item.player)
-                        .position(item.point)
+                ForEach(Array(formationCoordinates(awayPlayers, isHome: false, size: size).enumerated()), id: \.offset) { item in
+                    formationPlayerMarker(item.element.player)
+                        .position(item.element.point)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
