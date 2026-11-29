@@ -33,6 +33,33 @@ final class FootballLiveStoreTests: XCTestCase {
         XCTAssertNil(otherQuery)
     }
 
+    func testCacheCleanupRemovesEntriesOlderThanRetentionWindow() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = FootballLiveCache(directory: directory)
+        let savedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        await cache.write(matches: [makeMatch("old")], providerID: "espn", cacheKey: "eng.1|old", ttl: 60, now: savedAt)
+
+        await cache.cleanup(now: savedAt.addingTimeInterval(8 * 24 * 60 * 60))
+        let entry = await cache.read(providerID: "espn", cacheKey: "eng.1|old", now: savedAt.addingTimeInterval(8 * 24 * 60 * 60))
+        XCTAssertNil(entry)
+    }
+
+    func testCacheSizeLimitEvictsOldStaleEntriesButPreservesFreshEntries() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = FootballLiveCache(directory: directory, maximumCacheBytes: 1)
+        let savedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        await cache.write(matches: [makeMatch("stale")], providerID: "espn", cacheKey: "eng.1|stale", ttl: 1, now: savedAt)
+        await cache.write(matches: [makeMatch("fresh")], providerID: "espn", cacheKey: "eng.1|fresh", ttl: 600, now: savedAt)
+
+        await cache.cleanup(now: savedAt.addingTimeInterval(2))
+        let stale = await cache.read(providerID: "espn", cacheKey: "eng.1|stale", now: savedAt.addingTimeInterval(2))
+        let fresh = await cache.read(providerID: "espn", cacheKey: "eng.1|fresh", now: savedAt.addingTimeInterval(2))
+        XCTAssertNil(stale)
+        XCTAssertNotNil(fresh)
+    }
+
     func testExpiredCacheIsReturnedAsStaleRatherThanDiscarded() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
