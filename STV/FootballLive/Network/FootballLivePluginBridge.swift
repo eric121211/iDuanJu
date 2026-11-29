@@ -63,6 +63,18 @@ enum FootballLivePluginBridge {
         return source
     }
 
+    /// 首页加载后为正在直播的比赛预取线路；已有缓存的跳过，插件线程串行执行。
+    @MainActor
+    static func prefetchLiveSources(for matches: [FootballLiveMatch]) async {
+        guard PluginStore.snapshot(pluginID)?.enabled == true else { return }
+        for match in matches {
+            guard !Task.isCancelled else { return }
+            guard FootballLiveSourceRequestPolicy.availability(for: match) == .allowed,
+                  cachedSource(for: match) == nil else { continue }
+            _ = try? await fetchDetail(for: match)
+        }
+    }
+
     private static func resolveAndLoad(_ match: FootballLiveMatch) async throws -> (HGSeries, HGSeriesDetail) {
         guard let installed = PluginStore.snapshot(pluginID) else {
             throw ProviderError.invalid("尚未安装「足球直播」插件")

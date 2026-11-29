@@ -113,6 +113,15 @@ struct FootballLiveHomeView: View {
 
     private var dayMatches: [FootballLiveMatch] { store.matches }
 
+    private var liveMatches: [FootballLiveMatch] {
+        store.matches.filter { [.live, .halftime, .extraTime, .penalties].contains($0.state) }
+    }
+
+    /// 直播比赛集合变化时才重新预取线路，比分刷新不重复触发。
+    private var livePrefetchKey: String {
+        liveMatches.map(\.id).joined(separator: ",")
+    }
+
     private var visibleMatches: [FootballLiveMatch] {
         dayMatches
             .filter { selectedLeague == "all" || $0.competition.name == selectedLeague }
@@ -300,6 +309,11 @@ struct FootballLiveHomeView: View {
         }
         .onDisappear { scheduler.stop() }
         .onChange(of: scenePhase) { scheduler.setForeground($0 == .active) }
+        // 首页加载完成后，为正在直播的比赛预取线路，进入详情页即可直接展示。
+        .task(id: livePrefetchKey) {
+            guard scenePhase == .active else { return }
+            await FootballLivePluginBridge.prefetchLiveSources(for: liveMatches)
+        }
     }
 
     private func leagueChip(_ title: String, value: String) -> some View {
