@@ -25,9 +25,27 @@ struct ESPNFootballScoreboardDTO: Decodable {
         var id: String
         var date: String?
         var competitions: [Competition]?
+
+        private enum CodingKeys: String, CodingKey { case id, date, competitions }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decode(String.self, forKey: .id)
+            date = Self.decodeDate(from: container, forKey: .date)
+            competitions = try container.decodeIfPresent([Competition].self, forKey: .competitions)
+        }
+
+        private static func decodeDate(from container: KeyedDecodingContainer<CodingKeys>, forKey key: CodingKeys) -> String? {
+            if let value = try? container.decode(String.self, forKey: key), !value.isEmpty { return value }
+            if let seconds = try? container.decode(Double.self, forKey: key), seconds > 0 {
+                return ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: seconds))
+            }
+            return nil
+        }
     }
 
     struct Competition: Decodable {
+        var date: String?
         var status: Status?
         var competitors: [Competitor]?
         var details: [Detail]?
@@ -161,7 +179,7 @@ enum ESPNFootballMapper {
             return FootballLiveMatch(
                 id: "espn:\(event.id)", providerID: "espn", providerEventID: event.id,
                 leagueSlug: leagueSlug ?? league?.slug,
-                competition: comp, kickoffAt: FootballLiveDateParser.parse(event.date),
+                competition: comp, kickoffAt: FootballLiveDateParser.parse(event.date ?? competition.date),
                 homeTeam: homeTeam, awayTeam: awayTeam, homeScore: home.score?.value, awayScore: away.score?.value,
                 state: state, periodNumber: periodNumber, period: period,
                 elapsedSeconds: competition.status?.clock.map { Int($0) },
