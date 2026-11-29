@@ -97,7 +97,12 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.timeZone = TimeZone(secondsFromGMT: 0)
             formatter.dateFormat = "yyyyMMdd"
-            components.queryItems = [URLQueryItem(name: "dates", value: formatter.string(from: date))]
+            var utcCalendar = Calendar(identifier: .gregorian)
+            utcCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
+            let start = utcCalendar.date(byAdding: .day, value: -1, to: date) ?? date
+            let end = utcCalendar.date(byAdding: .day, value: 1, to: date) ?? date
+            let dateRange = "\(formatter.string(from: start))-\(formatter.string(from: end))"
+            components.queryItems = [URLQueryItem(name: "dates", value: dateRange)]
         }
         return try makeGETRequest(components: components)
     }
