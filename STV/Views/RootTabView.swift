@@ -50,7 +50,7 @@ struct RootTabView: View {
                     Stack(path: $paths[1]) { TVBoxHubView() }.tag(1)
                     Stack(path: $paths[2]) { CategoryView() }.tag(2)
                     Stack(path: $paths[3]) { ProfileView() }.tag(3)
-                    Stack(path: $paths[4]) {
+                    Stack(path: $paths[4], hideNavigationBar: true) {
                         FootballLiveHomeView()
                             .navigationBarBackButtonHidden(true)
                             .navigationBarHidden(true)
@@ -128,6 +128,7 @@ struct RootTabView: View {
 private struct Stack<V: View>: View {
     @Binding var path: NavigationPath
     var reserveBottomBar: Bool = true
+    var hideNavigationBar: Bool = false
     @ViewBuilder var content: V
     @Namespace private var ns
     var body: some View {
@@ -136,7 +137,22 @@ private struct Stack<V: View>: View {
                 .toolbar(.hidden, for: .tabBar)
                 .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: reserveBottomBar ? GlassTabBar.clearance : 0) }
                 .routes()
-        }.environment(\.zoomNS, ns)
+        }
+        .modifier(RootNavigationBarVisibility(hidden: hideNavigationBar))
+        .environment(\.zoomNS, ns)
+    }
+}
+
+private struct RootNavigationBarVisibility: ViewModifier {
+    let hidden: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if hidden {
+            content.toolbar(.hidden, for: .navigationBar)
+        } else {
+            content
+        }
     }
 }
 
