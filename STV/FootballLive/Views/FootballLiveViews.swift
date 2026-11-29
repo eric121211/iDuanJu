@@ -1728,9 +1728,9 @@ struct FootballMatchDetailView: View {
 
     private func playersSection(_ players: [FootballLivePlayerDetail], teams: [FootballLiveTeamDetail]) -> some View {
         let homePlayers = players.filter { $0.teamID == currentMatch.homeTeam.id }
-            .sorted { ($0.isStarter ?? false) && !($1.isStarter ?? false) }
+            .sorted { playerStatusRank($0) < playerStatusRank($1) }
         let awayPlayers = players.filter { $0.teamID == currentMatch.awayTeam.id }
-            .sorted { ($0.isStarter ?? false) && !($1.isStarter ?? false) }
+            .sorted { playerStatusRank($0) < playerStatusRank($1) }
         let unassigned = players.filter { $0.teamID != currentMatch.homeTeam.id && $0.teamID != currentMatch.awayTeam.id }
         let homeFormation = teams.first { $0.teamID == currentMatch.homeTeam.id }?.formation
         let awayFormation = teams.first { $0.teamID == currentMatch.awayTeam.id }?.formation
@@ -1744,7 +1744,7 @@ struct FootballMatchDetailView: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text("阵容与球员").font(.headline)
 
-            if !homeStarters.isEmpty || !awayStarters.isEmpty {
+            if !homeStarters.isEmpty && !awayStarters.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("首发阵型").font(.subheadline.weight(.semibold))
@@ -1764,16 +1764,26 @@ struct FootballMatchDetailView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-            } else if hasFormation {
+            } else if !homeStarters.isEmpty || !awayStarters.isEmpty || hasFormation {
+                let homeHasStarters = !homeStarters.isEmpty
+                let awayHasStarters = !awayStarters.isEmpty
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("阵型信息").font(.subheadline.weight(.semibold))
+                    Text("阵容信息").font(.subheadline.weight(.semibold))
                     HStack(alignment: .top, spacing: 12) {
                         formationInfoColumn(currentMatch.homeTeam, formation: homeFormation)
                         formationInfoColumn(currentMatch.awayTeam, formation: awayFormation)
                     }
-                    Text("接口暂未返回首发球员名单，暂不绘制球场站位。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if homeHasStarters != awayHasStarters {
+                        Text(homeHasStarters
+                             ? "目前仅收到主队首发名单，客队首发暂缺；完整名单请查看下方。"
+                             : "目前仅收到客队首发名单，主队首发暂缺；完整名单请查看下方。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("接口暂未返回首发球员名单，暂不绘制球场站位。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1805,7 +1815,9 @@ struct FootballMatchDetailView: View {
             Text(team.shortName ?? team.name)
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)
-            Text(formation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? formation! : "阵型未提供")
+            Text((formation ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                 ? "阵型未提供"
+                 : (formation ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
@@ -1934,6 +1946,14 @@ struct FootballMatchDetailView: View {
         }
     }
 
+    private func playerStatusRank(_ player: FootballLivePlayerDetail) -> Int {
+        switch player.isStarter {
+        case true: 0
+        case false: 1
+        case nil: 2
+        }
+    }
+
     private func playerTeamColumn(_ team: FootballLiveTeam, players: [FootballLivePlayerDetail]) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             Text(team.shortName ?? team.name)
@@ -1944,7 +1964,8 @@ struct FootballMatchDetailView: View {
                 Text("暂无阵容").font(.caption).foregroundStyle(.tertiary)
             } else {
                 let starters = players.filter { $0.isStarter == true }
-                let substitutes = players.filter { $0.isStarter != true }
+                let substitutes = players.filter { $0.isStarter == false }
+                let unconfirmed = players.filter { $0.isStarter == nil }
                 if !starters.isEmpty {
                     Text("首发").font(.caption2.weight(.bold)).foregroundStyle(.green)
                     ForEach(starters) { playerRow($0) }
@@ -1952,6 +1973,10 @@ struct FootballMatchDetailView: View {
                 if !substitutes.isEmpty {
                     Text("替补").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                     ForEach(substitutes) { playerRow($0) }
+                }
+                if !unconfirmed.isEmpty {
+                    Text("名单（身份未确认）").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                    ForEach(unconfirmed) { playerRow($0) }
                 }
             }
         }
