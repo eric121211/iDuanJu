@@ -915,7 +915,6 @@ struct FootballMatchDetailView: View {
     @State private var isScoreHeaderCompact = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appNavigationPath) private var appNavigationPath
-    @Environment(\.rootTabBarHidden) private var rootTabBarHidden
 
     init(match: FootballLiveMatch, store: FootballLiveStore) {
         self.match = match
@@ -1004,7 +1003,6 @@ struct FootballMatchDetailView: View {
             _ = await (detailRefresh, sourceRefresh)
         }
         .onAppear {
-            rootTabBarHidden.wrappedValue = true
             if let slug = currentMatch.leagueSlug {
                 scheduler.configure(leagueSlugs: [slug], date: scoreboardQueryDate)
                 scheduler.setForeground(scenePhase == .active)
@@ -1012,7 +1010,6 @@ struct FootballMatchDetailView: View {
             }
         }
         .onDisappear {
-            rootTabBarHidden.wrappedValue = false
             scheduler.stop()
             store.cancelDetail(eventID: currentMatch.providerEventID)
         }
