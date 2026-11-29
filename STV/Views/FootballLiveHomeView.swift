@@ -280,6 +280,7 @@ private struct FootballLeagueManagerView: View {
     let onRefreshCatalog: () async -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var isRefreshingCatalog = false
+    @State private var searchText = ""
     @State private var isRunningLanguageDiagnostic = false
     @State private var showLanguageDiagnostic = false
     @State private var languageDiagnosticResult = ""
@@ -335,7 +336,14 @@ private struct FootballLeagueManagerView: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(Array(Set(options.map(\.region))).sorted(), id: \.self) { region in
-                    let leagues = options.filter { $0.region == region }
+                    let leagues = options.filter {
+                        $0.region == region && (
+                            searchText.isEmpty ||
+                            $0.name.localizedCaseInsensitiveContains(searchText) ||
+                            $0.slug.localizedCaseInsensitiveContains(searchText) ||
+                            ($0.abbreviation?.localizedCaseInsensitiveContains(searchText) ?? false)
+                        )
+                    }
                     if !leagues.isEmpty {
                         Section(region) {
                             ForEach(leagues) { league in
@@ -352,6 +360,7 @@ private struct FootballLeagueManagerView: View {
                     }
                 }
             }
+            .searchable(text: $searchText, prompt: "搜索联赛名称或代码")
             .navigationTitle("联赛管理")
             .navigationBarTitleDisplayMode(.inline)
             .alert("ESPN 中文参数测试结果", isPresented: $showLanguageDiagnostic) {
