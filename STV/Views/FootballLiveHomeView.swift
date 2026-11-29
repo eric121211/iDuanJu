@@ -199,7 +199,7 @@ struct FootballLiveHomeView: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text("赛事列表").font(.headline.weight(.bold))
                         Spacer()
-                        Text("当前筛选 \\(visibleMatches.count) 场")
+                        Text("当前筛选 \(visibleMatches.count) 场")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                         let liveCount = visibleMatches.filter {
@@ -208,7 +208,7 @@ struct FootballLiveHomeView: View {
                         if liveCount > 0 {
                             HStack(spacing: 4) {
                                 Circle().fill(Color.red).frame(width: 6, height: 6)
-                                Text("\\(liveCount) 场进行中")
+                                Text("\(liveCount) 场进行中")
                                     .font(.caption.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(.red)
                             }
@@ -243,7 +243,7 @@ struct FootballLiveHomeView: View {
                     }
 
                     if let error = store.lastError {
-                        Text("部分赛事数据暂不可用：\\(error)").font(.footnote).foregroundStyle(.secondary)
+                        Text("部分赛事数据暂不可用：\(error)").font(.footnote).foregroundStyle(.secondary)
                     }
                     if store.isStale {
                         Label("当前显示缓存数据，正在尝试更新", systemImage: "clock.arrow.circlepath")
@@ -272,8 +272,8 @@ struct FootballLiveHomeView: View {
                 .datePickerStyle(.graphical)
                 .labelsHidden()
                 .padding(.horizontal, 12)
-                .environment(\\.calendar, Calendar.current)
-                .environment(\\.timeZone, TimeZone.autoupdatingCurrent)
+                .environment(\.calendar, Calendar.current)
+                .environment(\.timeZone, TimeZone.autoupdatingCurrent)
                 .navigationTitle("选择比赛日期")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
