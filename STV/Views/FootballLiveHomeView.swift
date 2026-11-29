@@ -500,7 +500,6 @@ struct FootballMatchDetailView: View {
             LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
                 Section {
                     VStack(alignment: .leading, spacing: 16) {
-                        liveSourceSection
                         if store.detailLoadingIDs.contains(currentMatch.providerEventID) && detail == nil {
                             ProgressView("正在加载比赛详情…")
                                 .frame(maxWidth: .infinity).padding(.vertical, 24)
@@ -528,6 +527,7 @@ struct FootballMatchDetailView: View {
                             Text("详情更新于 \(detail.receivedAt.formatted(date: .omitted, time: .shortened))")
                                 .font(.caption2).foregroundStyle(.tertiary)
                         }
+                        liveSourceSection
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 28)
