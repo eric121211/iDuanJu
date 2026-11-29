@@ -75,6 +75,7 @@ struct FootballLiveMatch: Codable, Hashable, Identifiable {
     var id: String
     var providerID: String
     var providerEventID: String
+    var leagueSlug: String? = nil
     var competition: FootballLiveCompetition
     var kickoffAt: Date?
     var homeTeam: FootballLiveTeam

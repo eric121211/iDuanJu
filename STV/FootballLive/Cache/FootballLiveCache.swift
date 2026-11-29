@@ -9,6 +9,15 @@ struct FootballLiveCacheSnapshot: Codable {
     var matches: [FootballLiveMatch]
 }
 
+private struct FootballLiveDetailCacheSnapshot: Codable {
+    var schemaVersion: Int
+    var providerID: String
+    var cacheKey: String
+    var savedAt: Date
+    var expiresAt: Date
+    var detail: FootballLiveMatchDetail
+}
+
 struct FootballLiveCacheEntry {
     let matches: [FootballLiveMatch]
     let savedAt: Date
@@ -16,7 +25,6 @@ struct FootballLiveCacheEntry {
     let isStale: Bool
 }
 
-/// Disk cache is isolated to Application Support/FootballLive and serialized by an actor.
 actor FootballLiveCache {
     private let directory: URL
     private let fileManager: FileManager
@@ -29,15 +37,14 @@ actor FootballLiveCache {
     }
 
     func read(providerID: String, cacheKey: String, now: Date = Date()) -> FootballLiveCacheEntry? {
-        let url = fileURL(providerID: providerID, cacheKey: cacheKey)
+        let url = fileURL(providerID: providerID, cacheKey: cacheKey, kind: "scoreboard")
         guard let data = try? Data(contentsOf: url),
               let snapshot = try? JSONDecoder().decode(FootballLiveCacheSnapshot.self, from: data),
               snapshot.schemaVersion == schemaVersion,
               snapshot.providerID == providerID,
-              snapshot.cacheKey == cacheKey else {
-            return nil
-        }
-        return FootballLiveCacheEntry(matches: snapshot.matches, savedAt: snapshot.savedAt, expiresAt: snapshot.expiresAt, isStale: now >= snapshot.expiresAt)
+              snapshot.cacheKey == cacheKey else { return nil }
+        return FootballLiveCacheEntry(matches: snapshot.matches, savedAt: snapshot.savedAt,
+                                       expiresAt: snapshot.expiresAt, isStale: now >= snapshot.expiresAt)
     }
 
     func write(matches: [FootballLiveMatch], providerID: String, cacheKey: String, ttl: TimeInterval, now: Date = Date()) {
@@ -46,21 +53,42 @@ actor FootballLiveCache {
             savedAt: now, expiresAt: now.addingTimeInterval(max(0, ttl)), matches: matches
         )
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
-        let url = fileURL(providerID: providerID, cacheKey: cacheKey)
+        writeData(data, providerID: providerID, cacheKey: cacheKey, kind: "scoreboard")
+    }
+
+    func readDetail(providerID: String, eventID: String, now: Date = Date()) -> FootballLiveDetailCacheEntry? {
+        let key = "event:\(eventID)"
+        let url = fileURL(providerID: providerID, cacheKey: key, kind: "detail")
+        guard let data = try? Data(contentsOf: url),
+              let snapshot = try? JSONDecoder().decode(FootballLiveDetailCacheSnapshot.self, from: data),
+              snapshot.schemaVersion == schemaVersion,
+              snapshot.providerID == providerID, snapshot.cacheKey == key else { return nil }
+        return FootballLiveDetailCacheEntry(detail: snapshot.detail, savedAt: snapshot.savedAt,
+                                            expiresAt: snapshot.expiresAt, isStale: now >= snapshot.expiresAt)
+    }
+
+    func writeDetail(_ detail: FootballLiveMatchDetail, ttl: TimeInterval = 900, now: Date = Date()) {
+        let key = "event:\(detail.providerEventID)"
+        let snapshot = FootballLiveDetailCacheSnapshot(
+            schemaVersion: schemaVersion, providerID: detail.providerID, cacheKey: key,
+            savedAt: now, expiresAt: now.addingTimeInterval(max(0, ttl)), detail: detail
+        )
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        writeData(data, providerID: detail.providerID, cacheKey: key, kind: "detail")
+    }
+
+    func removeAll() { try? fileManager.removeItem(at: directory) }
+
+    private func writeData(_ data: Data, providerID: String, cacheKey: String, kind: String) {
+        let url = fileURL(providerID: providerID, cacheKey: cacheKey, kind: kind)
         do {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
             try data.write(to: url, options: .atomic)
-        } catch {
-            // Cache is best-effort; network data remains usable even when disk storage fails.
-        }
+        } catch { /* best-effort cache */ }
     }
 
-    func removeAll() {
-        try? fileManager.removeItem(at: directory)
-    }
-
-    private func fileURL(providerID: String, cacheKey: String) -> URL {
-        let raw = Data((providerID + "|" + cacheKey).utf8).base64EncodedString()
+    private func fileURL(providerID: String, cacheKey: String, kind: String) -> URL {
+        let raw = Data((providerID + "|" + kind + "|" + cacheKey).utf8).base64EncodedString()
         let safe = raw.replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "=", with: "")

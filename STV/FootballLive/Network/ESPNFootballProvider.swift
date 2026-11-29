@@ -2,12 +2,13 @@ import Foundation
 
 enum ESPNFootballProviderError: Error {
     case invalidLeagueSlug
+    case invalidEventID
     case invalidResponse
     case invalidHost
     case httpStatus(Int)
 }
 
-final class ESPNFootballProvider: FootballLiveScoreboardProviding {
+final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveMatchDetailProviding {
     static let providerID = "espn"
     private let session: URLSession
     private let hosts: [URL]
@@ -28,31 +29,46 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding {
         self.hosts = hosts
     }
 
-    /// Fetch one competition's scoreboard. A date is sent as ESPN's YYYYMMDD query value.
-    /// The second host is a fallback, not a second concurrent request.
     func fetchScoreboard(leagueSlug: String, date: Date? = nil) async throws -> [FootballLiveMatch] {
         guard Self.isValidLeagueSlug(leagueSlug), !hosts.isEmpty else {
             throw ESPNFootballProviderError.invalidLeagueSlug
         }
+        let data = try await fetchData { host in
+            try Self.makeRequest(host: host, leagueSlug: leagueSlug, date: date)
+        }
+        let payload = try JSONDecoder().decode(ESPNFootballScoreboardDTO.self, from: data)
+        return ESPNFootballMapper.map(payload, leagueSlug: leagueSlug)
+    }
 
+    func fetchMatchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetail {
+        guard Self.isValidLeagueSlug(leagueSlug) else { throw ESPNFootballProviderError.invalidLeagueSlug }
+        guard Self.isValidEventID(eventID), !hosts.isEmpty else { throw ESPNFootballProviderError.invalidEventID }
+        let data = try await fetchData { host in
+            try Self.makeDetailRequest(host: host, leagueSlug: leagueSlug, eventID: eventID)
+        }
+        let payload = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: data)
+        return ESPNFootballDetailMapper.map(payload, eventID: eventID)
+    }
+
+    private func fetchData(makeRequest: (URL) throws -> URLRequest) async throws -> Data {
         var lastError: Error?
         for (index, host) in hosts.enumerated() {
             try Task.checkCancellation()
             do {
-                let request = try Self.makeRequest(host: host, leagueSlug: leagueSlug, date: date)
+                let request = try makeRequest(host)
                 let (data, response) = try await session.data(for: request)
                 guard let http = response as? HTTPURLResponse else {
                     throw ESPNFootballProviderError.invalidResponse
                 }
                 guard (200..<300).contains(http.statusCode) else {
-                    // Client errors are deterministic; do not retry the same request on another host.
-                    if (400..<500).contains(http.statusCode) {
-                        throw ESPNFootballProviderError.httpStatus(http.statusCode)
+                    if http.statusCode == 429,
+                       let retryAfter = http.value(forHTTPHeaderField: "Retry-After"),
+                       let delay = Self.retryDelay(retryAfter), delay > 0 {
+                        try await Task.sleep(nanoseconds: UInt64(min(delay, 30) * 1_000_000_000))
                     }
                     throw ESPNFootballProviderError.httpStatus(http.statusCode)
                 }
-                let payload = try JSONDecoder().decode(ESPNFootballScoreboardDTO.self, from: data)
-                return ESPNFootballMapper.map(payload)
+                return data
             } catch {
                 if Task.isCancelled { throw CancellationError() }
                 if let providerError = error as? ESPNFootballProviderError,
@@ -83,6 +99,23 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding {
             formatter.dateFormat = "yyyyMMdd"
             components.queryItems = [URLQueryItem(name: "dates", value: formatter.string(from: date))]
         }
+        return try makeGETRequest(components: components)
+    }
+
+    static func makeDetailRequest(host: URL, leagueSlug: String, eventID: String) throws -> URLRequest {
+        guard host.scheme?.lowercased() == "https", host.host != nil else {
+            throw ESPNFootballProviderError.invalidHost
+        }
+        guard isValidLeagueSlug(leagueSlug), isValidEventID(eventID),
+              var components = URLComponents(url: host, resolvingAgainstBaseURL: false) else {
+            throw ESPNFootballProviderError.invalidEventID
+        }
+        components.path = "/apis/site/v2/sports/soccer/\(leagueSlug)/summary"
+        components.queryItems = [URLQueryItem(name: "event", value: eventID)]
+        return try makeGETRequest(components: components)
+    }
+
+    private static func makeGETRequest(components: URLComponents) throws -> URLRequest {
         guard let url = components.url else { throw ESPNFootballProviderError.invalidResponse }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
@@ -93,6 +126,15 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding {
         return request
     }
 
+    private static func retryDelay(_ value: String) -> TimeInterval? {
+        if let seconds = TimeInterval(value) { return seconds }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss z"
+        return formatter.date(from: value)?.timeIntervalSinceNow
+    }
+
     static func isValidLeagueSlug(_ value: String) -> Bool {
         guard !value.isEmpty, value.count <= 32 else { return false }
         return value.unicodeScalars.allSatisfy {
@@ -101,5 +143,9 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding {
             ($0.value >= 97 && $0.value <= 122) ||
             $0 == "." || $0 == "-"
         }
+    }
+
+    static func isValidEventID(_ value: String) -> Bool {
+        !value.isEmpty && value.count <= 24 && value.unicodeScalars.allSatisfy { $0.value >= 48 && $0.value <= 57 }
     }
 }

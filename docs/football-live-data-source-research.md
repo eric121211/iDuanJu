@@ -64,6 +64,19 @@
 - 不能把某一联赛成功作为全部目标联赛覆盖完整的证据。
 - 上游项目 MO7KUN/Footy 明确说明其数据来自 ESPN public football feed，覆盖依赖 Provider，接口可能变化、限流或遗漏数据；其页面可见时每 30 秒轮询。该刷新频率仅为参考，不应直接照搬到 iOS。
 
+
+## 2.5 单场详情接口（开发接入）
+
+按需请求 ESPN Site API v2：
+
+`https://site.api.espn.com/apis/site/v2/sports/soccer/{league}/summary?event={eventId}`
+
+备用 Host：`site.web.api.espn.com`。单场详情只在用户打开比赛详情页时请求，不会为首页每张卡片额外请求。当前 DTO 尝试读取 header/venue/attendance、boxscore teams/players、plays 和 commentary；不同联赛字段可能不完整，解码对可选区块采用容错策略，缺失字段不生成占位统计。广播信息不作为播放 URL。
+
+参考接口目录：
+- https://sportsapis.dev/espn-api
+- https://github.com/0xShakhawat/ESPN-API/blob/main/docs/sports/soccer.md
+
 ## 3. 对 MO7KUN/Footy 的借鉴边界
 
 可借鉴：
@@ -134,4 +147,4 @@
 
 ## 7. 开发状态与剩余验证
 
-用户已批准直接开发。首批 ESPN Models/DTO/Mapper/Provider/Service 已实现；第二批独立 Store、版本化缓存和可见性刷新调度器已实现。当前尚未接首页 UI，也没有将 ESPN 数据用于直播播放地址。\n\n仍待完成：真实目标联赛覆盖与许可核验、主备 Host/HTTP 错误/取消测试、请求合并、429 降频、全量 XCTest 与 UI 回归。全量测试尚未通过确认前，不进入应用导航接线。
+用户已批准直接开发。首批 ESPN Models/DTO/Mapper/Provider/Service 已实现；第二批独立 Store、版本化缓存和可见性刷新调度器已实现。当前尚未接首页 UI，也没有将 ESPN 数据用于直播播放地址。\n\n当前代码已接入比分列表、单场详情、最多 3 路联赛并发、失败隔离、429 Retry-After、详情缓存/请求合并和足球 Tab。仍待完成：逐联赛真实覆盖核验、脱敏真实 JSON fixture、主备 Host/HTTP 错误/超时/取消测试、直播线路 Provider 的合法来源与比赛身份匹配、全量 XCTest 与 UI 回归。ESPN 的正式发布/商业许可仍需单独核验。

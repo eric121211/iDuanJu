@@ -125,4 +125,51 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(Value.self, from: Data(#"{"score":1}"#.utf8)).score.value, 1)
         XCTAssertNil(try JSONDecoder().decode(Value.self, from: Data(#"{"score":"-"}"#.utf8)).score.value)
     }
+
+    func testBuildsMatchDetailRequestAndRejectsInvalidEventID() throws {
+        let host = try XCTUnwrap(URL(string: "https://site.api.espn.com"))
+        let request = try ESPNFootballProvider.makeDetailRequest(host: host, leagueSlug: "eng.1", eventID: "401879227")
+        XCTAssertEqual(request.url?.absoluteString, "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879227")
+        XCTAssertThrowsError(try ESPNFootballProvider.makeDetailRequest(host: host, leagueSlug: "eng.1", eventID: "../bad"))
+    }
+
+    func testMapsAvailableMatchDetailStatsPlayersAndPlaysWithoutInventingMissingFields() throws {
+        let json = #"""
+        {
+          "header":{"id":"401879227","competitions":[{"attendance":52000,"venue":{"fullName":"Elland Road"}}]},
+          "boxscore":{"teams":[
+            {"team":{"id":"357"},"statistics":[{"name":"possessionPct","displayName":"Possession","displayValue":"54%"}]},
+            {"team":{"id":"388"},"statistics":[]}
+          ],"players":[
+            {"team":{"id":"357"},"statistics":[{"name":"general","labels":["MIN","G"],"athletes":[
+              {"athlete":{"id":"p1","displayName":"Player One","position":{"displayName":"Forward"},"jersey":"9"},"stats":["90","1"]}
+            ]}]}
+          ]},
+          "plays":[
+            {"id":"play1","text":"Goal - Header","clock":{"value":2400,"displayValue":"40'"},"team":{"id":"357"},"scoringPlay":true,"participants":[{"athlete":{"displayName":"Player One"}}]},
+            {"id":"play2","text":"Yellow Card","clock":{"displayValue":"55'"},"team":{"id":"388"},"yellowCard":true}
+          ]
+        }
+        """#
+        let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data(json.utf8))
+        let detail = ESPNFootballDetailMapper.map(dto, eventID: "401879227", receivedAt: Date(timeIntervalSince1970: 10))
+        XCTAssertEqual(detail.id, "espn:401879227")
+        XCTAssertEqual(detail.venueName, "Elland Road")
+        XCTAssertEqual(detail.attendance, 52000)
+        XCTAssertEqual(detail.teamStatistics.first?.statistics.first?.displayValue, "54%")
+        XCTAssertEqual(detail.players.first?.name, "Player One")
+        XCTAssertEqual(detail.players.first?.statistics, ["MIN: 90", "G: 1"])
+        XCTAssertEqual(detail.events.map(\.kind), [.goal, .yellowCard])
+        XCTAssertNil(detail.summary)
+    }
+
+    func testEmptyDetailPayloadMapsToEmptyOptionalSections() throws {
+        let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data("{}".utf8))
+        let detail = ESPNFootballDetailMapper.map(dto, eventID: "123")
+        XCTAssertTrue(detail.events.isEmpty)
+        XCTAssertTrue(detail.players.isEmpty)
+        XCTAssertTrue(detail.teamStatistics.isEmpty)
+        XCTAssertNil(detail.venueName)
+        XCTAssertNil(detail.attendance)
+    }
 }

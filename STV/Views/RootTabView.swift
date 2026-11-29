@@ -11,16 +11,16 @@ extension EnvironmentValues {
     }
 }
 
-/// 四个根页面 + 窄屏底部悬浮玻璃胶囊 / 平板宽屏左侧悬浮玻璃导航轨（系统 TabBar 隐藏）。
+/// 五个根页面 + 窄屏底部悬浮玻璃胶囊 / 平板宽屏左侧悬浮玻璃导航轨（系统 TabBar 隐藏）。
 /// 导航栏只在根页面显示；进入详情 / 播放器等二级页面时隐藏。
 struct RootTabView: View {
     @State private var tab = Int(ProcessInfo.processInfo.environment["STV_TAB"] ?? "") ?? 0
-    @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
+    @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
     @State private var tabBarHidden = false
     @State private var restoreTask: Task<Void, Never>?
 
     static let items: [(String, String)] = [("首页", "house.fill"), ("TVBox", "tv.fill"),
-                                            ("找剧", "square.grid.2x2.fill"), ("我的", "person.crop.circle.fill")]
+                                            ("找剧", "square.grid.2x2.fill"), ("我的", "person.crop.circle.fill"), ("足球", "soccerball")]
     var body: some View {
         GeometryReader { geo in
             let metrics = LayoutMetrics(width: geo.size.width, height: geo.size.height)
@@ -43,7 +43,8 @@ struct RootTabView: View {
                     Stack(path: $paths[1]) { TVBoxHubView() }.tag(1)
                     Stack(path: $paths[2]) { CategoryView() }.tag(2)
                     Stack(path: $paths[3]) { ProfileView() }.tag(3)
-                    Stack(path: $paths[4]) { SearchView() }.tag(4)
+                    Stack(path: $paths[4]) { FootballLiveHomeView() }.tag(4)
+                    Stack(path: $paths[5]) { SearchView() }.tag(5)
                 }
                 .tint(STVTheme.accent)
                 .environment(\.homeScrollChromeHidden, tabBarHidden)

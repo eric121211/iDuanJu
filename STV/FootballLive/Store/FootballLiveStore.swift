@@ -4,6 +4,9 @@ import Foundation
 @MainActor
 final class FootballLiveStore: ObservableObject {
     @Published private(set) var matches: [FootballLiveMatch] = []
+    @Published private(set) var matchDetails: [String: FootballLiveMatchDetail] = [:]
+    @Published private(set) var detailLoadingIDs: Set<String> = []
+    @Published private(set) var detailErrors: [String: String] = []
     @Published private(set) var isLoading = false
     @Published private(set) var lastError: String?
     @Published private(set) var lastReceivedAt: Date?
@@ -14,6 +17,8 @@ final class FootballLiveStore: ObservableObject {
     private let providerID = ESPNFootballProvider.providerID
     private var generation: UInt64 = 0
     private var refreshTask: Task<Void, Never>?
+    private var detailTasks: [String: Task<Void, Never>] = [:]
+    private var detailTaskTokens: [String: UUID] = [:]
     private var activeCacheKey: String?
 
     init(service: ESPNFootballService = ESPNFootballService(), cache: FootballLiveCache = FootballLiveCache()) {
@@ -27,31 +32,19 @@ final class FootballLiveStore: ObservableObject {
         refreshTask?.cancel()
         refreshTask = nil
         var seenSlugs = Set<String>()
-        let slugs = leagueSlugs.filter {
-            ESPNFootballProvider.isValidLeagueSlug($0) && seenSlugs.insert($0).inserted
-        }
+        let slugs = leagueSlugs.filter { ESPNFootballProvider.isValidLeagueSlug($0) && seenSlugs.insert($0).inserted }
         guard !slugs.isEmpty else {
-            matches = []
-            activeCacheKey = nil
-            lastReceivedAt = nil
-            isStale = false
-            isLoading = false
+            matches = []; activeCacheKey = nil; lastReceivedAt = nil; isStale = false; isLoading = false
             return
         }
         let key = Self.makeCacheKey(slugs: slugs, date: date)
         let queryChanged = activeCacheKey != key
         activeCacheKey = key
-        if queryChanged {
-            matches = []
-            lastReceivedAt = nil
-            isStale = false
-        }
+        if queryChanged { matches = []; lastReceivedAt = nil; isStale = false }
 
         if !forceRefresh, matches.isEmpty, let cached = await cache.read(providerID: providerID, cacheKey: key) {
             guard requestGeneration == generation else { return }
-            matches = cached.matches
-            lastReceivedAt = cached.savedAt
-            isStale = cached.isStale
+            matches = cached.matches; lastReceivedAt = cached.savedAt; isStale = cached.isStale
         }
 
         isLoading = true
@@ -71,44 +64,89 @@ final class FootballLiveStore: ObservableObject {
                     }
                 }
                 let now = Date()
-                self.lastReceivedAt = now
-                self.isStale = false
-                self.isLoading = false
-                self.refreshTask = nil
+                self.lastReceivedAt = now; self.isStale = false; self.isLoading = false; self.refreshTask = nil
                 await self.cache.write(matches: self.matches, providerID: self.providerID, cacheKey: key,
                                        ttl: Self.cacheTTL(for: self.matches), now: now)
             } catch is CancellationError {
-                // A newer query or an invisible page superseded this request.
+                // Superseded request.
             } catch {
                 guard let self, self.generation == requestGeneration else { return }
-                self.lastError = String(describing: error)
-                self.isStale = !self.matches.isEmpty
-                self.isLoading = false
-                self.refreshTask = nil
+                self.lastError = String(describing: error); self.isStale = !self.matches.isEmpty
+                self.isLoading = false; self.refreshTask = nil
             }
         }
         await refreshTask?.value
     }
 
-    func cancelPendingRefresh() {
-        generation &+= 1
-        refreshTask?.cancel()
-        refreshTask = nil
-        isLoading = false
+    /// The task is registered before the first suspension, so simultaneous callers coalesce.
+    func loadDetail(leagueSlug: String, eventID: String, forceRefresh: Bool = false) async {
+        guard ESPNFootballProvider.isValidLeagueSlug(leagueSlug),
+              ESPNFootballProvider.isValidEventID(eventID) else {
+            detailErrors[eventID] = "Invalid match identifier"
+            return
+        }
+        if !forceRefresh, matchDetails[eventID] != nil { return }
+        if let existing = detailTasks[eventID] { await existing.value; return }
+
+        detailLoadingIDs.insert(eventID)
+        detailErrors[eventID] = nil
+        let service = self.service
+        let cache = self.cache
+        let providerID = self.providerID
+        let token = UUID()
+        let task = Task { [weak self] in
+            do {
+                if !forceRefresh, let cached = await cache.readDetail(providerID: providerID, eventID: eventID) {
+                    self?.matchDetails[eventID] = cached.detail
+                    if !cached.isStale {
+                        if self?.detailTaskTokens[eventID] == token {
+                            self?.detailLoadingIDs.remove(eventID)
+                            self?.detailTasks[eventID] = nil
+                            self?.detailTaskTokens[eventID] = nil
+                        }
+                        return
+                    }
+                }
+                let detail = try await service.fetchMatchDetail(leagueSlug: leagueSlug, eventID: eventID)
+                try Task.checkCancellation()
+                guard let self else { return }
+                self.matchDetails[eventID] = detail; self.detailErrors[eventID] = nil
+                await cache.writeDetail(detail)
+            } catch is CancellationError {
+                // Explicit cancellation or module shutdown.
+            } catch {
+                self?.detailErrors[eventID] = String(describing: error)
+            }
+            if self?.detailTaskTokens[eventID] == token {
+                self?.detailLoadingIDs.remove(eventID)
+                self?.detailTasks[eventID] = nil
+                self?.detailTaskTokens[eventID] = nil
+            }
+        }
+        detailTaskTokens[eventID] = token
+        detailTasks[eventID] = task
+        await task.value
     }
 
-    func match(id: String) -> FootballLiveMatch? {
-        matches.first { $0.id == id }
+    func cancelPendingRefresh() {
+        generation &+= 1; refreshTask?.cancel(); refreshTask = nil; isLoading = false
     }
+
+    func cancelDetail(eventID: String) {
+        detailTasks[eventID]?.cancel()
+        detailTasks[eventID] = nil
+        detailTaskTokens[eventID] = nil
+        detailLoadingIDs.remove(eventID)
+    }
+
+    func match(id: String) -> FootballLiveMatch? { matches.first { $0.id == id } }
 
     static func makeCacheKey(slugs: [String], date: Date?) -> String {
         let sorted = Array(Set(slugs)).sorted().joined(separator: ",")
         guard let date else { return sorted + "|all" }
         let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyyMMdd"
+        formatter.calendar = Calendar(identifier: .gregorian); formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0); formatter.dateFormat = "yyyyMMdd"
         return sorted + "|" + formatter.string(from: date)
     }
 

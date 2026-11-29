@@ -128,7 +128,7 @@ struct FlexibleInt: Decodable, Equatable {
 }
 
 enum ESPNFootballMapper {
-    static func map(_ payload: ESPNFootballScoreboardDTO, receivedAt: Date = Date()) -> [FootballLiveMatch] {
+    static func map(_ payload: ESPNFootballScoreboardDTO, receivedAt: Date = Date(), leagueSlug: String? = nil) -> [FootballLiveMatch] {
         return payload.events.compactMap { event in
             guard let competition = event.competitions?.first,
                   let competitors = competition.competitors,
@@ -160,6 +160,7 @@ enum ESPNFootballMapper {
             let venue = competition.venue
             return FootballLiveMatch(
                 id: "espn:\(event.id)", providerID: "espn", providerEventID: event.id,
+                leagueSlug: leagueSlug ?? league?.slug,
                 competition: comp, kickoffAt: FootballLiveDateParser.parse(event.date),
                 homeTeam: homeTeam, awayTeam: awayTeam, homeScore: home.score?.value, awayScore: away.score?.value,
                 state: state, periodNumber: periodNumber, period: period,
