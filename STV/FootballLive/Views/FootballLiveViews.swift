@@ -84,6 +84,9 @@ struct FootballLiveHomeView: View {
         _scheduler = State(initialValue: FootballLiveScheduler(store: store))
     }
 
+    /// 五大联赛固定在最前（不随当日有无比赛变化），其余联赛按今日赛程动态补充。
+    private static let fixedLeagueNames = ["英超", "西甲", "意甲", "德甲", "法甲"]
+
     /// 常看联赛优先排序，其余按名称排；筛选值就是 jrs33 的中文联赛名。
     private static let preferredLeagues = [
         "英超", "西甲", "意甲", "德甲", "法甲", "欧冠", "欧联", "中超",
@@ -91,19 +94,21 @@ struct FootballLiveHomeView: View {
     ]
 
     private var leagues: [FootballLeagueOption] {
-        var seen = Set<String>()
-        var options: [FootballLeagueOption] = []
+        var seen = Set(Self.fixedLeagueNames)
+        let fixed = Self.fixedLeagueNames.map { FootballLeagueOption(slug: $0, name: $0, region: "") }
+        var extras: [FootballLeagueOption] = []
         for match in store.matches {
             let name = match.competition.name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty, seen.insert(name).inserted else { continue }
-            options.append(FootballLeagueOption(slug: name, name: name, region: ""))
+            extras.append(FootballLeagueOption(slug: name, name: name, region: ""))
         }
-        return options.sorted { lhs, rhs in
+        extras.sort { lhs, rhs in
             let li = Self.preferredLeagues.firstIndex(of: lhs.name) ?? Int.max
             let ri = Self.preferredLeagues.firstIndex(of: rhs.name) ?? Int.max
             if li != ri { return li < ri }
             return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
         }
+        return fixed + extras
     }
 
     private var dayMatches: [FootballLiveMatch] { store.matches }
@@ -728,7 +733,8 @@ private struct FootballMatchCard: View {
 
     private func competitionStatusText(_ match: FootballLiveMatch) -> String {
         switch match.state {
-        case .live: match.displayClock ?? "进行中"
+        // 卡片右上角固定显示比赛状态，进行分钟保留在比分下方的中央位置。
+        case .live: "直播中"
         case .halftime: "中场休息"
         case .extraTime: "加时赛"
         case .penalties: "点球大战"
