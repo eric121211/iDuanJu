@@ -114,7 +114,7 @@ final class FootballLiveMapperTests: XCTestCase {
             "esp.1": [match("shared"), match("esp-only")]
         ]))
         let result = try await service.fetchScoreboards(leagueSlugs: ["eng.1", "eng.1", "../bad", "esp.1"])
-        XCTAssertEqual(result.map(\\.id), ["shared", "eng-only", "esp-only"])
+        XCTAssertEqual(result.map(\.id), ["shared", "eng-only", "esp-only"])
     }
 
     func testFlexibleIntAcceptsStringAndNumber() throws {
