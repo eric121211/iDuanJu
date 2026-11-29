@@ -1881,7 +1881,9 @@ struct FootballMatchDetailView: View {
             Text(team.shortName ?? team.name)
                 .font(.caption.weight(.bold))
                 .lineLimit(1)
-            Text(formation?.isEmpty == false ? formation! : "阵型未提供")
+            Text((formation ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                 ? "阵型未提供"
+                 : (formation ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.white.opacity(0.8))
         }
