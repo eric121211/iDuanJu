@@ -612,12 +612,6 @@ private struct FootballMatchCard: View {
         }
     }
 
-    private var goalEvents: [FootballLiveEvent] {
-        match.events
-            .filter { [.goal, .penalty, .ownGoal].contains($0.kind) }
-            .sorted { ($0.elapsedSeconds ?? -1) < ($1.elapsedSeconds ?? -1) }
-    }
-
     private func redCardCount(for team: FootballLiveTeam) -> Int {
         match.events.filter { $0.kind == .redCard && $0.teamID == team.id }.count
     }
@@ -669,28 +663,6 @@ private struct FootballMatchCard: View {
                 teamColumn(match.awayTeam)
             }
             .padding(.vertical, 2)
-
-            if !goalEvents.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(goalEvents) { event in
-                        HStack(spacing: 5) {
-                            Image(systemName: "soccerball")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.green)
-                            Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)'"} ?? "进球")
-                                .font(.caption2.monospacedDigit().weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .frame(minWidth: 28, alignment: .leading)
-                            Text(goalScorerLabel(event))
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 1)
-            }
 
             HStack(spacing: 5) {
                 Image(systemName: "clock")
@@ -818,13 +790,6 @@ private struct FootballMatchCard: View {
             }
         }
         .frame(maxWidth: .infinity)
-    }
-
-    private func goalScorerLabel(_ event: FootballLiveEvent) -> String {
-        let scorer = event.playerNames.first ?? "进球"
-        if event.isOwnGoal || event.kind == .ownGoal { return "\(scorer)(乌龙)" }
-        if event.isPenalty || event.kind == .penalty { return "\(scorer)(点球)" }
-        return scorer
     }
 
     private func competitionStatusText(_ match: FootballLiveMatch) -> String {
