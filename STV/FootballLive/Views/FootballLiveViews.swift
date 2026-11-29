@@ -1184,7 +1184,7 @@ struct FootballMatchDetailView: View {
                             if (tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]) == .matchData {
                                 if !detail.events.isEmpty { eventsSection(detail.events) }
                                 if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
-                                if !detail.players.isEmpty { playersSection(detail.players) }
+                                if !detail.players.isEmpty { playersSection(detail.players, teams: detail.teamStatistics) }
                             } else {
                                 commentarySection(detail.commentary.filter {
                                     !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1719,14 +1719,37 @@ struct FootballMatchDetailView: View {
         return number
     }
 
-    private func playersSection(_ players: [FootballLivePlayerDetail]) -> some View {
+    private func playersSection(_ players: [FootballLivePlayerDetail], teams: [FootballLiveTeamDetail]) -> some View {
         let homePlayers = players.filter { $0.teamID == currentMatch.homeTeam.id }
             .sorted { ($0.isStarter ?? false) && !($1.isStarter ?? false) }
         let awayPlayers = players.filter { $0.teamID == currentMatch.awayTeam.id }
             .sorted { ($0.isStarter ?? false) && !($1.isStarter ?? false) }
         let unassigned = players.filter { $0.teamID != currentMatch.homeTeam.id && $0.teamID != currentMatch.awayTeam.id }
+        let homeFormation = teams.first { $0.teamID == currentMatch.homeTeam.id }?.formation
+        let awayFormation = teams.first { $0.teamID == currentMatch.awayTeam.id }?.formation
+        let homeStarters = homePlayers.filter { $0.isStarter == true }
+        let awayStarters = awayPlayers.filter { $0.isStarter == true }
+
         return VStack(alignment: .leading, spacing: 12) {
-            Text("球员阵容与数据").font(.headline)
+            Text("阵容与球员").font(.headline)
+
+            if !homeStarters.isEmpty || !awayStarters.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("首发阵型").font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text("阵型及位置以 ESPN 返回数据为准")
+                            .font(.caption2).foregroundStyle(.tertiary)
+                    }
+                    formationPitch(
+                        homePlayers: homeStarters,
+                        awayPlayers: awayStarters,
+                        homeFormation: homeFormation,
+                        awayFormation: awayFormation
+                    )
+                }
+            }
+
             if !homePlayers.isEmpty || !awayPlayers.isEmpty {
                 HStack(alignment: .top, spacing: 10) {
                     playerTeamColumn(currentMatch.homeTeam, players: homePlayers)
@@ -1737,6 +1760,128 @@ struct FootballMatchDetailView: View {
                 Text("其他球员").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 ForEach(unassigned) { playerRow($0) }
             }
+        }
+    }
+
+    private func formationPitch(
+        homePlayers: [FootballLivePlayerDetail],
+        awayPlayers: [FootballLivePlayerDetail],
+        homeFormation: String?,
+        awayFormation: String?
+    ) -> some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            ZStack {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(red: 0.10, green: 0.39, blue: 0.25))
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.55), lineWidth: 1)
+                    .padding(7)
+                Rectangle()
+                    .fill(Color.white.opacity(0.45))
+                    .frame(width: 1)
+                Circle()
+                    .stroke(Color.white.opacity(0.45), lineWidth: 1)
+                    .frame(width: min(size.width * 0.22, 76), height: min(size.width * 0.22, 76))
+                Rectangle()
+                    .stroke(Color.white.opacity(0.45), lineWidth: 1)
+                    .frame(width: size.width * 0.12, height: size.height * 0.42)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Rectangle()
+                    .stroke(Color.white.opacity(0.45), lineWidth: 1)
+                    .frame(width: size.width * 0.12, height: size.height * 0.42)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+
+                ForEach(formationCoordinates(homePlayers, isHome: true, size: size), id: \.player.id) { item in
+                    formationPlayerMarker(item.player)
+                        .position(item.point)
+                }
+                ForEach(formationCoordinates(awayPlayers, isHome: false, size: size), id: \.player.id) { item in
+                    formationPlayerMarker(item.player)
+                        .position(item.point)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .frame(height: 330)
+        .overlay(alignment: .top) {
+            HStack {
+                formationTeamLabel(currentMatch.homeTeam, formation: homeFormation)
+                Spacer()
+                formationTeamLabel(currentMatch.awayTeam, formation: awayFormation)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 11)
+        }
+    }
+
+    private func formationTeamLabel(_ team: FootballLiveTeam, formation: String?) -> some View {
+        VStack(alignment: team.id == currentMatch.homeTeam.id ? .leading : .trailing, spacing: 2) {
+            Text(team.shortName ?? team.name)
+                .font(.caption.weight(.bold))
+                .lineLimit(1)
+            Text(formation?.isEmpty == false ? formation! : "阵型未提供")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.8))
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: 130, alignment: team.id == currentMatch.homeTeam.id ? .leading : .trailing)
+    }
+
+    private func formationCoordinates(
+        _ players: [FootballLivePlayerDetail],
+        isHome: Bool,
+        size: CGSize
+    ) -> [(player: FootballLivePlayerDetail, point: CGPoint)] {
+        let groups: [(String, [FootballLivePlayerDetail])] = [
+            ("goalkeeper", players.filter { formationRole($0.position) == 0 }),
+            ("defender", players.filter { formationRole($0.position) == 1 }),
+            ("midfielder", players.filter { formationRole($0.position) == 2 }),
+            ("forward", players.filter { formationRole($0.position) == 3 })
+        ]
+        let xFractions: [CGFloat] = isHome ? [0.10, 0.29, 0.49, 0.70] : [0.90, 0.71, 0.51, 0.30]
+        var result: [(player: FootballLivePlayerDetail, point: CGPoint)] = []
+        for (index, group) in groups.enumerated() {
+            for (playerIndex, player) in group.1.enumerated() {
+                let yFraction = CGFloat(playerIndex + 1) / CGFloat(group.1.count + 1)
+                result.append((
+                    player,
+                    CGPoint(
+                        x: size.width * xFractions[index],
+                        y: 66 + (size.height - 84) * yFraction
+                    )
+                ))
+            }
+        }
+        return result
+    }
+
+    private func formationRole(_ position: String?) -> Int? {
+        guard let value = position?.lowercased(), !value.isEmpty else { return nil }
+        if value.contains("goalkeeper") || value == "gk" || value.contains("keeper") { return 0 }
+        if value.contains("defender") || value.contains("defence") || value.contains("defense") ||
+            value.contains("back") || value == "df" { return 1 }
+        if value.contains("midfielder") || value.contains("midfield") || value == "mf" { return 2 }
+        if value.contains("forward") || value.contains("striker") || value.contains("attacker") ||
+            value.contains("winger") || value == "fw" { return 3 }
+        return nil
+    }
+
+    private func formationPlayerMarker(_ player: FootballLivePlayerDetail) -> some View {
+        VStack(spacing: 2) {
+            Text(player.jersey ?? "•")
+                .font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(Color.black.opacity(0.85))
+                .frame(width: 23, height: 23)
+                .background(Color.white, in: Circle())
+                .overlay(Circle().strokeBorder(Color.black.opacity(0.15), lineWidth: 0.5))
+            Text(player.name)
+                .font(.system(size: 8, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(width: 66)
+                .shadow(color: .black.opacity(0.8), radius: 2, x: 0, y: 1)
         }
     }
 
