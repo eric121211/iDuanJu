@@ -9,7 +9,7 @@ final class FootballLiveUITests: XCTestCase {
         XCTAssertTrue(footballTab.waitForExistence(timeout: 8))
         footballTab.tap()
 
-        XCTAssertTrue(app.staticTexts["赛事比分"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["赛事中心"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.navigationBars.buttons.matching(identifier: "Back").firstMatch.exists,
                        "赛事中心根页面不应显示返回按钮")
 
