@@ -435,4 +435,4 @@ Phase 0 在 XCTest 与关键功能人工回归记录补齐前，视为**部分�
 - 记录链接：[Full iOS unit and UI tests](https://github.com/ericto888/iDuanJu/actions/runs/46208690640)
 - 本次文档更新时状态：运行中，尚无最终 XCTest 结果。
 
-在该 Run 最终完成并核对测试摘要前，15.4 的 XCTest 项仍保持待完成，不得进入 Phase 1 的功能开发。
+该首次 Run 只用于记录工作流建立情况。后续测试修复与功能提交均以最新提交对应的 Run 为准；不得用旧 SHA 的结果代表当前代码。
