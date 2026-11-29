@@ -33,7 +33,7 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
     /// Loads ESPN's complete soccer league directory. Directory references are expanded
     /// into league metadata with bounded concurrency and cached for seven days.
     func fetchLeagueCatalog(forceRefresh: Bool = false) async throws -> [FootballLeagueOption] {
-        let cacheKey = "football.live.espnLeagueCatalog.v1"
+        let cacheKey = "football.live.espnLeagueCatalog.v2"
         if !forceRefresh,
            let cachedData = UserDefaults.standard.data(forKey: cacheKey),
            let cachedAt = UserDefaults.standard.object(forKey: cacheKey + ".date") as? Date,
@@ -158,7 +158,7 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
             "lat", "ltu", "geo", "arm", "aze", "isr", "kaz", "and", "far"
         ]
         let asia: Set<String> = [
-            "chn", "jpn", "kor", "aus", "ind", "tha", "ksa", "qat", "uae", "irn",
+            "chn", "jpn", "kor", "ind", "tha", "ksa", "qat", "uae", "irn",
             "irq", "uzb", "kgz", "tjk", "tkm", "hkg", "mac", "tpe", "idn", "mys",
             "sgp", "vnm", "phl", "ban", "pak", "nep", "sri", "mng", "bhr", "oma",
             "jor", "lib", "syr", "yem", "afg", "brn", "camb", "lao"
@@ -173,12 +173,12 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
         let northAmerica: Set<String> = [
             "usa", "mex", "can", "crc", "hon", "jam", "pan", "gua", "slv", "cub",
             "hai", "tri", "ber", "nca", "dom", "pur", "atg", "aru", "bah", "bar",
-            "blz", "dma", "grn", "guy", "skn", "lca", "vin", "sur"
+            "blz", "dma", "grn", "skn", "lca", "vin"
         ]
         let southAmerica: Set<String> = [
-            "bra", "arg", "col", "chi", "uru", "ecu", "per", "par", "bol", "ven"
+            "bra", "arg", "col", "chi", "uru", "ecu", "per", "par", "bol", "ven", "guy", "sur"
         ]
-        let oceania: Set<String> = ["nzl", "fij", "png", "sol", "van", "samoa", "tah", "cal"]
+        let oceania: Set<String> = ["aus", "nzl", "fij", "png", "sol", "van", "samoa", "tah", "cal"]
         if europe.contains(prefix) { return "欧洲" }
         if asia.contains(prefix) { return "亚洲" }
         if africa.contains(prefix) { return "非洲" }
