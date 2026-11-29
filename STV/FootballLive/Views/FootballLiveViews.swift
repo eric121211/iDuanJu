@@ -1151,7 +1151,10 @@ struct FootballMatchDetailView: View {
         if detail.commentary.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
             tabs.append(.commentary)
         }
-        if !detail.players.isEmpty { tabs.append(.lineup) }
+        let hasFormation = detail.teamStatistics.contains {
+            !($0.formation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        }
+        if !detail.players.isEmpty || hasFormation { tabs.append(.lineup) }
         return tabs
     }
 
@@ -1192,9 +1195,7 @@ struct FootballMatchDetailView: View {
                                     !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                 })
                             case .lineup:
-                                if !detail.players.isEmpty {
-                                    playersSection(detail.players, teams: detail.teamStatistics)
-                                }
+                                playersSection(detail.players, teams: detail.teamStatistics)
                             }
 
                             if let venue = detail.venueName {
@@ -1735,6 +1736,10 @@ struct FootballMatchDetailView: View {
         let awayFormation = teams.first { $0.teamID == currentMatch.awayTeam.id }?.formation
         let homeStarters = homePlayers.filter { $0.isStarter == true }
         let awayStarters = awayPlayers.filter { $0.isStarter == true }
+        let homeUnmapped = homeStarters.filter { formationRole($0.position) == nil }.count
+        let awayUnmapped = awayStarters.filter { formationRole($0.position) == nil }.count
+        let hasFormation = !(homeFormation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ||
+            !(awayFormation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
 
         return VStack(alignment: .leading, spacing: 12) {
             Text("阵容与球员").font(.headline)
@@ -1753,7 +1758,26 @@ struct FootballMatchDetailView: View {
                         homeFormation: homeFormation,
                         awayFormation: awayFormation
                     )
+                    if homeUnmapped + awayUnmapped > 0 {
+                        Label("有\(homeUnmapped + awayUnmapped) 名首发球员的位置暂缺，未在球场图中定位；完整名单仍保留在下方。", systemImage: "info.circle")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
+            } else if hasFormation {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("阵型信息").font(.subheadline.weight(.semibold))
+                    HStack(alignment: .top, spacing: 12) {
+                        formationInfoColumn(currentMatch.homeTeam, formation: homeFormation)
+                        formationInfoColumn(currentMatch.awayTeam, formation: awayFormation)
+                    }
+                    Text("接口暂未返回首发球员名单，暂不绘制球场站位。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
 
             if !homePlayers.isEmpty || !awayPlayers.isEmpty {
@@ -1761,12 +1785,31 @@ struct FootballMatchDetailView: View {
                     playerTeamColumn(currentMatch.homeTeam, players: homePlayers)
                     playerTeamColumn(currentMatch.awayTeam, players: awayPlayers)
                 }
+            } else {
+                Text("暂无球员名单")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 22)
+                    .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             if !unassigned.isEmpty {
                 Text("其他球员").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 ForEach(unassigned) { playerRow($0) }
             }
         }
+    }
+
+    private func formationInfoColumn(_ team: FootballLiveTeam, formation: String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(team.shortName ?? team.name)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+            Text(formation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? formation! : "阵型未提供")
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func formationPitch(
