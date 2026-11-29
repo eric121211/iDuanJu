@@ -966,17 +966,37 @@ struct FootballMatchDetailView: View {
         }
         .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
-        // 详情页不创建独立导航栏；滚动后只在顶部覆盖精简比分卡片。
-        .overlay(alignment: .top) {
-            if isScoreHeaderCompact {
-                compactScoreHeader
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity)
-                    .background(.ultraThinMaterial)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .zIndex(2)
+        // 详情页使用模块内自定义返回栏：返回按钮清空赛事 Stack，
+        // 播放器仍作为详情页之上的下一层 Route，播放器自身返回自然回到本详情页。
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 10) {
+                Button {
+                    appNavigationPath.wrappedValue = NavigationPath()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 15, weight: .semibold))
+                        Text("赛事")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .foregroundStyle(Color.accentColor)
+                    .frame(minHeight: 40)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("返回赛事首页")
+                .accessibilityIdentifier("football.detail.backToHome")
+                Spacer(minLength: 8)
+                if isScoreHeaderCompact {
+                    compactScoreHeader
+                        .frame(maxWidth: .infinity)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background(.ultraThinMaterial)
+            .zIndex(2)
         }
         .toolbar(.hidden, for: .navigationBar)
         .refreshable {
