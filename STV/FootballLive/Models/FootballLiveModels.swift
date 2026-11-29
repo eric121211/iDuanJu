@@ -108,3 +108,33 @@ enum FootballLiveDateParser {
         return standard.date(from: value)
     }
 }
+
+/// User-facing kickoff formatting follows the device's current timezone.
+/// The stored Date remains an absolute instant; only its presentation changes.
+enum FootballLiveDateFormatter {
+    static func string(
+        from date: Date?,
+        dateStyle: DateFormatter.Style = .medium,
+        timeStyle: DateFormatter.Style = .short,
+        locale: Locale = .autoupdatingCurrent,
+        timeZone: TimeZone = .autoupdatingCurrent
+    ) -> String? {
+        guard let date else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = timeZone
+        formatter.dateStyle = dateStyle
+        formatter.timeStyle = timeStyle
+        return formatter.string(from: date)
+    }
+
+    /// Stable pattern formatter for tests and machine-facing date values.
+    static func string(from date: Date?, pattern: String, timeZone: TimeZone) -> String? {
+        guard let date else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = pattern
+        return formatter.string(from: date)
+    }
+}
