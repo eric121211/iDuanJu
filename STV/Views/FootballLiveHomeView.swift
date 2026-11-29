@@ -113,6 +113,7 @@ struct FootballLiveHomeView: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("赛事中心").navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
         .onAppear {
             scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
             scheduler.setForeground(scenePhase == .active)
