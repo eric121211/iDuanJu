@@ -195,22 +195,31 @@ enum ESPNFootballDetailMapper {
             } else {
                 teamMap[teamID]?.formation = roster.formation
             }
-            let rosterPlayers = (roster.players?.isEmpty == false ? roster.players : roster.athletes) ?? []
+            let rosterPlayers = [roster.roster, roster.players, roster.athletes]
+                .compactMap { $0 }
+                .first(where: { !$0.isEmpty }) ?? []
             for row in rosterPlayers {
                 guard let athlete = row.athlete,
                       let name = athlete.displayName ?? athlete.fullName else { continue }
                 let playerID = athlete.id ?? "\(teamID)-\(name)"
                 if var existing = playerMap[playerID] {
-                    existing.isStarter = row.starter
-                    if existing.position == nil { existing.position = row.position?.displayName ?? row.position?.abbreviation }
+                    if let starter = row.starter { existing.isStarter = starter }
+                    if existing.position == nil {
+                        existing.position = row.position?.displayName ?? row.position?.abbreviation
+                            ?? athlete.position?.displayName ?? athlete.position?.abbreviation
+                    }
                     if existing.jersey == nil { existing.jersey = row.jersey ?? athlete.jersey }
+                    existing.formationPlace = row.formationPlace ?? existing.formationPlace
+                    existing.subbedIn = row.subbedIn ?? existing.subbedIn
+                    existing.subbedOut = row.subbedOut ?? existing.subbedOut
                     playerMap[playerID] = existing
                 } else {
                     playerOrder.append(playerID)
                     playerMap[playerID] = FootballLivePlayerDetail(
                         id: playerID, name: name, teamID: teamID,
                         position: row.position?.displayName ?? row.position?.abbreviation ?? athlete.position?.displayName,
-                        jersey: row.jersey ?? athlete.jersey, statistics: [], isStarter: row.starter
+                        jersey: row.jersey ?? athlete.jersey, statistics: [], isStarter: row.starter,
+                        formationPlace: row.formationPlace, subbedIn: row.subbedIn, subbedOut: row.subbedOut
                     )
                 }
             }
