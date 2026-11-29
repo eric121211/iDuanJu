@@ -158,7 +158,8 @@ enum ESPNFootballDetailMapper {
             } else {
                 teamMap[teamID]?.formation = roster.formation
             }
-            for row in roster.players ?? roster.athletes ?? [] {
+            let rosterPlayers = (roster.players?.isEmpty == false ? roster.players : roster.athletes) ?? []
+            for row in rosterPlayers {
                 guard let athlete = row.athlete,
                       let name = athlete.displayName ?? athlete.fullName else { continue }
                 let playerID = athlete.id ?? "\(teamID)-\(name)"
@@ -178,7 +179,7 @@ enum ESPNFootballDetailMapper {
             }
         }
 
-        let sourceEvents = dto.keyEvents ?? dto.plays ?? []
+        let sourceEvents = (dto.keyEvents?.isEmpty == false ? dto.keyEvents : dto.plays) ?? []
         let events = sourceEvents.enumerated().compactMap { index, play -> FootballLiveEvent? in
             let description = play.text ?? play.type?.text ?? play.type?.name
             guard let description, !description.isEmpty else { return nil }

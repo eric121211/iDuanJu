@@ -94,7 +94,7 @@ struct FootballLiveHomeView: View {
                     ProgressView("正在加载赛事…").frame(maxWidth: .infinity).padding(.vertical, 48)
                 } else if visibleMatches.isEmpty {
                     VStack(spacing: 10) {
-                        Image(systemName: "soccerball").font(.system(size: 36)).foregroundStyle(.tertiary)
+                        Image(systemName: "sportscourt.fill").font(.system(size: 36)).foregroundStyle(.tertiary)
                         Text("当天暂无赛事数据").font(.headline)
                         Text("可以切换联赛或日期查看赛程").font(.footnote).foregroundStyle(.secondary)
                         Button("重新加载") { refresh(force: true) }
@@ -283,7 +283,7 @@ struct FootballMatchDetailView: View {
                         Label("现场观众：\(attendance.formatted())", systemImage: "person.2").font(.footnote).foregroundStyle(.secondary)
                     }
                     if !detail.officials.isEmpty {
-                        Label("裁判：\(detail.officials.joined(separator: "、"))", systemImage: "person.text.rectangle").font(.footnote).foregroundStyle(.secondary)
+                        Label("裁判：\(detail.officials.joined(separator: "、"))", systemImage: "person.fill").font(.footnote).foregroundStyle(.secondary)
                     }
                     Text("详情接收于 \(detail.receivedAt.formatted(date: .omitted, time: .shortened))")
                         .font(.caption2).foregroundStyle(.tertiary)
@@ -423,7 +423,7 @@ struct FootballMatchDetailView: View {
 
     private func eventIcon(_ kind: FootballLiveEventKind) -> String {
         switch kind {
-        case .goal: "soccerball"
+        case .goal: "sportscourt.fill"
         case .ownGoal: "arrow.uturn.backward"
         case .yellowCard, .redCard: "rectangle.fill"
         case .substitution: "arrow.left.arrow.right"
