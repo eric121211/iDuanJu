@@ -57,8 +57,13 @@ struct ESPNFootballDetailDTO: Decodable {
             starter = try? container.decode(Bool.self, forKey: .starter)
             position = try? container.decode(Position.self, forKey: .position)
             jersey = try? container.decode(String.self, forKey: .jersey)
-            formationPlace = (try? container.decode(Int.self, forKey: .formationPlace))
-                ?? (try? container.decode(String.self, forKey: .formationPlace)).flatMap(Int.init)
+            if let number = try? container.decode(Int.self, forKey: .formationPlace) {
+                formationPlace = number
+            } else if let string = try? container.decode(String.self, forKey: .formationPlace) {
+                formationPlace = Int(string)
+            } else {
+                formationPlace = nil
+            }
             subbedIn = Self.decodeSubstitutionFlag(from: container, forKey: .subbedIn)
             subbedOut = Self.decodeSubstitutionFlag(from: container, forKey: .subbedOut)
         }
