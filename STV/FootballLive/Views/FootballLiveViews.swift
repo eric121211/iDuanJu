@@ -1900,11 +1900,21 @@ struct FootballMatchDetailView: View {
         isHome: Bool,
         size: CGSize
     ) -> [(player: FootballLivePlayerDetail, point: CGPoint)] {
+        func ordered(_ role: Int) -> [FootballLivePlayerDetail] {
+            players.filter { formationRole($0.position) == role }.sorted {
+                switch ($0.formationPlace, $1.formationPlace) {
+                case let (left?, right?) where left != right: return left < right
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: return $0.name.localizedCompare($1.name) == .orderedAscending
+                }
+            }
+        }
         let groups: [(String, [FootballLivePlayerDetail])] = [
-            ("goalkeeper", players.filter { formationRole($0.position) == 0 }),
-            ("defender", players.filter { formationRole($0.position) == 1 }),
-            ("midfielder", players.filter { formationRole($0.position) == 2 }),
-            ("forward", players.filter { formationRole($0.position) == 3 })
+            ("goalkeeper", ordered(0)),
+            ("defender", ordered(1)),
+            ("midfielder", ordered(2)),
+            ("forward", ordered(3))
         ]
         let xFractions: [CGFloat] = isHome ? [0.11, 0.23, 0.33, 0.42] : [0.89, 0.77, 0.67, 0.58]
         var result: [(player: FootballLivePlayerDetail, point: CGPoint)] = []
@@ -1999,8 +2009,15 @@ struct FootballMatchDetailView: View {
                 }
                 Text(player.name).font(.caption.weight(.semibold)).lineLimit(2)
             }
-            if let position = player.position, !position.isEmpty {
-                Text(position).font(.caption2).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                if let position = player.position, !position.isEmpty {
+                    Text(position).font(.caption2).foregroundStyle(.secondary)
+                }
+                if player.subbedOut == true {
+                    Text("已换下").font(.caption2.weight(.medium)).foregroundStyle(.orange)
+                } else if player.subbedIn == true {
+                    Text("已换入").font(.caption2.weight(.medium)).foregroundStyle(.blue)
+                }
             }
             if !player.statistics.isEmpty {
                 Text(player.statistics.joined(separator: " · "))
