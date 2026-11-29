@@ -1,16 +1,23 @@
 import SwiftUI
 
-private struct FootballLeagueOption: Identifiable, Hashable {
+struct FootballLeagueOption: Identifiable, Hashable, Codable, Sendable {
     let slug: String
     let name: String
     let region: String
+    let abbreviation: String?
     var id: String { slug }
+
+    init(slug: String, name: String, region: String, abbreviation: String? = nil) {
+        self.slug = slug
+        self.name = name
+        self.region = region
+        self.abbreviation = abbreviation
+    }
 }
 
 private enum FootballLeagueCatalog {
-    // ESPN scoreboard league slugs. 中国顶级联赛使用 ESPN 的 chn.1 标识；
-    // 若 ESPN 当前赛季未提供数据，页面会正常显示暂无赛事，不影响其他联赛。
-    static let all: [FootballLeagueOption] = [
+    // Offline fallback only. The live catalog is loaded from ESPN Core API.
+    static let fallback: [FootballLeagueOption] = [
         .init(slug: "eng.1", name: "英超", region: "欧洲"),
         .init(slug: "esp.1", name: "西甲", region: "欧洲"),
         .init(slug: "ger.1", name: "德甲", region: "欧洲"),
@@ -20,7 +27,7 @@ private enum FootballLeagueCatalog {
         .init(slug: "uefa.europa", name: "欧联", region: "洲际赛事"),
         .init(slug: "fifa.world", name: "世界杯", region: "国家队"),
         .init(slug: "usa.1", name: "美职联", region: "美洲"),
-        .init(slug: "chn.1", name: "中超（待验证）", region: "亚洲")
+        .init(slug: "chn.1", name: "Chinese Super League", region: "亚洲 / 大洋洲")
     ]
 
     static let defaultEnabled = [
@@ -39,12 +46,14 @@ struct FootballLiveHomeView: View {
     @State private var datePickerDraft = Calendar.current.startOfDay(for: Date())
     @State private var isDatePickerPresented = false
     @State private var isLeagueManagerPresented = false
+    @State private var leagueOptions = FootballLeagueCatalog.fallback
+    @State private var hasLoadedLeagueCatalog = false
     @AppStorage("football.live.enabledLeagueSlugs")
     private var enabledLeagueSlugs = FootballLeagueCatalog.defaultEnabled.joined(separator: ",")
 
     private var leagues: [FootballLeagueOption] {
         let enabled = Set(enabledLeagueSlugs.split(separator: ",").map(String.init))
-        return FootballLeagueCatalog.all.filter { enabled.contains($0.slug) }
+        return leagueOptions.filter { enabled.contains($0.slug) }
     }
 
     init() {
@@ -198,10 +207,11 @@ struct FootballLiveHomeView: View {
         }
         .sheet(isPresented: $isLeagueManagerPresented) {
             FootballLeagueManagerView(
-                options: FootballLeagueCatalog.all,
+                options: leagueOptions,
                 enabledSlugs: $enabledLeagueSlugs
             )
         }
+        .task { await loadLeagueCatalog() }
         .onAppear {
             scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
             scheduler.setForeground(scenePhase == .active)
@@ -237,6 +247,27 @@ struct FootballLiveHomeView: View {
 
     private func reloadSelection() {
         scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
+    }
+
+    private func loadLeagueCatalog() async {
+        guard !hasLoadedLeagueCatalog else { return }
+        hasLoadedLeagueCatalog = true
+        do {
+            let loaded = try await ESPNFootballProvider().fetchLeagueCatalog()
+            guard !loaded.isEmpty else { return }
+            leagueOptions = loaded
+            let known = Set(loaded.map(\\.slug))
+            let enabled = enabledLeagueSlugs.split(separator: ",").map(String.init).filter { known.contains($0) }
+            if enabled.isEmpty {
+                enabledLeagueSlugs = FootballLeagueCatalog.defaultEnabled.filter { known.contains($0) }.joined(separator: ",")
+            } else {
+                enabledLeagueSlugs = enabled.joined(separator: ",")
+            }
+            if selectedLeague != "all", !known.contains(selectedLeague) { selectedLeague = "all" }
+            scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
+        } catch {
+            // Keep the last-known/offline catalog when ESPN directory is unavailable.
+        }
     }
 
 }
