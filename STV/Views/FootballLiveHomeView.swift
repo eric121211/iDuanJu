@@ -555,84 +555,82 @@ private struct FootballMatchCard: View {
     }
 
     private var recentEvents: [FootballLiveEvent] {
-        match.events
+        Array(match.events
             .sorted { ($0.elapsedSeconds ?? -1) > ($1.elapsedSeconds ?? -1) }
-            .prefix(2)
-            .map { $0 }
+            .prefix(3))
+    }
+
+    private var comparableStatistics: [(name: String, home: String, away: String)] {
+        Array(match.homeStatistics.compactMap { home in
+            guard let away = match.awayStatistics.first(where: { $0.name == home.name }) else {
+                return nil
+            }
+            return (name: home.name, home: home.displayValue, away: away.displayValue)
+        }.prefix(2))
+    }
+
+    private var kickoffLabel: String {
+        FootballLiveDateFormatter.string(
+            from: match.kickoffAt,
+            pattern: "MM-dd HH:mm",
+            timeZone: .autoupdatingCurrent
+        ) ?? "开赛时间待定"
     }
 
     var body: some View {
-        VStack(spacing: 11) {
-            HStack(spacing: 7) {
-                competitionLogo
-                Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                HStack(spacing: 5) {
-                    if isLive {
-                        Circle().fill(Color.red).frame(width: 6, height: 6)
-                    }
-                    Text(statusText(match))
-                        .font(.caption.weight(.bold))
-                        .monospacedDigit()
-                }
-                .foregroundStyle(statusColor)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(statusColor.opacity(0.10), in: Capsule())
-            }
+        VStack(spacing: 12) {
+            competitionHeader
 
             HStack(alignment: .center, spacing: 8) {
                 teamColumn(match.homeTeam)
 
-                VStack(spacing: 5) {
+                VStack(spacing: 6) {
                     if match.state == .scheduled {
                         Text("VS")
-                            .font(.system(size: 21, weight: .bold, design: .rounded))
+                            .font(.system(size: 22, weight: .bold, design: .rounded))
                             .foregroundStyle(.tertiary)
                         Text(FootballLiveDateFormatter.string(
                             from: match.kickoffAt,
                             pattern: "HH:mm",
                             timeZone: .autoupdatingCurrent
                         ) ?? "待定")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                            .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
                     } else {
-                        HStack(spacing: 7) {
+                        HStack(spacing: 8) {
                             Text(match.homeScore.map(String.init) ?? "–")
                             Text(":").foregroundStyle(.tertiary)
                             Text(match.awayScore.map(String.init) ?? "–")
                         }
-                        .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
+                        .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(.primary)
-                        Text(match.displayClock ?? statusText(match))
-                            .font(.caption2.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(isLive ? Color.red : Color.secondary)
+                        Text(statusText(match))
+                            .font(.caption.weight(.bold))
+                            .monospacedDigit()
+                            .foregroundStyle(statusColor)
                     }
                 }
-                .frame(minWidth: 76)
+                .frame(minWidth: 82)
 
                 teamColumn(match.awayTeam)
             }
+            .padding(.vertical, 2)
 
             if !recentEvents.isEmpty {
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 7) {
                     ForEach(recentEvents) { event in
-                        HStack(spacing: 6) {
+                        HStack(spacing: 7) {
                             Image(systemName: eventSymbol(event.kind))
-                                .font(.caption2.weight(.semibold))
+                                .font(.caption.weight(.semibold))
                                 .foregroundStyle(eventColor(event.kind))
-                                .frame(width: 14)
-                            Text(event.displayClock ?? "")
-                                .font(.caption2.monospacedDigit())
+                                .frame(width: 15)
+                            Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)'"} ?? "—")
+                                .font(.caption2.monospacedDigit().weight(.semibold))
                                 .foregroundStyle(.secondary)
-                                .frame(minWidth: 28, alignment: .leading)
-                            Text(event.playerNames.joined(separator: ", ").isEmpty
-                                 ? (event.description ?? eventFallback(event.kind))
-                                 : event.playerNames.joined(separator: ", "))
-                                .font(.caption2)
+                                .frame(minWidth: 30, alignment: .leading)
+                            Text(eventSummary(event))
+                                .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                             Spacer(minLength: 0)
@@ -641,23 +639,99 @@ private struct FootballMatchCard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 2)
-            } else if let venue = match.venueName, !venue.isEmpty {
-                HStack(spacing: 5) {
+            }
+
+            if !comparableStatistics.isEmpty {
+                VStack(spacing: 7) {
+                    ForEach(comparableStatistics.indices, id: \.self) { index in
+                        let stat = comparableStatistics[index]
+                        HStack(spacing: 8) {
+                            Text(stat.home)
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .frame(minWidth: 34, alignment: .leading)
+                            GeometryReader { geometry in
+                                HStack(spacing: 3) {
+                                    Capsule().fill(Color.accentColor.opacity(0.85))
+                                        .frame(width: geometry.size.width * 0.5, height: 4)
+                                    Capsule().fill(Color.secondary.opacity(0.25))
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 4)
+                                }
+                            }
+                            .frame(height: 4)
+                            Text(stat.name)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .frame(minWidth: 66)
+                            Text(stat.away)
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .frame(minWidth: 34, alignment: .trailing)
+                        }
+                    }
+                }
+                .padding(.top, 1)
+            }
+
+            HStack(spacing: 6) {
+                Image(systemName: "calendar")
+                Text(kickoffLabel)
+                if let venue = match.venueName, !venue.isEmpty {
+                    Text("·")
                     Image(systemName: "mappin")
                     Text([venue, match.venueCity].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         .lineLimit(1)
-                    Spacer(minLength: 0)
                 }
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+                Spacer(minLength: 0)
             }
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 13)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+        .padding(.horizontal, 15)
+        .padding(.vertical, 14)
+        .background {
+            RoundedRectangle(cornerRadius: 19, style: .continuous)
+                .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                .overlay(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [statusColor.opacity(isLive ? 0.10 : 0.045), .clear],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                }
+        }
         .overlay {
-            RoundedRectangle(cornerRadius: 17, style: .continuous)
-                .strokeBorder(isLive ? Color.red.opacity(0.22) : Color.primary.opacity(0.055), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 19, style: .continuous)
+                .strokeBorder(isLive ? Color.red.opacity(0.24) : Color.primary.opacity(0.06), lineWidth: 1)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("football.matchCard.\(match.id)")
+    }
+
+    private var competitionHeader: some View {
+        HStack(spacing: 7) {
+            competitionLogo
+            Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            HStack(spacing: 5) {
+                if isLive {
+                    Circle().fill(Color.red).frame(width: 6, height: 6)
+                }
+                Text(statusText(match))
+                    .font(.caption.weight(.bold))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(statusColor)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(statusColor.opacity(0.10), in: Capsule())
         }
     }
 
@@ -669,7 +743,7 @@ private struct FootballMatchCard: View {
             } placeholder: {
                 Image(systemName: "trophy").foregroundStyle(.tertiary)
             }
-            .frame(width: 17, height: 17)
+            .frame(width: 18, height: 18)
         } else {
             Image(systemName: "trophy")
                 .font(.caption)
@@ -685,20 +759,29 @@ private struct FootballMatchCard: View {
                 } placeholder: {
                     Image(systemName: "shield.fill").foregroundStyle(.tertiary)
                 }
-                .frame(width: 39, height: 39)
+                .frame(width: 42, height: 42)
             } else {
                 Image(systemName: "shield.fill")
-                    .font(.system(size: 30))
+                    .font(.system(size: 31))
                     .foregroundStyle(.tertiary)
-                    .frame(width: 39, height: 39)
+                    .frame(width: 42, height: 42)
             }
             Text(team.shortName ?? team.name)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
-                .minimumScaleFactor(0.82)
+                .minimumScaleFactor(0.78)
                 .foregroundStyle(.primary)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func eventSummary(_ event: FootballLiveEvent) -> String {
+        let names = event.playerNames.joined(separator: ", ")
+        let description = event.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !names.isEmpty && !description.isEmpty { return names + " · " + description }
+        if !names.isEmpty { return names }
+        if !description.isEmpty { return description }
+        return eventFallback(event.kind)
     }
 
     private func eventSymbol(_ kind: FootballLiveEventKind) -> String {
