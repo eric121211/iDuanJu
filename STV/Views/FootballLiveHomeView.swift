@@ -1420,6 +1420,18 @@ struct FootballMatchDetailView: View {
         }
     }
 
+    private func eventFallback(_ kind: FootballLiveEventKind) -> String {
+        switch kind {
+        case .goal: "进球"
+        case .ownGoal: "乌龙球"
+        case .penalty: "点球"
+        case .yellowCard: "黄牌"
+        case .redCard: "红牌"
+        case .substitution: "换人"
+        case .other: "比赛事件"
+        }
+    }
+
     private func commentarySection(_ items: [FootballLiveCommentary]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("文字直播").font(.headline)
