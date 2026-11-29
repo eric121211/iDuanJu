@@ -187,17 +187,27 @@ private struct FootballMatchCard: View {
             }
             HStack(spacing: 10) {
                 teamColumn(match.homeTeam)
-                VStack(spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(match.homeScore.map(String.init) ?? "–")
-                        Text(":").foregroundStyle(.tertiary)
-                        Text(match.awayScore.map(String.init) ?? "–")
+                VStack(spacing: 5) {
+                    if match.state == .scheduled {
+                        Text("未开始")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(match.kickoffAt?.formatted(date: .abbreviated, time: .shortened) ?? "开赛时间待定")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    } else {
+                        HStack(spacing: 8) {
+                            Text(match.homeScore.map(String.init) ?? "–")
+                            Text(":").foregroundStyle(.tertiary)
+                            Text(match.awayScore.map(String.init) ?? "–")
+                        }
+                        .font(.system(size: 27, weight: .bold, design: .rounded).monospacedDigit())
+                        Text(match.displayClock ?? match.kickoffAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "时间待定")
+                            .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                     }
-                    .font(.system(size: 27, weight: .bold, design: .rounded).monospacedDigit())
-                    Text(match.displayClock ?? match.kickoffAt.map { $0.formatted(date: .omitted, time: .shortened) } ?? "时间待定")
-                        .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                .frame(minWidth: 78)
+                .frame(minWidth: 90)
                 teamColumn(match.awayTeam)
             }
             if let venue = match.venueName {
@@ -289,25 +299,22 @@ struct FootballMatchDetailView: View {
                             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
                         }
                         if let detail {
-                            detailTabPicker(detail)
-                            Group {
-                                switch selectedDetailTab {
-                                case .events:
-                                    if detail.events.isEmpty {
-                                        emptyDetailCard("暂无比赛事件", subtitle: "进球、红黄牌和换人事件会显示在这里")
-                                    } else { eventsSection(detail.events) }
-                                case .commentary:
-                                    if detail.commentary.isEmpty {
-                                        emptyDetailCard("暂无文字直播", subtitle: "数据源暂未提供逐分钟文字解说")
-                                    } else { commentarySection(detail.commentary) }
-                                case .statistics:
-                                    if detail.teamStatistics.isEmpty && detail.players.isEmpty {
-                                        emptyDetailCard("暂无技术统计", subtitle: "球队和球员统计将在数据源提供后显示")
-                                    } else {
-                                        VStack(alignment: .leading, spacing: 12) {
-                                            if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
-                                            if !detail.players.isEmpty { playersSection(detail.players) }
-                                        }
+                            if currentMatch.state == .scheduled {
+                                scheduledStatisticsContent(detail)
+                            } else {
+                                detailTabPicker(detail)
+                                Group {
+                                    switch selectedDetailTab {
+                                    case .events:
+                                        if detail.events.isEmpty {
+                                            emptyDetailCard("暂无比赛事件", subtitle: "进球、红黄牌和换人事件会显示在这里")
+                                        } else { eventsSection(detail.events) }
+                                    case .commentary:
+                                        if detail.commentary.isEmpty {
+                                            emptyDetailCard("暂无文字直播", subtitle: "数据源暂未提供逐分钟文字解说")
+                                        } else { commentarySection(detail.commentary) }
+                                    case .statistics:
+                                        statisticsContent(detail)
                                     }
                                 }
                             }
@@ -464,6 +471,29 @@ struct FootballMatchDetailView: View {
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.primary.opacity(0.04)))
     }
 
+    private func scheduledStatisticsContent(_ detail: FootballLiveMatchDetail) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("赛前技术统计").font(.headline)
+                Spacer()
+                Text("开赛前数据").font(.caption2).foregroundStyle(.secondary)
+            }
+            statisticsContent(detail)
+        }
+    }
+
+    @ViewBuilder
+    private func statisticsContent(_ detail: FootballLiveMatchDetail) -> some View {
+        if detail.teamStatistics.isEmpty && detail.players.isEmpty {
+            emptyDetailCard("暂无技术统计", subtitle: "球队和球员统计将在数据源提供后显示")
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
+                if !detail.players.isEmpty { playersSection(detail.players) }
+            }
+        }
+    }
+
     private func detailTabPicker(_ detail: FootballLiveMatchDetail) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -531,17 +561,28 @@ struct FootballMatchDetailView: View {
     private var scoreHeader: some View {
         HStack(spacing: 8) {
             teamHeader(currentMatch.homeTeam)
-            VStack(spacing: 3) {
+            VStack(spacing: 4) {
                 Text(currentMatch.competition.name)
                     .font(.caption2.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
-                Text("\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
-                    .font(.system(size: 25, weight: .bold, design: .rounded).monospacedDigit())
-                    .minimumScaleFactor(0.8).lineLimit(1)
-                Text(currentMatch.displayClock ?? statusName(currentMatch.state))
-                    .font(.caption.weight(.semibold)).foregroundStyle(
-                        [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.red : Color.secondary
-                    )
-                    .lineLimit(1)
+                if currentMatch.state == .scheduled {
+                    Text("未开始")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(currentMatch.kickoffAt?.formatted(date: .complete, time: .shortened) ?? "开赛时间待定")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                } else {
+                    Text("\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
+                        .font(.system(size: 25, weight: .bold, design: .rounded).monospacedDigit())
+                        .minimumScaleFactor(0.8).lineLimit(1)
+                    Text(currentMatch.displayClock ?? statusName(currentMatch.state))
+                        .font(.caption.weight(.semibold)).foregroundStyle(
+                            [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.red : Color.secondary
+                        )
+                        .lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity)
             teamHeader(currentMatch.awayTeam)
