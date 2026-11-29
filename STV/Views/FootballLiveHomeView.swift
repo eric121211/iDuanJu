@@ -242,7 +242,9 @@ struct FootballLiveHomeView: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationBarBackButtonHidden(true)
+        .navigationBarHidden(true)
         .toolbar(.hidden, for: .navigationBar)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .sheet(isPresented: $isLeagueManagerPresented) {
             FootballLeagueManagerView(
                 options: leagueOptions,
@@ -467,7 +469,7 @@ private struct FootballMatchCard: View {
                         Text(match.displayClock ?? statusText(match))
                             .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                     }
-                    Text(FootballLiveDateFormatter.string(from: match.kickoffAt, dateStyle: .medium, timeStyle: .short) ?? "开赛时间待定")
+                    Text(FootballLiveDateFormatter.string(from: match.kickoffAt, pattern: "yyyy-MM-dd HH:mm", timeZone: .autoupdatingCurrent) ?? "开赛时间待定")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -547,25 +549,6 @@ struct FootballMatchDetailView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
-                HStack(spacing: 12) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 34, height: 34)
-                            .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("返回赛事列表")
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("比赛详情").font(.headline)
-                        Text(FootballLeagueOption.localizedName(for: currentMatch.leagueSlug, fallback: currentMatch.competition.name)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 6)
-
                 Section {
                     VStack(alignment: .leading, spacing: 16) {
                         if store.detailLoadingIDs.contains(currentMatch.providerEventID) && detail == nil {
@@ -581,6 +564,7 @@ struct FootballMatchDetailView: View {
                             .frame(maxWidth: .infinity).padding(16)
                             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
                         }
+                        liveSourceSection
                         if let detail {
                             detailContent(detail)
                             if let venue = detail.venueName {
@@ -595,7 +579,6 @@ struct FootballMatchDetailView: View {
                             Text("详情更新于 \(detail.receivedAt.formatted(date: .omitted, time: .shortened))")
                                 .font(.caption2).foregroundStyle(.tertiary)
                         }
-                        liveSourceSection
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 28)
@@ -893,7 +876,7 @@ struct FootballMatchDetailView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle([.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.red : Color.secondary)
                     if currentMatch.state == .scheduled {
-                        Text(FootballLiveDateFormatter.string(from: currentMatch.kickoffAt, dateStyle: .full, timeStyle: .short) ?? "开赛时间待定")
+                        Text(FootballLiveDateFormatter.string(from: currentMatch.kickoffAt, pattern: "yyyy-MM-dd HH:mm", timeZone: .autoupdatingCurrent) ?? "开赛时间待定")
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
