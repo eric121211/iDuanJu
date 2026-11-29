@@ -1,0 +1,80 @@
+import XCTest
+@testable import STV
+
+final class FootballLiveMapperTests: XCTestCase {
+    private func decode(_ json: String) throws -> ESPNFootballScoreboardDTO {
+        try JSONDecoder().decode(ESPNFootballScoreboardDTO.self, from: Data(json.utf8))
+    }
+
+    func testMapsScoreClockTeamsCompetitionAndEvents() throws {
+        let payload = try decode(#"""
+        {
+          "leagues":[{"id":"700","name":"English Premier League","abbreviation":"Premier League","season":{"year":2026},"logos":[{"href":"https://cdn.example/league.png"}]}],
+          "events":[{
+            "id":"401879227","date":"2026-11-28T15:00Z",
+            "competitions":[{
+              "status":{"clock":5400.0,"displayClock":"90'+3'","period":2,"type":{"name":"STATUS_FULL_TIME","state":"post","completed":true,"description":"Full Time","detail":"FT"}},
+              "competitors":[
+                {"id":"357","homeAway":"home","score":"3","team":{"id":"357","displayName":"Leeds United","shortDisplayName":"Leeds","abbreviation":"LEE","logo":"https://cdn.example/home.png"},"statistics":[{"name":"possessionPct","abbreviation":"PP","displayValue":"53.7"}]},
+                {"id":"388","homeAway":"away","score":"0","team":{"id":"388","displayName":"Coventry City","shortDisplayName":"Coventry","abbreviation":"COV","logo":"https://cdn.example/away.png"},"statistics":[]}
+              ],
+              "details":[{"type":{"text":"Goal - Header"},"clock":{"value":2398.0,"displayValue":"40'"},"team":{"id":"357"},"scoringPlay":true,"athletesInvolved":[{"displayName":"Player One"}]}],
+              "venue":{"fullName":"Elland Road","address":{"city":"Leeds"}}
+            }]
+          }]
+        }
+        """#)
+        let receivedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let matches = ESPNFootballMapper.map(payload, receivedAt: receivedAt)
+        XCTAssertEqual(matches.count, 1)
+        let match = try XCTUnwrap(matches.first)
+        XCTAssertEqual(match.id, "espn:401879227")
+        XCTAssertEqual(match.competition.name, "English Premier League")
+        XCTAssertEqual(match.homeTeam.name, "Leeds United")
+        XCTAssertEqual(match.awayTeam.name, "Coventry City")
+        XCTAssertEqual(match.homeScore, 3)
+        XCTAssertEqual(match.awayScore, 0)
+        XCTAssertEqual(match.state, .finished)
+        XCTAssertEqual(match.displayClock, "90'+3'")
+        XCTAssertEqual(match.elapsedSeconds, 5400)
+        XCTAssertEqual(match.events.first?.kind, .goal)
+        XCTAssertEqual(match.events.first?.playerNames, ["Player One"])
+        XCTAssertEqual(match.homeStatistics.first?.displayValue, "53.7")
+        XCTAssertEqual(match.venueCity, "Leeds")
+        XCTAssertEqual(match.sourceUpdatedAt, nil, "client receive time must not masquerade as provider update time")
+        XCTAssertEqual(match.receivedAt, receivedAt)
+    }
+
+    func testMissingOrMalformedScoreStaysNilRatherThanZero() throws {
+        let payload = try decode(#"""
+        {"leagues":[{"id":"x","name":"League"}],"events":[{"id":"e1","competitions":[{"status":{"type":{"state":"pre"}},"competitors":[
+          {"homeAway":"home","score":"N/A","team":{"id":"h","displayName":"Home"}},
+          {"homeAway":"away","team":{"id":"a","displayName":"Away"}}
+        ]}]}]}
+        """#)
+        let match = try XCTUnwrap(ESPNFootballMapper.map(payload).first)
+        XCTAssertNil(match.homeScore)
+        XCTAssertNil(match.awayScore)
+        XCTAssertEqual(match.state, .scheduled)
+    }
+
+    func testUnknownProviderStateRemainsUnknown() throws {
+        let payload = try decode(#"""
+        {"leagues":[{"id":"x","name":"League"}],"events":[{"id":"e2","competitions":[{"status":{"type":{"state":"mystery","name":"STATUS_NEW"}},"competitors":[
+          {"homeAway":"home","team":{"id":"h","displayName":"Home"}},
+          {"homeAway":"away","team":{"id":"a","displayName":"Away"}}
+        ]}]}]}
+        """#)
+        let match = try XCTUnwrap(ESPNFootballMapper.map(payload).first)
+        XCTAssertEqual(match.state, .unknown)
+        XCTAssertNil(match.homeScore)
+        XCTAssertNil(match.displayClock)
+    }
+
+    func testFlexibleIntAcceptsStringAndNumber() throws {
+        struct Value: Decodable { var score: FlexibleInt }
+        XCTAssertEqual(try JSONDecoder().decode(Value.self, from: Data(#"{"score":"2"}"#.utf8)).score.value, 2)
+        XCTAssertEqual(try JSONDecoder().decode(Value.self, from: Data(#"{"score":1}"#.utf8)).score.value, 1)
+        XCTAssertNil(try JSONDecoder().decode(Value.self, from: Data(#"{"score":"-"}"#.utf8)).score.value)
+    }
+}
