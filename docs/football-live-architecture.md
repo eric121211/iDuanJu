@@ -471,7 +471,8 @@ Phase 0 在 XCTest 与关键功能人工回归记录补齐前，视为**部分�
 | `STV/FootballLive/Store/FootballLiveStore.swift` | MainActor 赛事状态、加载与刷新协调 |
 | `STV/FootballLive/Cache/FootballLiveCache.swift` | 独立版本化磁盘缓存，比分与详情分开存储 |
 | `STV/FootballLive/Scheduler/FootballLiveScheduler.swift` | 赛事列表刷新调度和单场详情刷新间隔策略 |
-| `STV/Views/FootballLiveHomeView.swift` | 赛事首页、比赛详情和直播线路 UI |
+| `STV/FootballLive/FootballLiveModule.swift` | 赛事模块对主程序公开的入口，接入独立 Tab 导航栈 |
+| `STV/FootballLive/Views/FootballLiveViews.swift` | 赛事首页、比赛详情和直播线路 UI；详情页自行隐藏系统导航栏并保留唯一自定义返回入口 |
 | `STV/Views/RootTabView.swift` | 赛事一级导航入口及显示开关接线 |
 | `STV/Views/ProfileView.swift` | 设置中的赛事中心显示开关 |
 
