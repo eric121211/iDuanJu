@@ -1935,12 +1935,17 @@ struct FootballMatchDetailView: View {
 
     private func formationRole(_ position: String?) -> Int? {
         guard let value = position?.lowercased(), !value.isEmpty else { return nil }
-        if value.contains("goalkeeper") || value.contains("goalie") || value == "keeper" || value == "gk" || value == "g" { return 0 }
+        if value.contains("goalkeeper") || value.contains("goalie") ||
+            ["keeper", "gk", "g"].contains(value) { return 0 }
         if value.contains("defender") || value.contains("defence") || value.contains("defense") ||
-            value.contains("back") || value == "df" || value == "d" { return 1 }
-        if value.contains("midfielder") || value.contains("midfield") || value == "mf" || value == "m" { return 2 }
+            value.contains("back") || ["df", "d", "cb", "lb", "rb", "lwb", "rwb", "fb", "wb"].contains(value) {
+            return 1
+        }
+        if value.contains("midfielder") || value.contains("midfield") ||
+            ["mf", "m", "dm", "cm", "am", "lm", "rm"].contains(value) { return 2 }
         if value.contains("forward") || value.contains("striker") || value.contains("attacker") ||
-            value.contains("winger") || value.contains("att") || value == "fw" || value == "f" { return 3 }
+            value.contains("winger") || value.contains("att") ||
+            ["fw", "f", "st", "cf", "lw", "rw", "ss"].contains(value) { return 3 }
         return nil
     }
 
