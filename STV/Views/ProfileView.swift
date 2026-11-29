@@ -4,6 +4,8 @@ struct ProfileView: View {
     @State private var message: String?
     @State private var showHongguoLogin = false
     @State private var backupBusy: String?
+    @State private var showClearCacheConfirmation = false
+    @State private var isClearingCache = false
     @State private var refreshTick = 0
     @AppStorage("stv.player.hideLandscapeCompactProgress") private var hideLandscapeProgress = false
     @AppStorage("stv.player.skipIntroEnabled") private var skipIntroEnabled = true
@@ -52,11 +54,8 @@ struct ProfileView: View {
                 DSSection("维护", separatorInset: 58) {
                     maintenance("重置红果设备注册", "arrow.counterclockwise") { await HongguoClient.shared.resetDevice(); message = "已重置红果设备" }
                     maintenance("重置黄果访客会话", "person.badge.key") { await HuangguoClient.shared.resetSession(); message = "已清除黄果会话" }
-                    maintenance("清空封面缓存", "photo.stack") { await CoverStore.shared.clear(); message = "封面缓存已清空" }
-                    maintenance("清空播放缓存", "trash") {
-                        await Task.detached { try? FileManager.default.removeItem(at: EpisodePlaybackLoader.cacheDir) }.value
-                        await HongguoClient.shared.clearResolveCache()
-                        message = "播放缓存已清空"
+                    maintenance(isClearingCache ? "正在清空缓存…" : "清空缓存", "trash") {
+                        showClearCacheConfirmation = true
                     }
                 }
                 Text("所有数据由本机直连上游，观看记录和收藏只保存在本机。\n\(Self.versionText)")
@@ -70,6 +69,14 @@ struct ProfileView: View {
         .dsAmbient(cool: true)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showHongguoLogin) { HongguoLoginView() }
+        .confirmationDialog("清空应用缓存？", isPresented: $showClearCacheConfirmation, titleVisibility: .visible) {
+            Button("清空缓存", role: .destructive) {
+                Task { await clearAllCaches() }
+            }
+            Button("取消", role: .cancel) { }
+        } message: {
+            Text("将清理封面、播放、赛事及网络临时缓存，不会删除观看历史、收藏、账号信息或已下载文件。")
+        }
         .dsToast($message, icon: "checkmark.circle.fill", bottom: 16)
     }
 
@@ -80,6 +87,20 @@ struct ProfileView: View {
 
     private func maintenance(_ t: String, _ icon: String, _ action: @escaping () async -> Void) -> some View {
         DSRow(t, icon: icon) { Task { await action() } }
+    }
+
+    private func clearAllCaches() async {
+        guard !isClearingCache else { return }
+        isClearingCache = true
+        defer { isClearingCache = false }
+        await CoverStore.shared.clear()
+        await Task.detached(priority: .utility) {
+            try? FileManager.default.removeItem(at: EpisodePlaybackLoader.cacheDir)
+        }.value
+        await HongguoClient.shared.clearResolveCache()
+        await FootballLiveCache().removeAll()
+        URLCache.shared.removeAllCachedResponses()
+        message = "缓存已清空"
     }
 
     private func exportBackup() async {
