@@ -1,6 +1,38 @@
 import Combine
 import Foundation
 
+/// 赛程数据源抽象：默认使用 jrs33，ESPN 实现保留用于旧测试与回退。
+protocol FootballLiveMatchProviding: Sendable {
+    var liveProviderID: String { get }
+    func fetchMatches(leagueSlugs: [String], date: Date?) async throws -> [FootballLiveMatch]
+}
+
+protocol FootballLiveDetailProviding: Sendable {
+    func fetchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetail
+}
+
+extension ESPNFootballService: FootballLiveMatchProviding {
+    var liveProviderID: String { ESPNFootballProvider.providerID }
+
+    func fetchMatches(leagueSlugs: [String], date: Date?) async throws -> [FootballLiveMatch] {
+        try await fetchScoreboards(leagueSlugs: leagueSlugs, date: date)
+    }
+}
+
+extension ESPNFootballService: FootballLiveDetailProviding {
+    func fetchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetail {
+        try await fetchMatchDetail(leagueSlug: leagueSlug, eventID: eventID)
+    }
+}
+
+extension JRS33FootballService: FootballLiveMatchProviding {
+    var liveProviderID: String { Self.providerID }
+
+    func fetchMatches(leagueSlugs: [String], date: Date?) async throws -> [FootballLiveMatch] {
+        try await self.fetchMatches()
+    }
+}
+
 @MainActor
 final class FootballLiveStore: ObservableObject {
     @Published private(set) var matches: [FootballLiveMatch] = []
@@ -12,19 +44,21 @@ final class FootballLiveStore: ObservableObject {
     @Published private(set) var lastReceivedAt: Date?
     @Published private(set) var isStale = false
 
-    private let service: ESPNFootballService
+    private let service: any FootballLiveMatchProviding
     private let cache: FootballLiveCache
-    private let providerID = ESPNFootballProvider.providerID
     private var generation: UInt64 = 0
     private var refreshTask: Task<Void, Never>?
     private var detailTasks: [String: Task<Void, Never>] = [:]
     private var detailTaskTokens: [String: UUID] = [:]
     private var activeCacheKey: String?
 
-    init(service: ESPNFootballService = ESPNFootballService(), cache: FootballLiveCache = FootballLiveCache()) {
+    init(service: any FootballLiveMatchProviding = JRS33FootballService(),
+         cache: FootballLiveCache = FootballLiveCache()) {
         self.service = service
         self.cache = cache
     }
+
+    private var providerID: String { service.liveProviderID }
 
     func load(leagueSlugs: [String], date: Date? = nil, forceRefresh: Bool = false) async {
         generation &+= 1
@@ -32,11 +66,7 @@ final class FootballLiveStore: ObservableObject {
         refreshTask?.cancel()
         refreshTask = nil
         var seenSlugs = Set<String>()
-        let slugs = leagueSlugs.filter { ESPNFootballProvider.isValidLeagueSlug($0) && seenSlugs.insert($0).inserted }
-        guard !slugs.isEmpty else {
-            matches = []; activeCacheKey = nil; lastReceivedAt = nil; isStale = false; isLoading = false
-            return
-        }
+        let slugs = leagueSlugs.filter { seenSlugs.insert($0).inserted }
         let key = Self.makeCacheKey(slugs: slugs, date: date)
         let queryChanged = activeCacheKey != key
         activeCacheKey = key
@@ -52,17 +82,10 @@ final class FootballLiveStore: ObservableObject {
         let service = self.service
         refreshTask = Task { [weak self] in
             do {
-                let fetched = try await service.fetchScoreboards(leagueSlugs: slugs, date: date)
+                let fetched = try await service.fetchMatches(leagueSlugs: slugs, date: date)
                 try Task.checkCancellation()
                 guard let self, self.generation == requestGeneration, self.activeCacheKey == key else { return }
-                self.matches = fetched.sorted {
-                    switch ($0.kickoffAt, $1.kickoffAt) {
-                    case let (a?, b?): return a < b
-                    case (_?, nil): return true
-                    case (nil, _?): return false
-                    default: return $0.id < $1.id
-                    }
-                }
+                self.matches = Self.sorted(fetched)
                 let now = Date()
                 self.lastReceivedAt = now; self.isStale = false; self.isLoading = false; self.refreshTask = nil
                 await self.cache.write(matches: self.matches, providerID: self.providerID, cacheKey: key,
@@ -78,11 +101,10 @@ final class FootballLiveStore: ObservableObject {
         await refreshTask?.value
     }
 
-    /// The task is registered before the first suspension, so simultaneous callers coalesce.
+    /// jrs33 不提供 ESPN 级别的统计/阵容；保留接口以兼容旧调用。
     func loadDetail(leagueSlug: String, eventID: String, forceRefresh: Bool = false) async {
-        guard ESPNFootballProvider.isValidLeagueSlug(leagueSlug),
-              ESPNFootballProvider.isValidEventID(eventID) else {
-            detailErrors[eventID] = "Invalid match identifier"
+        guard let detailService = service as? FootballLiveDetailProviding else {
+            detailErrors[eventID] = "当前赛事源不提供详情数据"
             return
         }
         let detailFreshnessInterval: TimeInterval = 15 * 60
@@ -95,7 +117,6 @@ final class FootballLiveStore: ObservableObject {
 
         detailLoadingIDs.insert(eventID)
         detailErrors[eventID] = nil
-        let service = self.service
         let cache = self.cache
         let providerID = self.providerID
         let token = UUID()
@@ -113,7 +134,7 @@ final class FootballLiveStore: ObservableObject {
                     }
                 }
                 try Task.checkCancellation()
-                let detail = try await service.fetchMatchDetail(leagueSlug: leagueSlug, eventID: eventID)
+                let detail = try await detailService.fetchDetail(leagueSlug: leagueSlug, eventID: eventID)
                 try Task.checkCancellation()
                 guard let self else { return }
                 self.matchDetails[eventID] = detail; self.detailErrors[eventID] = nil
@@ -167,5 +188,19 @@ final class FootballLiveStore: ObservableObject {
         if matches.contains(where: { [.live, .halftime, .extraTime, .penalties].contains($0.state) }) { return 15 }
         if matches.contains(where: { $0.state == .scheduled }) { return 180 }
         return 900
+    }
+
+    static func sorted(_ matches: [FootballLiveMatch]) -> [FootballLiveMatch] {
+        matches.sorted {
+            let liveA = [.live, .halftime, .extraTime, .penalties].contains($0.state)
+            let liveB = [.live, .halftime, .extraTime, .penalties].contains($1.state)
+            if liveA != liveB { return liveA }
+            switch ($0.kickoffAt, $1.kickoffAt) {
+            case let (a?, b?): return a < b
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return $0.id < $1.id
+            }
+        }
     }
 }

@@ -95,6 +95,14 @@ struct FootballLiveMatch: Codable, Hashable, Identifiable, Sendable {
     var rawStatus: String?
     var sourceUpdatedAt: Date?
     var receivedAt: Date
+
+    // jrs33 公开页面额外提供的字段（ESPN 数据源不填）。
+    var homeHalfScore: Int? = nil
+    var awayHalfScore: Int? = nil
+    var homeCorners: Int? = nil
+    var awayCorners: Int? = nil
+    /// jrs33 播放页 `steam<id>` 中的数字 id，留作备用线路解析。
+    var steamID: String? = nil
 }
 
 enum FootballLiveDateParser {

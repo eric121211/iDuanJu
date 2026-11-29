@@ -36,7 +36,7 @@ final class FootballLiveScheduler {
     private func restartIfNeeded() {
         loopTask?.cancel()
         loopTask = nil
-        guard isVisible, isForeground, !leagueSlugs.isEmpty else {
+        guard isVisible, isForeground else {
             store.cancelPendingRefresh()
             return
         }

@@ -76,25 +76,7 @@ struct FootballLiveHomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedLeague = "all"
     @State private var selectedMatchFilter: FootballMatchListFilter = .all
-    @State private var selectedDate = Calendar.current.startOfDay(for: Date())
-    @State private var datePickerDraft = Calendar.current.startOfDay(for: Date())
-    @State private var isDatePickerPresented = false
-    @State private var isLeagueManagerPresented = false
     @State private var isMatchHeaderCollapsed = false
-    @State private var leagueOptions = FootballLeagueCatalog.fallback
-    @State private var hasLoadedLeagueCatalog = false
-    @AppStorage("football.live.enabledLeagueSlugs")
-    private var enabledLeagueSlugs = FootballLeagueCatalog.defaultEnabled.joined(separator: ",")
-
-    private var leagues: [FootballLeagueOption] {
-        let enabled = Set(enabledLeagueSlugs.split(separator: ",").map(String.init))
-        let fixed = FootballLeagueCatalog.fixedOptions
-        let fixedSlugs = Set(FootballLeagueCatalog.fixedSlugs)
-        let optional = leagueOptions.filter {
-            !fixedSlugs.contains($0.slug) && enabled.contains($0.slug)
-        }
-        return fixed + optional
-    }
 
     init() {
         let store = FootballLiveStore()
@@ -102,33 +84,22 @@ struct FootballLiveHomeView: View {
         _scheduler = State(initialValue: FootballLiveScheduler(store: store))
     }
 
-    private var selectedSlugs: [String] {
-        selectedLeague == "all" ? leagues.map(\.slug) : [selectedLeague]
+    /// jrs33 快照里的中文联赛名直接作为筛选值，不再依赖 ESPN 联赛目录。
+    private var leagues: [FootballLeagueOption] {
+        var seen = Set<String>()
+        return store.matches.compactMap { match in
+            let name = match.competition.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, seen.insert(name).inserted else { return nil }
+            return FootballLeagueOption(slug: name, name: name, region: "")
+        }
     }
 
-    private var queryDate: Date {
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: selectedDate)
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(secondsFromGMT: 0)!
-        return utc.date(from: parts) ?? selectedDate
-    }
-
-    private var dayMatches: [FootballLiveMatch] {
-        FootballLiveStore.matches(onLocalDate: selectedDate, from: store.matches)
-    }
+    private var dayMatches: [FootballLiveMatch] { store.matches }
 
     private var visibleMatches: [FootballLiveMatch] {
-        dayMatches.filter { selectedMatchFilter.includes($0.state) }.sorted {
-            let liveA = [.live, .halftime, .extraTime, .penalties].contains($0.state)
-            let liveB = [.live, .halftime, .extraTime, .penalties].contains($1.state)
-            if liveA != liveB { return liveA }
-            switch ($0.kickoffAt, $1.kickoffAt) {
-            case let (a?, b?): return a < b
-            case (_?, nil): return true
-            case (nil, _?): return false
-            default: return $0.id < $1.id
-            }
-        }
+        dayMatches
+            .filter { selectedLeague == "all" || $0.competition.name == selectedLeague }
+            .filter { selectedMatchFilter.includes($0.state) }
     }
 
     var body: some View {
@@ -159,7 +130,7 @@ struct FootballLiveHomeView: View {
                                 .foregroundStyle(.red)
                         }
                     } else {
-                        Text(selectedDate.formatted(.dateTime.month().day()))
+                        Text("今日")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -181,15 +152,6 @@ struct FootballLiveHomeView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
-                        Button { isLeagueManagerPresented = true } label: {
-                            Image(systemName: "slider.horizontal.3")
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 30, height: 30)
-                                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("联赛管理")
                     }
 
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -212,31 +174,13 @@ struct FootballLiveHomeView: View {
                         }
                     }
 
-                    HStack {
-                        Button { shiftDate(-1) } label: { Image(systemName: "chevron.left") }
-                            .accessibilityLabel("前一天")
+                    HStack(spacing: 6) {
+                        Image(systemName: "calendar")
+                            .font(.caption.weight(.semibold))
+                        Text("今日赛事 · 实时更新")
+                            .font(.subheadline.weight(.semibold))
                         Spacer()
-                        Button {
-                            datePickerDraft = selectedDate
-                            isDatePickerPresented = true
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text(selectedDate.formatted(.dateTime.year().month().day().weekday(.wide)))
-                                    .font(.subheadline.weight(.semibold))
-                                Image(systemName: "calendar")
-                                    .font(.caption.weight(.semibold))
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("选择比赛日期")
-                        .accessibilityHint("打开日历选择其他比赛日期")
-                        Spacer()
-                        Button { shiftDate(1) } label: { Image(systemName: "chevron.right") }
-                            .disabled(Calendar.current.isDateInToday(selectedDate))
-                            .accessibilityLabel("后一天")
                     }
-                    .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 16)
@@ -285,9 +229,9 @@ struct FootballLiveHomeView: View {
                     } else if visibleMatches.isEmpty {
                         VStack(spacing: 10) {
                             Image(systemName: "sportscourt.fill").font(.system(size: 36)).foregroundStyle(.tertiary)
-                            Text(selectedMatchFilter == .all ? "当天暂无赛事数据" : "当前筛选下暂无比赛")
+                            Text(selectedMatchFilter == .all ? "暂无赛事数据" : "当前筛选下暂无比赛")
                                 .font(.headline)
-                            Text(selectedMatchFilter == .all ? "可以切换联赛或日期查看赛程" : "试试切换赛事状态或联赛筛选")
+                            Text(selectedMatchFilter == .all ? "下拉刷新或稍后再试" : "试试切换赛事状态或联赛筛选")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity)
@@ -326,69 +270,18 @@ struct FootballLiveHomeView: View {
                 }
             }
             .refreshable {
-                await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
+                await store.load(leagueSlugs: [], date: nil, forceRefresh: true)
             }
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationBarBackButtonHidden(true)
-        .navigationBarHidden(true)
-        .toolbar(.hidden, for: .navigationBar)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .sheet(isPresented: $isDatePickerPresented) {
-            NavigationView {
-                DatePicker(
-                    "比赛日期",
-                    selection: $datePickerDraft,
-                    displayedComponents: .date
-                )
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-                .padding(.horizontal, 12)
-                .environment(\.calendar, Calendar.current)
-                .environment(\.timeZone, TimeZone.autoupdatingCurrent)
-                .navigationTitle("选择比赛日期")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("取消") { isDatePickerPresented = false }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("确定") {
-                            selectedDate = Calendar.current.startOfDay(for: datePickerDraft)
-                            isDatePickerPresented = false
-                        }
-                    }
-                    ToolbarItem(placement: .bottomBar) {
-                        Button("今天") {
-                            datePickerDraft = Calendar.current.startOfDay(for: Date())
-                        }
-                    }
-                }
-            }
-        }
-        .sheet(isPresented: $isLeagueManagerPresented) {
-            FootballLeagueManagerView(
-                options: leagueOptions,
-                enabledSlugs: $enabledLeagueSlugs,
-                onRefreshCatalog: { await loadLeagueCatalog(forceRefresh: true) }
-            )
-        }
-        .task { await loadLeagueCatalog() }
+        .toolbar(.hidden, for: .navigationBar)
         .onAppear {
-            scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
+            scheduler.configure(leagueSlugs: [], date: nil)
             scheduler.setForeground(scenePhase == .active)
             scheduler.setVisible(true)
         }
         .onDisappear { scheduler.stop() }
-        .onChange(of: selectedLeague) { _ in reloadSelection() }
-        .onChange(of: selectedDate) { _ in reloadSelection() }
-        .onChange(of: enabledLeagueSlugs) { _ in
-            if selectedLeague != "all", !leagues.contains(where: { $0.slug == selectedLeague }) {
-                selectedLeague = "all"
-            } else {
-                reloadSelection()
-            }
-        }
         .onChange(of: scenePhase) { scheduler.setForeground($0 == .active) }
     }
 
@@ -424,49 +317,6 @@ struct FootballLiveHomeView: View {
             .background(Capsule().fill(selected ? Color.accentColor : Color(uiColor: .tertiarySystemGroupedBackground)))
         }
         .buttonStyle(.plain)
-    }
-
-    private func shiftDate(_ offset: Int) {
-        if let date = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) { selectedDate = date }
-    }
-
-    private func reloadSelection() {
-        let slugs = selectedSlugs
-        scheduler.configure(leagueSlugs: slugs, date: queryDate)
-        if slugs.isEmpty {
-            // Clearing every league must also clear the previous query's visible snapshot.
-            Task { await store.load(leagueSlugs: [], date: queryDate) }
-        }
-    }
-
-    private func loadLeagueCatalog(forceRefresh: Bool = false) async {
-        guard forceRefresh || !hasLoadedLeagueCatalog else { return }
-        hasLoadedLeagueCatalog = true
-        do {
-            let loaded = try await ESPNFootballProvider().fetchLeagueCatalog(forceRefresh: forceRefresh)
-            guard !loaded.isEmpty else { return }
-
-            let fixedSlugs = Set(FootballLeagueCatalog.fixedSlugs)
-            leagueOptions = FootballLeagueCatalog.fixedOptions
-                + loaded.filter { !fixedSlugs.contains($0.slug) }
-
-            let known = Set(leagueOptions.map(\.slug))
-            let saved = Set(enabledLeagueSlugs.split(separator: ",").map(String.init))
-                .intersection(known)
-            var normalized = saved.isEmpty
-                ? Set(FootballLeagueCatalog.defaultEnabled).intersection(known)
-                : saved
-            normalized.formUnion(FootballLeagueCatalog.fixedSlugs)
-            enabledLeagueSlugs = leagueOptions
-                .map(\.slug)
-                .filter { normalized.contains($0) }
-                .joined(separator: ",")
-
-            if selectedLeague != "all", !known.contains(selectedLeague) { selectedLeague = "all" }
-            scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
-        } catch {
-            // Keep the last-known/offline catalog when ESPN directory is unavailable.
-        }
     }
 
 }
@@ -947,8 +797,8 @@ struct FootballMatchDetailView: View {
                 }
                 .frame(height: 1)
                 scoreHeader
+                matchInfoPanel
                 liveSourceSection
-                matchDataPanel
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -974,10 +824,7 @@ struct FootballMatchDetailView: View {
         }
         .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
-        // Detail screens own one custom back control. Hide the native navigation bar
-        // on the destination itself as well as the module root to prevent a duplicate.
-        .navigationBarBackButtonHidden(true)
-        .toolbar(.hidden, for: .navigationBar)
+        // 详情页只保留一个自定义返回：系统导航栏在整条修饰链最后隐藏。
         .toolbarBackground(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: 12) {
@@ -1000,33 +847,15 @@ struct FootballMatchDetailView: View {
             .frame(height: 44)
             .background(.ultraThinMaterial)
         }
-        .refreshable {
-            async let detailRefresh: Void = loadDetail(force: true)
-            async let sourceRefresh: Void = loadLiveSources()
-            _ = await (detailRefresh, sourceRefresh)
-        }
+        .toolbar(.hidden, for: .navigationBar)
+        .refreshable { await loadLiveSources() }
         .onAppear {
-            if let slug = currentMatch.leagueSlug {
-                scheduler.configure(leagueSlugs: [slug], date: scoreboardQueryDate)
-                scheduler.setForeground(scenePhase == .active)
-                scheduler.setVisible(true)
-            }
+            scheduler.configure(leagueSlugs: [], date: nil)
+            scheduler.setForeground(scenePhase == .active)
+            scheduler.setVisible(true)
         }
         .onDisappear { scheduler.stop(); store.cancelDetail(eventID: currentMatch.providerEventID) }
         .onChange(of: scenePhase) { scheduler.setForeground($0 == .active) }
-        .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(scenePhase == .active)") {
-            await loadDetail(force: false)
-            while !Task.isCancelled, scenePhase == .active,
-                  let interval = FootballLiveScheduler.detailRefreshInterval(for: currentMatch.state) {
-                do {
-                    try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
-                } catch {
-                    break
-                }
-                guard !Task.isCancelled else { break }
-                await loadDetail(force: true)
-            }
-        }
         .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(currentMatch.kickoffAt?.timeIntervalSince1970 ?? -1):\(scenePhase == .active)") {
             guard scenePhase == .active else { return }
             await loadLiveSources()
@@ -1051,6 +880,38 @@ struct FootballMatchDetailView: View {
 
     private var liveSourceAvailability: FootballLiveSourceRequestAvailability {
         FootballLiveSourceRequestPolicy.availability(for: currentMatch)
+    }
+
+    /// jrs33 数据面板：比分、半场、角球与进行时间（ESPN 统计在 jrs33 不可用）。
+    private var matchInfoPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("比赛信息", systemImage: "info.circle").font(.headline)
+            infoRow("联赛", currentMatch.competition.name)
+            infoRow("开赛", FootballLiveDateFormatter.string(from: currentMatch.kickoffAt,
+                                                         dateStyle: .none,
+                                                         timeStyle: .short) ?? "待定")
+            infoRow("状态", currentMatch.displayClock?.isEmpty == false
+                    ? "\(statusName(currentMatch.state)) \(currentMatch.displayClock ?? "")"
+                    : statusName(currentMatch.state))
+            if let home = currentMatch.homeHalfScore, let away = currentMatch.awayHalfScore {
+                infoRow("半场", "\(home) - \(away)")
+            }
+            if let home = currentMatch.homeCorners, let away = currentMatch.awayCorners {
+                infoRow("角球", "\(home) - \(away)")
+            }
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.primary.opacity(0.04)))
+    }
+
+    private func infoRow(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(title).font(.footnote).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Text(value).font(.footnote.weight(.semibold)).multilineTextAlignment(.trailing)
+        }
     }
 
     private var liveSourceSection: some View {
@@ -1253,10 +1114,6 @@ struct FootballMatchDetailView: View {
             return
         case .allowed:
             break
-        }
-        guard currentMatch.providerID == "espn" else {
-            liveSourceError = "当前赛事数据源暂不支持直播插件匹配"
-            return
         }
         guard let plugin = PluginStore.snapshot(FootballLivePluginBridge.pluginID) else {
             liveSourceError = nil
