@@ -878,6 +878,7 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceError: String?
     @State private var isAllLinesPresented = false
     @State private var selectedDetailTab: FootballDetailTab = .matchData
+    @State private var isScoreHeaderCompact = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appNavigationPath) private var appNavigationPath
 
@@ -902,6 +903,13 @@ struct FootballMatchDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: FootballDetailTopScrollOffsetKey.self,
+                        value: proxy.frame(in: .named("football.detail.scroll")).minY
+                    )
+                }
+                .frame(height: 0)
                 scoreHeader
                 liveSourceSection
                 matchDataPanel
@@ -909,6 +917,14 @@ struct FootballMatchDetailView: View {
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, 28)
+        }
+        .coordinateSpace(name: "football.detail.scroll")
+        .onPreferenceChange(FootballDetailTopScrollOffsetKey.self) { offset in
+            let shouldCompact = offset < -92
+            guard shouldCompact != isScoreHeaderCompact else { return }
+            withAnimation(.snappy(duration: 0.22)) {
+                isScoreHeaderCompact = shouldCompact
+            }
         }
         .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
@@ -1302,7 +1318,77 @@ struct FootballMatchDetailView: View {
         }
     }
 
+    @ViewBuilder
     private var scoreHeader: some View {
+        if isScoreHeaderCompact {
+            compactScoreHeader
+        } else {
+            expandedScoreHeader
+        }
+    }
+
+    private var compactScoreHeader: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(currentMatch.homeTeam.name)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                Text(currentMatch.awayTeam.name)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            VStack(spacing: 3) {
+                Text(currentMatch.state == .scheduled
+                     ? "VS"
+                     : "\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
+                    .font(.system(size: 21, weight: .bold, design: .rounded).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                HStack(spacing: 4) {
+                    if [.live, .extraTime, .penalties].contains(currentMatch.state) {
+                        Circle().fill(Color.red).frame(width: 5, height: 5)
+                    }
+                    Text(currentMatch.displayClock ?? statusName(currentMatch.state))
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle([.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.red : Color.secondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 4)
+            HStack(spacing: 6) {
+                teamCompactLogo(currentMatch.homeTeam)
+                teamCompactLogo(currentMatch.awayTeam)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
+        }
+        .accessibilityIdentifier("football.scoreHeader.compact")
+    }
+
+    @ViewBuilder
+    private func teamCompactLogo(_ team: FootballLiveTeam) -> some View {
+        if let url = team.logoURL {
+            AsyncImage(url: url) { image in
+                image.resizable().scaledToFit()
+            } placeholder: {
+                Image(systemName: "shield.fill").foregroundStyle(.tertiary)
+            }
+            .frame(width: 27, height: 27)
+        } else {
+            Image(systemName: "shield.fill")
+                .font(.system(size: 22))
+                .foregroundStyle(.tertiary)
+                .frame(width: 27, height: 27)
+        }
+    }
+
+    private var expandedScoreHeader: some View {
         VStack(spacing: 15) {
             HStack(spacing: 7) {
                 if let url = currentMatch.competition.logoURL {
