@@ -56,7 +56,7 @@ struct ESPNFootballDetailDTO: Decodable {
             athlete = try? container.decode(Athlete.self, forKey: .athlete)
             starter = try? container.decode(Bool.self, forKey: .starter)
             position = try? container.decode(Position.self, forKey: .position)
-            jersey = try? container.decode(String.self, forKey: .jersey)
+            jersey = Self.decodeString(from: container, forKey: .jersey)
             if let number = try? container.decode(Int.self, forKey: .formationPlace) {
                 formationPlace = number
             } else if let string = try? container.decode(String.self, forKey: .formationPlace) {
@@ -66,6 +66,15 @@ struct ESPNFootballDetailDTO: Decodable {
             }
             subbedIn = Self.decodeSubstitutionFlag(from: container, forKey: .subbedIn)
             subbedOut = Self.decodeSubstitutionFlag(from: container, forKey: .subbedOut)
+        }
+
+        private static func decodeString(
+            from container: KeyedDecodingContainer<CodingKeys>,
+            forKey key: CodingKeys
+        ) -> String? {
+            if let value = try? container.decode(String.self, forKey: key) { return value }
+            if let value = try? container.decode(Int.self, forKey: key) { return String(value) }
+            return nil
         }
 
         private static func decodeSubstitutionFlag(
@@ -89,6 +98,22 @@ struct ESPNFootballDetailDTO: Decodable {
         var fullName: String?
         var position: Position?
         var jersey: String?
+
+        private enum CodingKeys: String, CodingKey { case id, displayName, fullName, position, jersey }
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try? container.decode(String.self, forKey: .id)
+            displayName = try? container.decode(String.self, forKey: .displayName)
+            fullName = try? container.decode(String.self, forKey: .fullName)
+            position = try? container.decode(Position.self, forKey: .position)
+            if let value = try? container.decode(String.self, forKey: .jersey) {
+                jersey = value
+            } else if let value = try? container.decode(Int.self, forKey: .jersey) {
+                jersey = String(value)
+            } else {
+                jersey = nil
+            }
+        }
     }
     struct Position: Decodable { var displayName: String?; var abbreviation: String? }
     struct Team: Decodable { var id: String? }
@@ -223,7 +248,8 @@ enum ESPNFootballDetailMapper {
                     playerOrder.append(playerID)
                     playerMap[playerID] = FootballLivePlayerDetail(
                         id: playerID, name: name, teamID: teamID,
-                        position: row.position?.displayName ?? row.position?.abbreviation ?? athlete.position?.displayName,
+                        position: row.position?.displayName ?? row.position?.abbreviation
+                            ?? athlete.position?.displayName ?? athlete.position?.abbreviation,
                         jersey: row.jersey ?? athlete.jersey, statistics: [], isStarter: row.starter,
                         formationPlace: row.formationPlace, subbedIn: row.subbedIn, subbedOut: row.subbedOut
                     )
