@@ -266,9 +266,9 @@ struct FootballLiveHomeView: View {
                     } else {
                         LazyVStack(spacing: 12) {
                             ForEach(visibleMatches) { match in
-                                NavigationLink {
-                                    FootballMatchDetailView(match: match, store: store)
-                                } label: {
+                                // 使用 value-based 导航，让外层 RootTabView 的 NavigationPath
+                                // 能感知详情页 push，从而同步隐藏自定义底部 TabBar。
+                                NavigationLink(value: match) {
                                     FootballMatchCard(match: match)
                                 }
                                 .buttonStyle(.plain)
@@ -302,6 +302,10 @@ struct FootballLiveHomeView: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .navigationBar)
+        // 注册在 NavigationStack 内容层；value 导航会写入 Stack(path:) 绑定的路径。
+        .navigationDestination(for: FootballLiveMatch.self) { match in
+            FootballMatchDetailView(match: match, store: store)
+        }
         .onAppear {
             scheduler.configure(leagueSlugs: [], date: nil)
             scheduler.setForeground(scenePhase == .active)
