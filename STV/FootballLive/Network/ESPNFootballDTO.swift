@@ -150,11 +150,11 @@ enum ESPNFootballMapper {
             }
             let homeTeam = FootballLiveTeam(id: homeID, name: homeName,
                 shortName: homeDTO.shortDisplayName, abbreviation: homeDTO.abbreviation,
-                logoURL: homeDTO.logo.flatMap(URL.init(string:)))
+                logoURL: homeDTO.logo.flatMap { URL(string: $0) })
             let awayTeam = FootballLiveTeam(id: awayID, name: awayName,
                 shortName: awayDTO.shortDisplayName, abbreviation: awayDTO.abbreviation,
-                logoURL: awayDTO.logo.flatMap(URL.init(string:)))
-            let leagueLogo = league?.logos?.first?.href.flatMap(URL.init(string:))
+                logoURL: awayDTO.logo.flatMap { URL(string: $0) })
+            let leagueLogo = league?.logos?.first?.href.flatMap { URL(string: $0) }
             let comp = FootballLiveCompetition(id: competitionID, name: league?.name ?? "Unknown competition",
                 abbreviation: league?.abbreviation, logoURL: leagueLogo, seasonYear: league?.season?.year)
             let venue = competition.venue
@@ -188,6 +188,7 @@ enum ESPNFootballMapper {
         else if value.penaltyKick == true { kind = .penalty }
         else if value.redCard == true || normalized.contains("red card") { kind = .redCard }
         else if value.yellowCard == true || normalized.contains("yellow card") { kind = .yellowCard }
+        else if normalized.contains("no goal") { kind = .other }
         else if value.scoringPlay == true || normalized.contains("goal") { kind = .goal }
         else if normalized.contains("substitution") { kind = .substitution }
         else { kind = .other }
@@ -209,7 +210,7 @@ enum ESPNFootballMapper {
         case "post": return .finished
         case "in":
             if text.contains("halftime") || text.contains("half time") { return .halftime }
-            if text.contains("penalt") { return .penalties }
+            if text.contains("penalt") || (period ?? 0) >= 5 { return .penalties }
             if text.contains("extra time") || (period ?? 0) > 2 { return .extraTime }
             return .live
         default:
