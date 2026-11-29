@@ -222,8 +222,10 @@ struct FootballLiveHomeView: View {
                 } else if visibleMatches.isEmpty {
                     VStack(spacing: 10) {
                         Image(systemName: "sportscourt.fill").font(.system(size: 36)).foregroundStyle(.tertiary)
-                        Text("当天暂无赛事数据").font(.headline)
-                        Text("可以切换联赛或日期查看赛程").font(.footnote).foregroundStyle(.secondary)
+                        Text(selectedMatchFilter == .all ? "当天暂无赛事数据" : "当前筛选下暂无比赛")
+                            .font(.headline)
+                        Text(selectedMatchFilter == .all ? "可以切换联赛或日期查看赛程" : "试试切换赛事状态或联赛筛选")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 44)
                     .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
@@ -1151,10 +1153,12 @@ struct FootballMatchDetailView: View {
     }
 
     private var scoreHeader: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 15) {
             HStack(spacing: 7) {
                 if let url = currentMatch.competition.logoURL {
-                    AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: {
+                    AsyncImage(url: url) { image in
+                        image.resizable().scaledToFit()
+                    } placeholder: {
                         Image(systemName: "trophy").foregroundStyle(.tertiary)
                     }
                     .frame(width: 18, height: 18)
@@ -1162,38 +1166,74 @@ struct FootballMatchDetailView: View {
                     Image(systemName: "trophy").foregroundStyle(.tertiary)
                 }
                 Text(FootballLeagueOption.localizedName(for: currentMatch.leagueSlug, fallback: currentMatch.competition.name))
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Text(statusName(currentMatch.state))
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle([.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.red : Color.secondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(
+                        ([.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.red : Color.secondary).opacity(0.10),
+                        in: Capsule()
+                    )
             }
-            HStack(spacing: 8) {
+
+            HStack(alignment: .center, spacing: 8) {
                 teamHeader(currentMatch.homeTeam)
-                VStack(spacing: 6) {
+                VStack(spacing: 7) {
                     if currentMatch.state == .scheduled {
-                        Text("未开始")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                        Text("VS")
+                            .font(.system(size: 23, weight: .bold, design: .rounded))
+                            .foregroundStyle(.tertiary)
                     } else {
                         Text("\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
-                            .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
-                            .minimumScaleFactor(0.8).lineLimit(1)
+                            .font(.system(size: 32, weight: .bold, design: .rounded).monospacedDigit())
+                            .minimumScaleFactor(0.8)
+                            .lineLimit(1)
                     }
                     Text(currentMatch.displayClock ?? statusName(currentMatch.state))
-                        .font(.caption.weight(.semibold))
+                        .font(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle([.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.red : Color.secondary)
-                    if currentMatch.state == .scheduled {
-                        Text(FootballLiveDateFormatter.string(from: currentMatch.kickoffAt, pattern: "yyyy-MM-dd HH:mm", timeZone: .autoupdatingCurrent) ?? "开赛时间待定")
+                    if let kickoff = FootballLiveDateFormatter.string(
+                        from: currentMatch.kickoffAt,
+                        pattern: "yyyy-MM-dd HH:mm",
+                        timeZone: .autoupdatingCurrent
+                    ) {
+                        Text(kickoff)
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
-                            .lineLimit(2)
                     }
                 }
                 .frame(maxWidth: .infinity)
                 teamHeader(currentMatch.awayTeam)
             }
+
+            if let venue = currentMatch.venueName, !venue.isEmpty {
+                HStack(spacing: 5) {
+                    Image(systemName: "mappin.and.ellipse")
+                    Text([venue, currentMatch.venueCity].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+            }
         }
-        .padding(18)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.primary.opacity(0.06)))
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(
+                    [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state)
+                        ? Color.red.opacity(0.20)
+                        : Color.primary.opacity(0.06),
+                    lineWidth: 1
+                )
+        }
         .accessibilityIdentifier("football.scoreHeader")
     }
 
