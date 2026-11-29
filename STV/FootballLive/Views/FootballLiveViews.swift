@@ -963,39 +963,17 @@ struct FootballMatchDetailView: View {
         }
         .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
-        // 详情页只保留一个自定义返回：系统导航栏在整条修饰链最后隐藏。
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 17, weight: .semibold))
-                            .frame(width: 36, height: 36)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("返回赛事中心")
-                    .accessibilityIdentifier("football.detail.back")
-
-                    Text(FootballLeagueOption.localizedName(for: currentMatch.leagueSlug, fallback: currentMatch.competition.name))
-                        .font(.headline)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 44)
-
-                if isScoreHeaderCompact {
-                    compactScoreHeader
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 6)
-                        .background(.ultraThinMaterial)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                        .zIndex(1)
-                }
+        // 详情页不创建独立导航栏；滚动后只在顶部覆盖精简比分卡片。
+        .overlay(alignment: .top) {
+            if isScoreHeaderCompact {
+                compactScoreHeader
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(.ultraThinMaterial)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(2)
             }
-            .background(.ultraThinMaterial)
         }
         .toolbar(.hidden, for: .navigationBar)
         .refreshable {
@@ -1145,7 +1123,7 @@ struct FootballMatchDetailView: View {
 
     private func availableDetailTabs(for detail: FootballLiveMatchDetail) -> [FootballDetailTab] {
         var tabs: [FootballDetailTab] = []
-        let hasMatchData = !detail.events.isEmpty ||
+        let hasMatchData = detail.events.contains { $0.kind != .other } ||
             detail.teamStatistics.contains { !$0.statistics.isEmpty }
         if hasMatchData { tabs.append(.matchData) }
         if detail.commentary.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
@@ -1188,7 +1166,8 @@ struct FootballMatchDetailView: View {
                             let activeTab = tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]
                             switch activeTab {
                             case .matchData:
-                                if !detail.events.isEmpty { eventsSection(detail.events) }
+                                let visibleEvents = detail.events.filter { $0.kind != .other }
+                                if !visibleEvents.isEmpty { eventsSection(visibleEvents) }
                                 if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
                             case .commentary:
                                 commentarySection(detail.commentary.filter {
@@ -1477,7 +1456,7 @@ struct FootballMatchDetailView: View {
     }
 
     private func eventsSection(_ events: [FootballLiveEvent]) -> some View {
-        let sortedEvents = events.sorted {
+        let sortedEvents = events.filter { $0.kind != .other }.sorted {
             switch ($0.elapsedSeconds, $1.elapsedSeconds) {
             case let (left?, right?): return left < right
             case (_?, nil): return true
@@ -1607,6 +1586,7 @@ struct FootballMatchDetailView: View {
         case .yellowCard: .yellow
         case .redCard: .red
         case .substitution: .blue
+        case .stoppageTime: .orange
         case .other: .secondary
         }
     }
@@ -1619,6 +1599,7 @@ struct FootballMatchDetailView: View {
         case .yellowCard: "黄牌"
         case .redCard: "红牌"
         case .substitution: "换人"
+        case .stoppageTime: "补时"
         case .other: "比赛事件"
         }
     }
@@ -2022,6 +2003,7 @@ struct FootballMatchDetailView: View {
         case .yellowCard, .redCard: "rectangle.fill"
         case .substitution: "arrow.left.arrow.right"
         case .penalty: "scope"
+        case .stoppageTime: "clock"
         case .other: "circle"
         }
     }

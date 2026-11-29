@@ -179,19 +179,40 @@ enum ESPNFootballDetailMapper {
             }
         }
 
-        let sourceEvents = (dto.keyEvents?.isEmpty == false ? dto.keyEvents : dto.plays) ?? []
+        // keyEvents 与 plays 覆盖范围不同：合并后按事件 ID 去重，避免遗漏换人等事件。
+        let sourceEvents = (dto.keyEvents ?? []) + (dto.plays ?? [])
+        var seenEventKeys = Set<String>()
         let events = sourceEvents.enumerated().compactMap { index, play -> FootballLiveEvent? in
             let description = play.text ?? play.type?.text ?? play.type?.name
             guard let description, !description.isEmpty else { return nil }
             let normalized = description.lowercased()
+            let eventKey = play.id ?? [
+                normalized,
+                play.clock?.displayValue ?? "",
+                play.team?.id ?? ""
+            ].joined(separator: "|")
+            guard seenEventKeys.insert(eventKey).inserted else { return nil }
+
             let kind: FootballLiveEventKind
             if play.ownGoal == true || normalized.contains("own goal") { kind = .ownGoal }
-            else if play.penaltyKick == true || normalized.contains("penalty") { kind = .penalty }
             else if play.redCard == true || normalized.contains("red card") { kind = .redCard }
             else if play.yellowCard == true || normalized.contains("yellow card") { kind = .yellowCard }
-            else if normalized.contains("substitution") || normalized.contains("substituted") { kind = .substitution }
-            else if play.scoringPlay == true || normalized.contains("goal") { kind = .goal }
-            else { kind = .other }
+            else if normalized.contains("substitution") || normalized.contains("substituted") ||
+                        normalized.contains("replaces ") || normalized.contains(" replaced ") {
+                kind = .substitution
+            } else if normalized.contains("added time") || normalized.contains("stoppage time") ||
+                        normalized.contains("time added") {
+                kind = .stoppageTime
+            } else if play.penaltyKick == true &&
+                        (play.scoringPlay == true || normalized.contains("penalty goal")) {
+                kind = .penalty
+            } else if play.scoringPlay == true || normalized.contains("goal") {
+                kind = .goal
+            } else {
+                // 犯规、角球、越位等非目标事件不进入详情页时间轴。
+                return nil
+            }
+
             return FootballLiveEvent(
                 id: play.id ?? "\(eventID)-event-\(index)", kind: kind, description: description,
                 elapsedSeconds: play.clock?.value.map { Int($0) } ?? elapsedSeconds(from: play.clock?.displayValue), displayClock: play.clock?.displayValue,

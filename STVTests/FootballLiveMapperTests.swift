@@ -241,6 +241,34 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertEqual(detail.events.map(\\.displayClock), ["45'", "90'+3'"])
     }
 
+    func testDetailEventsKeepOnlyGoalsCardsSubstitutionsAndStoppageTime() throws {
+        let json = #"""
+        {
+          "keyEvents":[
+            {"id":"goal-1","text":"Goal - Header","clock":{"displayValue":"40'"},"scoringPlay":true}
+          ],
+          "plays":[
+            {"id":"goal-1","text":"Goal - Header","clock":{"displayValue":"40'"},"scoringPlay":true},
+            {"id":"red-1","text":"Red Card","clock":{"displayValue":"52'"},"redCard":true},
+            {"id":"yellow-1","text":"Yellow Card","clock":{"displayValue":"61'"},"yellowCard":true},
+            {"id":"sub-1","text":"Substitution","clock":{"displayValue":"70'"}},
+            {"id":"added-1","text":"Added Time","clock":{"displayValue":"90'+4'"}},
+            {"id":"foul-1","text":"Foul","clock":{"displayValue":"33'"}},
+            {"id":"corner-1","text":"Corner Kick","clock":{"displayValue":"35'"}},
+            {"id":"missed-penalty","text":"Penalty Missed","clock":{"displayValue":"80'"},"penaltyKick":true}
+          ]
+        }
+        """#
+        let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data(json.utf8))
+        let detail = ESPNFootballDetailMapper.map(dto, eventID: "event-filter")
+        XCTAssertEqual(
+            detail.events.map(\\.kind),
+            [.goal, .redCard, .yellowCard, .substitution, .stoppageTime]
+        )
+        XCTAssertEqual(detail.events.first?.id, "goal-1", "keyEvents and plays must be deduplicated")
+        XCTAssertEqual(detail.events.last?.displayClock, "90'+4'")
+    }
+
     func testEmptyDetailPayloadMapsToEmptyOptionalSections() throws {
         let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data("{}".utf8))
         let detail = ESPNFootballDetailMapper.map(dto, eventID: "123")
