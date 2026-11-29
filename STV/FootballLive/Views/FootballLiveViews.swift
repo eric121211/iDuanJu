@@ -1020,8 +1020,12 @@ struct FootballMatchDetailView: View {
                 Text("暂未匹配到本场赛事的直播线路")
                     .font(.footnote).foregroundStyle(.secondary)
             } else {
-                Text("暂无可用直播线路")
-                    .font(.footnote).foregroundStyle(.secondary)
+                // 首次进入时先显示加载态，避免闪现「暂无可用直播线路」再出现线路。
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("正在获取直播线路…").font(.footnote).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
             }
         }
         .padding(14)
