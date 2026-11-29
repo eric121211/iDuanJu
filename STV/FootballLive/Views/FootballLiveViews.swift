@@ -915,6 +915,7 @@ struct FootballMatchDetailView: View {
     @State private var isScoreHeaderCompact = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appNavigationPath) private var appNavigationPath
+    @Environment(\.rootTabBarHidden) private var rootTabBarHidden
 
     init(match: FootballLiveMatch, store: FootballLiveStore) {
         self.match = match
@@ -960,39 +961,40 @@ struct FootballMatchDetailView: View {
                 isScoreHeaderCompact = shouldCompact
             }
         }
-        .overlay(alignment: .top) {
-            if isScoreHeaderCompact {
-                compactScoreHeader
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .background(.ultraThinMaterial)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .zIndex(1)
-                }
-        }
         .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
         // 详情页只保留一个自定义返回：系统导航栏在整条修饰链最后隐藏。
         .toolbarBackground(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: 0) {
-            HStack(spacing: 12) {
-                Button { dismiss() } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 17, weight: .semibold))
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("返回赛事中心")
-                .accessibilityIdentifier("football.detail.back")
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 17, weight: .semibold))
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("返回赛事中心")
+                    .accessibilityIdentifier("football.detail.back")
 
-                Text(FootballLeagueOption.localizedName(for: currentMatch.leagueSlug, fallback: currentMatch.competition.name))
-                    .font(.headline)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+                    Text(FootballLeagueOption.localizedName(for: currentMatch.leagueSlug, fallback: currentMatch.competition.name))
+                        .font(.headline)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 44)
+
+                if isScoreHeaderCompact {
+                    compactScoreHeader
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .zIndex(1)
+                }
             }
-            .padding(.horizontal, 12)
-            .frame(height: 44)
             .background(.ultraThinMaterial)
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -1002,13 +1004,18 @@ struct FootballMatchDetailView: View {
             _ = await (detailRefresh, sourceRefresh)
         }
         .onAppear {
+            rootTabBarHidden.wrappedValue = true
             if let slug = currentMatch.leagueSlug {
                 scheduler.configure(leagueSlugs: [slug], date: scoreboardQueryDate)
                 scheduler.setForeground(scenePhase == .active)
                 scheduler.setVisible(true)
             }
         }
-        .onDisappear { scheduler.stop(); store.cancelDetail(eventID: currentMatch.providerEventID) }
+        .onDisappear {
+            rootTabBarHidden.wrappedValue = false
+            scheduler.stop()
+            store.cancelDetail(eventID: currentMatch.providerEventID)
+        }
         .onChange(of: scenePhase) { scheduler.setForeground($0 == .active) }
         .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(scenePhase == .active)") {
             await loadDetail(force: false)
