@@ -547,74 +547,36 @@ struct FootballMatchDetailView: View {
     private var detail: FootballLiveMatchDetail? { store.matchDetails[currentMatch.providerEventID] }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
-                HStack(spacing: 12) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 34, height: 34)
-                            .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("返回赛事列表")
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("比赛详情").font(.headline)
-                        Text(FootballLeagueOption.localizedName(for: currentMatch.leagueSlug, fallback: currentMatch.competition.name))
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 6)
+        GeometryReader { geometry in
+            VStack(spacing: 10) {
+                detailNavigationBar
 
-                Section {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if store.detailLoadingIDs.contains(currentMatch.providerEventID) && detail == nil {
-                            ProgressView("正在加载比赛详情…")
-                                .frame(maxWidth: .infinity).padding(.vertical, 24)
-                        }
-                        if let error = store.detailErrors[currentMatch.providerEventID] {
-                            VStack(spacing: 8) {
-                                Label("详情暂不可用", systemImage: "exclamationmark.triangle").font(.headline)
-                                Text(error).font(.footnote).foregroundStyle(.secondary)
-                                Button("重试") { Task { await loadDetail(force: true) } }
-                            }
-                            .frame(maxWidth: .infinity).padding(16)
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
-                        }
+                // Score information and live lines have their own scroll area.
+                // Scrolling this region never moves the match-data panel off screen.
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        scoreHeader
                         liveSourceSection
-                        if let detail {
-                            detailContent(detail)
-                            if let venue = detail.venueName {
-                                Label(venue, systemImage: "mappin.and.ellipse").font(.footnote).foregroundStyle(.secondary)
-                            }
-                            if let attendance = detail.attendance {
-                                Label("现场观众：\(attendance.formatted())", systemImage: "person.2").font(.footnote).foregroundStyle(.secondary)
-                            }
-                            if !detail.officials.isEmpty {
-                                Label("裁判：\(detail.officials.joined(separator: "、"))", systemImage: "person.fill").font(.footnote).foregroundStyle(.secondary)
-                            }
-                            Text("详情更新于 \(detail.receivedAt.formatted(date: .omitted, time: .shortened))")
-                                .font(.caption2).foregroundStyle(.tertiary)
-                        }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 28)
-                } header: {
-                    scoreHeader
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                        .padding(.bottom, 10)
-                        .background(Color(uiColor: .systemGroupedBackground).opacity(0.97))
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
                 }
+                .scrollIndicators(.hidden)
+                .frame(height: min(max(geometry.size.height * 0.40, 170), 340))
+                .refreshable {
+                    async let detailRefresh: Void = loadDetail(force: true)
+                    async let sourceRefresh: Void = loadLiveSources()
+                    _ = await (detailRefresh, sourceRefresh)
+                }
+
+                // The panel owns the remaining height; only its contents scroll.
+                matchDataPanel
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
             }
-        }
-        .refreshable {
-            async let detailRefresh: Void = loadDetail(force: true)
-            async let sourceRefresh: Void = loadLiveSources()
-            _ = await (detailRefresh, sourceRefresh)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationBarBackButtonHidden(true)
@@ -664,6 +626,28 @@ struct FootballMatchDetailView: View {
             guard !Task.isCancelled, scenePhase == .active else { return }
             await loadLiveSources()
         }
+    }
+
+    /// Matches the custom navigation control used by DramaDetailView.
+    /// The NavigationStack system bar stays hidden; only DSBackButton is shown.
+    private var detailNavigationBar: some View {
+        LiquidGlassGroup(spacing: 12) {
+            ZStack {
+                Text("比赛详情")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 68)
+                HStack(spacing: 0) {
+                    DSBackButton(tone: .glass) { dismiss() }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .frame(height: 44)
+        .padding(.horizontal, 16)
+        .padding(.top, 2)
+        .padding(.bottom, 4)
     }
 
     private var footballPlugin: InstalledPlugin? {
@@ -771,45 +755,90 @@ struct FootballMatchDetailView: View {
         return tabs
     }
 
-    @ViewBuilder
-    private func detailContent(_ detail: FootballLiveMatchDetail) -> some View {
-        let tabs = availableDetailTabs(for: detail)
-        if !tabs.isEmpty {
-            let activeTab = tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Text("比赛详情").font(.headline)
-                    Spacer()
+    private var matchDataPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("比赛数据").font(.headline)
+                Spacer()
+                if let detail {
                     Text(detail.receivedAt.formatted(date: .omitted, time: .shortened))
-                        .font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
-                }
-                Picker("比赛详情", selection: Binding(
-                    get: { tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0] },
-                    set: { selectedDetailTab = $0 }
-                )) {
-                    ForEach(tabs, id: \.self) { tab in
-                        Text(tab.rawValue).tag(tab)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("football.detailTabs")
-
-                if activeTab == .matchData {
-                    VStack(alignment: .leading, spacing: 20) {
-                        if !detail.events.isEmpty { eventsSection(detail.events) }
-                        if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
-                        if !detail.players.isEmpty { playersSection(detail.players) }
-                    }
-                } else {
-                    commentarySection(detail.commentary.filter {
-                        !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    })
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
                 }
             }
-            .padding(18)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.primary.opacity(0.05)))
+
+            if let detail {
+                let tabs = availableDetailTabs(for: detail)
+                if !tabs.isEmpty {
+                    Picker("比赛详情", selection: Binding(
+                        get: { tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0] },
+                        set: { selectedDetailTab = $0 }
+                    )) {
+                        ForEach(tabs, id: \.self) { tab in
+                            Text(tab.rawValue).tag(tab)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("football.detailTabs")
+
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            if (tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]) == .matchData {
+                                if !detail.events.isEmpty { eventsSection(detail.events) }
+                                if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
+                                if !detail.players.isEmpty { playersSection(detail.players) }
+                            } else {
+                                commentarySection(detail.commentary.filter {
+                                    !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                })
+                            }
+
+                            if let venue = detail.venueName {
+                                Label(venue, systemImage: "mappin.and.ellipse")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                            if let attendance = detail.attendance {
+                                Label("现场观众：\(attendance.formatted())", systemImage: "person.2")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                            if !detail.officials.isEmpty {
+                                Label("裁判：\(detail.officials.joined(separator: "、"))", systemImage: "person.fill")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 4)
+                    }
+                    .scrollIndicators(.hidden)
+                    .accessibilityIdentifier("football.matchDataScroll")
+                } else {
+                    ScrollView {
+                        emptyDetailCard("暂无可展示的比赛数据", "技术统计、文字直播和球员数据将在接口返回有效内容时显示")
+                    }
+                    .scrollIndicators(.hidden)
+                }
+            } else if store.detailLoadingIDs.contains(currentMatch.providerEventID) {
+                ProgressView("正在加载比赛详情…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let error = store.detailErrors[currentMatch.providerEventID] {
+                VStack(spacing: 10) {
+                    Label("详情暂不可用", systemImage: "exclamationmark.triangle")
+                        .font(.headline)
+                    Text(error).font(.footnote).foregroundStyle(.secondary)
+                    Button("重试") { Task { await loadDetail(force: true) } }
+                        .font(.footnote.weight(.semibold))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                emptyDetailCard("暂无比赛数据", "正在等待赛事数据")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.primary.opacity(0.05)))
+        .accessibilityIdentifier("football.matchDataPanel")
     }
 
     private func emptyDetailCard(_ title: String, subtitle: String) -> some View {
