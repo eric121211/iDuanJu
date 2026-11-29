@@ -85,7 +85,12 @@ final class FootballLiveStore: ObservableObject {
             detailErrors[eventID] = "Invalid match identifier"
             return
         }
-        if !forceRefresh, matchDetails[eventID] != nil { return }
+        let detailFreshnessInterval: TimeInterval = 15 * 60
+        if !forceRefresh,
+           let existing = matchDetails[eventID],
+           Date().timeIntervalSince(existing.receivedAt) < detailFreshnessInterval {
+            return
+        }
         if let existing = detailTasks[eventID] { await existing.value; return }
 
         detailLoadingIDs.insert(eventID)
@@ -112,7 +117,7 @@ final class FootballLiveStore: ObservableObject {
                 try Task.checkCancellation()
                 guard let self else { return }
                 self.matchDetails[eventID] = detail; self.detailErrors[eventID] = nil
-                await cache.writeDetail(detail)
+                await cache.writeDetail(detail, ttl: detailFreshnessInterval, now: detail.receivedAt)
             } catch is CancellationError {
                 // Explicit cancellation or module shutdown.
             } catch {
