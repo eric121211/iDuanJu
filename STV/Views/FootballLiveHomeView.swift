@@ -841,7 +841,6 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceDetail: HGSeriesDetail?
     @State private var liveSourceLoading = false
     @State private var liveSourceError: String?
-    @State private var isAllLinesPresented = false
     @State private var selectedDetailTab: FootballDetailTab = .matchData
     @State private var isScoreHeaderCompact = false
     @Environment(\.dismiss) private var dismiss
@@ -903,11 +902,6 @@ struct FootballMatchDetailView: View {
         }
         .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
-        .sheet(isPresented: $isAllLinesPresented) {
-            allLinesSheet
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
         .navigationTitle(FootballLeagueOption.localizedName(for: currentMatch.leagueSlug, fallback: currentMatch.competition.name))
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -1026,46 +1020,29 @@ struct FootballMatchDetailView: View {
                     Text("暂未匹配到本场赛事的直播线路")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
-                    HStack(spacing: 8) {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(sourceDetail.lines, id: \.id) { line in
-                                    Button {
-                                        PlayLinePrefs.set(line.id, for: series)
-                                        appNavigationPath.wrappedValue.append(Route.play(series, 0))
-                                    } label: {
-                                        Text(line.name)
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                            .fixedSize(horizontal: true, vertical: false)
-                                            .padding(.horizontal, 13)
-                                            .frame(height: 38)
-                                            .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Capsule())
-                                            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.06)))
-                                    }
-                                    .buttonStyle(PressScale(scale: 0.97))
-                                    .accessibilityIdentifier("football.liveLine.\(line.id)")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(sourceDetail.lines, id: \.id) { line in
+                                Button {
+                                    PlayLinePrefs.set(line.id, for: series)
+                                    appNavigationPath.wrappedValue.append(Route.play(series, 0))
+                                } label: {
+                                    Text(line.name)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .padding(.horizontal, 13)
+                                        .frame(height: 38)
+                                        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Capsule())
+                                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.06)))
                                 }
+                                .buttonStyle(PressScale(scale: 0.97))
+                                .accessibilityIdentifier("football.liveLine.\(line.id)")
                             }
                         }
-                        .accessibilityIdentifier("football.liveLinesRow")
-
-                        Button {
-                            isAllLinesPresented = true
-                        } label: {
-                            HStack(spacing: 3) {
-                                Text("全部线路")
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 9, weight: .bold))
-                            }
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .fixedSize()
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("football.liveLinesShowAll")
                     }
+                    .accessibilityIdentifier("football.liveLinesRow")
                 }
             } else {
                 Text("暂无可用直播线路")
@@ -1077,102 +1054,7 @@ struct FootballMatchDetailView: View {
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.primary.opacity(0.04)))
     }
 
-    private var allLinesSheet: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("全部线路")
-                        .font(.title3.weight(.bold))
-                    Text("\(liveSourceDetail?.lines.count ?? 0) 条可用线路")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button {
-                    isAllLinesPresented = false
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 30, height: 30)
-                        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("关闭线路列表")
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 22)
-            .padding(.bottom, 14)
-
-            Divider()
-
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    if let series = liveSourceSeries, let sourceDetail = liveSourceDetail {
-                        ForEach(sourceDetail.lines, id: \.id) { line in
-                            Button {
-                                PlayLinePrefs.set(line.id, for: series)
-                                isAllLinesPresented = false
-                                appNavigationPath.wrappedValue.append(Route.play(series, 0))
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "dot.radiowaves.left.and.right")
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(Color.accentColor)
-                                        .frame(width: 34, height: 34)
-                                        .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    Text(line.name)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                    Spacer()
-                                    Image(systemName: "play.fill")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(.tertiary)
-                                }
-                                .padding(.horizontal, 12)
-                                .frame(minHeight: 54)
-                                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            }
-                            .buttonStyle(PressScale(scale: 0.98))
-                            .accessibilityIdentifier("football.liveLineSheet.\(line.id)")
-                        }
-                    }
-                }
-                .padding(16)
-            }
-        }
-        .background(Color(uiColor: .systemGroupedBackground))
-        .accessibilityIdentifier("football.liveLinesSheet")
-    }
-
-
-    private func availableDetailTabs(for detail: FootballLiveMatchDetail) -> [FootballDetailTab] {
-        var tabs: [FootballDetailTab] = []
-        let hasMatchData = !detail.events.isEmpty ||
-            detail.teamStatistics.contains { !$0.statistics.isEmpty || $0.formation != nil } ||
-            !detail.players.isEmpty
-        if hasMatchData { tabs.append(.matchData) }
-        if detail.commentary.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
-            tabs.append(.commentary)
-        }
-        return tabs
-    }
-
-    private var matchDataPanel: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("比赛数据").font(.headline)
-                Spacer()
-                if let detail {
-                    Text(detail.receivedAt.formatted(date: .omitted, time: .shortened))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.tertiary)
-                }
-            }
-
-            if let detail {
-                let tabs = availableDetailTabs(for: detail)
-                if !tabs.isEmpty {
+               if !tabs.isEmpty {
                     Picker("比赛详情", selection: Binding(
                         get: { tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0] },
                         set: { selectedDetailTab = $0 }
