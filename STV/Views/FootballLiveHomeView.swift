@@ -313,7 +313,19 @@ struct FootballMatchDetailView: View {
         }
         .onDisappear { scheduler.stop(); store.cancelDetail(eventID: currentMatch.providerEventID) }
         .onChange(of: scenePhase) { scheduler.setForeground($0 == .active) }
-        .task { await loadDetail(force: false) }
+        .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(scenePhase == .active)") {
+            await loadDetail(force: false)
+            while !Task.isCancelled, scenePhase == .active,
+                  let interval = FootballLiveScheduler.detailRefreshInterval(for: currentMatch.state) {
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                } catch {
+                    break
+                }
+                guard !Task.isCancelled else { break }
+                await loadDetail(force: true)
+            }
+        }
         .task(id: currentMatch.id) { await loadLiveSources() }
     }
 
