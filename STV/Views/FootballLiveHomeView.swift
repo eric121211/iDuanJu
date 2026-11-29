@@ -138,7 +138,9 @@ struct FootballLiveHomeView: View {
                 if !isMatchHeaderCollapsed {
                     HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("赛事中心").font(.system(size: 25, weight: .bold, design: .rounded))
+                        Text("赛事中心")
+                            .font(.system(size: 25, weight: .bold, design: .rounded))
+                            .accessibilityIdentifier("football.home.title")
                         Text("实时比分 · 赛程").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
@@ -214,7 +216,7 @@ struct FootballLiveHomeView: View {
                             value: proxy.frame(in: .named("football-match-list")).minY
                         )
                     }
-                    .frame(height: 0)
+                    .frame(height: 1)
 
                     HStack(alignment: .firstTextBaseline) {
                         Text("赛事列表").font(.headline.weight(.bold))
@@ -275,7 +277,7 @@ struct FootballLiveHomeView: View {
             }
             .coordinateSpace(name: "football-match-list")
             .onPreferenceChange(FootballMatchScrollOffsetKey.self) { offset in
-                let shouldCollapse = offset < -24
+                let shouldCollapse = offset < -12
                 guard shouldCollapse != isMatchHeaderCollapsed else { return }
                 withAnimation(.easeInOut(duration: 0.2)) {
                     isMatchHeaderCollapsed = shouldCollapse
@@ -901,7 +903,7 @@ struct FootballMatchDetailView: View {
                         value: proxy.frame(in: .named("football.detail.scroll")).minY
                     )
                 }
-                .frame(height: 0)
+                .frame(height: 1)
                 scoreHeader
                 liveSourceSection
                 matchDataPanel
@@ -930,18 +932,28 @@ struct FootballMatchDetailView: View {
         }
         .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle(FootballLeagueOption.localizedName(for: currentMatch.leagueSlug, fallback: currentMatch.competition.name))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .navigationBarBackButtonHidden(true)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
+        // The football tab hides the system navigation bar at the NavigationStack level.
+        // Keep exactly one explicit back control for the match detail screen.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 12) {
                 Button { dismiss() } label: {
                     Image(systemName: "chevron.left")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("返回赛事中心")
+                .accessibilityIdentifier("football.detail.back")
+
+                Text(FootballLeagueOption.localizedName(for: currentMatch.leagueSlug, fallback: currentMatch.competition.name))
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
             }
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .background(.ultraThinMaterial)
         }
         .refreshable {
             async let detailRefresh: Void = loadDetail(force: true)
