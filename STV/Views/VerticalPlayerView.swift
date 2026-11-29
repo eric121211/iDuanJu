@@ -67,6 +67,7 @@ struct PlayerScreen: View {
     @Environment(\.verticalSizeClass) private var vClass
     @Environment(\.layoutMetrics) private var layoutMetrics
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.setAppTabBarHidden) private var setAppTabBarHidden
     @ObservedObject private var library = LibraryStore.shared
 
     private var landscape: Bool { vClass == .compact || (layoutMetrics.isPad && layoutMetrics.isLandscape) }
@@ -327,12 +328,14 @@ struct PlayerScreen: View {
             [.primary("好") { co.pipError = nil }]
         }
         .onAppear {
+            setAppTabBarHidden(true)
             StatusBarGate.shared.setHidden(landscape || !controlsVisible || panel == .danmaku, animated: false)
         }
         .compatOnChange(of: landscape || !controlsVisible || panel == .danmaku) { hideBar in
             StatusBarGate.shared.setHidden(hideBar)
         }
         .onDisappear {
+            setAppTabBarHidden(false)
             StatusBarGate.shared.setHidden(false)
             co.teardown()
             adjuster.restoreBrightness()
