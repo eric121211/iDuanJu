@@ -1460,11 +1460,18 @@ struct FootballMatchDetailView: View {
                                 GeometryReader { proxy in
                                     let total = max(left, right)
                                     HStack(spacing: 3) {
-                                        Capsule().fill(Color.accentColor.opacity(0.88))
-                                            .frame(width: max(2, proxy.size.width * left / total))
-                                        Spacer(minLength: 0)
-                                        Capsule().fill(Color.secondary.opacity(0.55))
-                                            .frame(width: max(2, proxy.size.width * right / total))
+                                        HStack {
+                                            Spacer(minLength: 0)
+                                            Capsule().fill(Color.accentColor.opacity(0.88))
+                                                .frame(width: max(2, (proxy.size.width - 3) * 0.5 * left / total))
+                                        }
+                                        .frame(width: (proxy.size.width - 3) * 0.5)
+                                        HStack {
+                                            Capsule().fill(Color.secondary.opacity(0.55))
+                                                .frame(width: max(2, (proxy.size.width - 3) * 0.5 * right / total))
+                                            Spacer(minLength: 0)
+                                        }
+                                        .frame(width: (proxy.size.width - 3) * 0.5)
                                     }
                                 }
                                 .frame(height: 5)
