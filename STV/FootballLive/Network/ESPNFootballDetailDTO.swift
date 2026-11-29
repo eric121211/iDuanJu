@@ -22,7 +22,7 @@ struct ESPNFootballDetailDTO: Decodable {
     }
 
     struct Header: Decodable { var id: String?; var competitions: [Competition]? }
-    struct Competition: Decodable { var venue: Venue?; var attendance: Int? }
+    struct Competition: Decodable { var venue: Venue?; var attendance: FlexibleInt? }
     struct Venue: Decodable { var fullName: String? }
     struct Boxscore: Decodable { var teams: [TeamStatistics]?; var players: [PlayerGroup]? }
     struct TeamStatistics: Decodable { var team: Team?; var statistics: [Statistic]? }
@@ -141,7 +141,7 @@ struct ESPNFootballDetailDTO: Decodable {
     }
     struct GameInfo: Decodable {
         var venue: Venue?
-        var attendance: Int?
+        var attendance: FlexibleInt?
         var officials: [Official]?
     }
     struct Official: Decodable {
@@ -154,7 +154,7 @@ enum ESPNFootballDetailMapper {
     static func map(_ dto: ESPNFootballDetailDTO, eventID: String, receivedAt: Date = Date()) -> FootballLiveMatchDetail {
         let competition = dto.header?.competitions?.first
         let venue = dto.gameInfo?.venue?.fullName ?? competition?.venue?.fullName
-        let attendance = dto.gameInfo?.attendance ?? competition?.attendance
+        let attendance = dto.gameInfo?.attendance?.value ?? competition?.attendance?.value
 
         var teamMap: [String: FootballLiveTeamDetail] = [:]
         for item in dto.boxscore?.teams ?? [] {
