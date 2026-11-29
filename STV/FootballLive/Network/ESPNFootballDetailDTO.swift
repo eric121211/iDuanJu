@@ -194,7 +194,7 @@ enum ESPNFootballDetailMapper {
             else { kind = .other }
             return FootballLiveEvent(
                 id: play.id ?? "\(eventID)-event-\(index)", kind: kind, description: description,
-                elapsedSeconds: play.clock?.value.map { Int($0) }, displayClock: play.clock?.displayValue,
+                elapsedSeconds: play.clock?.value.map { Int($0) } ?? elapsedSeconds(from: play.clock?.displayValue), displayClock: play.clock?.displayValue,
                 teamID: play.team?.id,
                 playerNames: (play.participants ?? []).compactMap { $0.athlete?.displayName ?? $0.athlete?.fullName },
                 isPenalty: play.penaltyKick ?? false, isOwnGoal: play.ownGoal ?? false
@@ -214,5 +214,13 @@ enum ESPNFootballDetailMapper {
             players: playerOrder.compactMap { playerMap[$0] }, events: events,
             commentary: commentary, receivedAt: receivedAt
         )
+    }
+    /// ESPN may provide only a display clock; parse it so stoppage-time events remain ordered.
+    private static func elapsedSeconds(from displayClock: String?) -> Int? {
+        guard let displayClock, displayClock.contains("'") || displayClock.contains("+") else { return nil }
+        let numbers = displayClock.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+        guard let baseMinute = numbers.first else { return nil }
+        let addedMinutes = displayClock.contains("+") && numbers.count > 1 ? numbers[1] : 0
+        return (baseMinute + addedMinutes) * 60
     }
 }
