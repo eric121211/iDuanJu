@@ -23,11 +23,14 @@ final class FootballLiveStoreTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         await cache.write(matches: [makeMatch("m1")], providerID: "espn", cacheKey: "eng.1|20261129", ttl: 30, now: now)
 
-        let hit = try XCTUnwrap(await cache.read(providerID: "espn", cacheKey: "eng.1|20261129", now: now.addingTimeInterval(10)))
+        let hitValue = await cache.read(providerID: "espn", cacheKey: "eng.1|20261129", now: now.addingTimeInterval(10))
+        let hit = try XCTUnwrap(hitValue)
         XCTAssertEqual(hit.matches.map(\.id), ["m1"])
         XCTAssertFalse(hit.isStale)
-        XCTAssertNil(await cache.read(providerID: "other", cacheKey: "eng.1|20261129", now: now))
-        XCTAssertNil(await cache.read(providerID: "espn", cacheKey: "esp.1|20261129", now: now))
+        let otherProvider = await cache.read(providerID: "other", cacheKey: "eng.1|20261129", now: now)
+        let otherQuery = await cache.read(providerID: "espn", cacheKey: "esp.1|20261129", now: now)
+        XCTAssertNil(otherProvider)
+        XCTAssertNil(otherQuery)
     }
 
     func testExpiredCacheIsReturnedAsStaleRatherThanDiscarded() async throws {
@@ -36,7 +39,8 @@ final class FootballLiveStoreTests: XCTestCase {
         let cache = FootballLiveCache(directory: directory)
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         await cache.write(matches: [makeMatch("old")], providerID: "espn", cacheKey: "eng.1|all", ttl: 1, now: now)
-        let hit = try XCTUnwrap(await cache.read(providerID: "espn", cacheKey: "eng.1|all", now: now.addingTimeInterval(5)))
+        let hitValue = await cache.read(providerID: "espn", cacheKey: "eng.1|all", now: now.addingTimeInterval(5))
+        let hit = try XCTUnwrap(hitValue)
         XCTAssertTrue(hit.isStale)
         XCTAssertEqual(hit.matches.first?.id, "old")
     }
@@ -58,8 +62,9 @@ final class FootballLiveStoreTests: XCTestCase {
         }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
+        let liveMatch = makeMatch("live")
         let store = await MainActor.run {
-            FootballLiveStore(service: ESPNFootballService(provider: Stub(result: [makeMatch("live") ])),
+            FootballLiveStore(service: ESPNFootballService(provider: Stub(result: [liveMatch])),
                               cache: FootballLiveCache(directory: directory))
         }
         await store.load(leagueSlugs: ["eng.1"])
