@@ -76,7 +76,7 @@ final class FootballLiveMapperTests: XCTestCase {
         let host = try XCTUnwrap(URL(string: "https://site.api.espn.com"))
         let date = try XCTUnwrap(FootballLiveDateParser.parse("2026-11-29T00:00:00Z"))
         let request = try ESPNFootballProvider.makeRequest(host: host, leagueSlug: "eng.1", date: date)
-        XCTAssertEqual(request.url?.absoluteString, "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261129")
+        XCTAssertEqual(request.url?.absoluteString, "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261128-20261130")
         XCTAssertThrowsError(try ESPNFootballProvider.makeRequest(host: host, leagueSlug: "../football", date: nil))
         let insecureHost = try XCTUnwrap(URL(string: "http://site.api.espn.com"))
         XCTAssertThrowsError(try ESPNFootballProvider.makeRequest(host: insecureHost, leagueSlug: "eng.1", date: nil))
