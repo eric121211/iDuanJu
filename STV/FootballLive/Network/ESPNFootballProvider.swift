@@ -165,11 +165,59 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
         guard Self.isValidLeagueSlug(leagueSlug), !hosts.isEmpty else {
             throw ESPNFootballProviderError.invalidLeagueSlug
         }
-        let data = try await fetchData { host in
-            try Self.makeRequest(host: host, leagueSlug: leagueSlug, date: date)
+
+        // ESPN's soccer site API has begun rejecting dates=START-END with HTTP 400.
+        // Query individual UTC calendar days instead. Adjacent days protect local-day
+        // filtering for fixtures close to midnight in different device timezones.
+        let queryDates: [Date?] = date.map { Self.adjacentUTCDates(to: $0).map { Optional($0) } } ?? [nil]
+        let batches = await withTaskGroup(of: (Data?, String?).self, returning: [(Data?, String?)].self) { group in
+            for queryDate in queryDates {
+                group.addTask {
+                    do {
+                        let data = try await self.fetchData { host in
+                            try Self.makeRequest(host: host, leagueSlug: leagueSlug, date: queryDate)
+                        }
+                        return (data, nil)
+                    } catch is CancellationError {
+                        return (nil, "cancelled")
+                    } catch {
+                        return (nil, String(describing: error))
+                    }
+                }
+            }
+            var values: [(Data?, String?)] = []
+            for await value in group { values.append(value) }
+            return values
         }
-        let payload = try JSONDecoder().decode(ESPNFootballScoreboardDTO.self, from: data)
-        return ESPNFootballMapper.map(payload, leagueSlug: leagueSlug)
+        try Task.checkCancellation()
+
+        var matches: [FootballLiveMatch] = []
+        var seen = Set<String>()
+        var failures: [String] = []
+        for (data, failure) in batches {
+            if let failure { failures.append(failure) }
+            guard let data else { continue }
+            do {
+                let payload = try JSONDecoder().decode(ESPNFootballScoreboardDTO.self, from: data)
+                for match in ESPNFootballMapper.map(payload, leagueSlug: leagueSlug) where seen.insert(match.id).inserted {
+                    matches.append(match)
+                }
+            } catch {
+                failures.append(String(describing: error))
+            }
+        }
+        if matches.isEmpty, let failure = failures.last {
+            throw NSError(domain: "FootballLive.ESPN", code: -1,
+                          userInfo: [NSLocalizedDescriptionKey: failure])
+        }
+        return matches
+    }
+
+    private static func adjacentUTCDates(to date: Date) -> [Date] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let day = calendar.startOfDay(for: date)
+        return [-1, 0, 1].compactMap { calendar.date(byAdding: .day, value: $0, to: day) }
     }
 
     func fetchMatchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetail {
@@ -338,12 +386,9 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.timeZone = TimeZone(secondsFromGMT: 0)
             formatter.dateFormat = "yyyyMMdd"
-            var utcCalendar = Calendar(identifier: .gregorian)
-            utcCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
-            let start = utcCalendar.date(byAdding: .day, value: -1, to: date) ?? date
-            let end = utcCalendar.date(byAdding: .day, value: 1, to: date) ?? date
-            let dateRange = "\(formatter.string(from: start))-\(formatter.string(from: end))"
-            components.queryItems = [URLQueryItem(name: "dates", value: dateRange)]
+            // ESPN soccer scoreboard reliably accepts a single YYYYMMDD date.
+            // Multi-day date ranges have been returning HTTP 400 on the site API.
+            components.queryItems = [URLQueryItem(name: "dates", value: formatter.string(from: date))]
         }
         return try makeGETRequest(components: components)
     }
