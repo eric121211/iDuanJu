@@ -9,9 +9,11 @@ final class FootballLiveUITests: XCTestCase {
         XCTAssertTrue(footballTab.waitForExistence(timeout: 8))
         footballTab.tap()
 
-        XCTAssertTrue(app.navigationBars["赛事中心"].waitForExistence(timeout: 8))
+        // The sports tab is an independent module root: no native or custom back control.
+        XCTAssertFalse(app.buttons["nav.back"].exists,
+                       "赛事中心首页不应显示自定义返回按钮")
         XCTAssertFalse(app.navigationBars.buttons.matching(identifier: "Back").firstMatch.exists,
-                       "赛事中心根页面不应显示返回按钮")
+                       "赛事中心首页不应显示系统返回按钮")
 
         // Existing root tabs remain present and retain their original indices.
         XCTAssertTrue(app.buttons["tab.0"].exists)
