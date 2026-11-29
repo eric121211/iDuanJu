@@ -10,6 +10,7 @@ struct ProfileView: View {
     @AppStorage("stv.home.showChannels") private var showChannelSource = true
     @AppStorage("stv.home.showNovel") private var showNovelSource = true
     @AppStorage("stv.home.showManga") private var showMangaSource = true
+    @AppStorage("stv.home.showFootballLive") private var showFootballLive = true
 
     @ObservedObject private var webdav = WebDAVSync.shared
 
@@ -25,10 +26,11 @@ struct ProfileView: View {
                     DSToggleRow("隐藏横屏底部进度条", isOn: $hideLandscapeProgress, icon: "rectangle.bottomthird.inset.filled")
                     DSToggleRow("启用跳过片头", isOn: $skipIntroEnabled, icon: "forward.end")
                 }
-                DSSection("首页导航显示", footer: "关闭后仅从首页顶部来源导航中隐藏对应入口，不会删除频道、小说或漫画数据。", separatorInset: 58) {
+                DSSection("首页导航显示", footer: "控制主程序底部导航栏中的模块入口；关闭后仅隐藏入口，不会删除赛事或其他模块数据。", separatorInset: 58) {
                     DSToggleRow("显示频道", isOn: $showChannelSource, icon: "tv")
                     DSToggleRow("显示小说", isOn: $showNovelSource, icon: "book")
                     DSToggleRow("显示漫画", isOn: $showMangaSource, icon: "book.closed")
+                    DSToggleRow("显示赛事中心", isOn: $showFootballLive, icon: "sportscourt")
                 }
                 DSSection(
                     "数据备份与迁移",
