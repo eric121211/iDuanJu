@@ -226,6 +226,77 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertEqual(detail.summary, "Goal for the home side")
     }
 
+    func testMapsOfficialESPNSoccerRosterArrayAndSubstitutionMetadata() throws {
+        let json = #"""
+        {
+          "rosters": [
+            {
+              "team": {"id": "home"},
+              "formation": "4-3-3",
+              "roster": [
+                {
+                  "athlete": {"id": "h1", "displayName": "Home Starter", "position": {"abbreviation": "F"}},
+                  "starter": true,
+                  "jersey": "9",
+                  "position": {"abbreviation": "F"},
+                  "formationPlace": 11,
+                  "subbedIn": false,
+                  "subbedOut": {"didSub": true}
+                },
+                {
+                  "athlete": {"id": "h2", "displayName": "Home Substitute"},
+                  "starter": false,
+                  "jersey": "18",
+                  "position": {"abbreviation": "M"},
+                  "formationPlace": "7",
+                  "subbedIn": {"didSub": true},
+                  "subbedOut": false
+                }
+              ]
+            },
+            {
+              "team": {"id": "away"},
+              "formation": "4-2-3-1",
+              "roster": [
+                {
+                  "athlete": {"id": "a1", "displayName": "Away Keeper"},
+                  "starter": true,
+                  "jersey": "1",
+                  "position": {"abbreviation": "G"},
+                  "formationPlace": 1
+                }
+              ]
+            }
+          ]
+        }
+        """#
+        let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data(json.utf8))
+        let detail = ESPNFootballDetailMapper.map(dto, eventID: "roster-test")
+
+        XCTAssertEqual(detail.players.count, 3)
+        let homeStarter = try XCTUnwrap(detail.players.first { $0.id == "h1" })
+        XCTAssertEqual(homeStarter.teamID, "home")
+        XCTAssertEqual(homeStarter.isStarter, true)
+        XCTAssertEqual(homeStarter.position, "F")
+        XCTAssertEqual(homeStarter.jersey, "9")
+        XCTAssertEqual(homeStarter.formationPlace, 11)
+        XCTAssertEqual(homeStarter.subbedIn, false)
+        XCTAssertEqual(homeStarter.subbedOut, true)
+
+        let homeSubstitute = try XCTUnwrap(detail.players.first { $0.id == "h2" })
+        XCTAssertEqual(homeSubstitute.isStarter, false)
+        XCTAssertEqual(homeSubstitute.formationPlace, 7)
+        XCTAssertEqual(homeSubstitute.subbedIn, true)
+
+        let awayKeeper = try XCTUnwrap(detail.players.first { $0.id == "a1" })
+        XCTAssertEqual(awayKeeper.teamID, "away")
+        XCTAssertEqual(awayKeeper.isStarter, true)
+        XCTAssertEqual(awayKeeper.formationPlace, 1)
+
+        XCTAssertEqual(detail.teamStatistics.first { $0.teamID == "home" }?.formation, "4-3-3")
+        XCTAssertEqual(detail.teamStatistics.first { $0.teamID == "away" }?.formation, "4-2-3-1")
+    }
+
     func testEventTimelineFallsBackToDisplayClockIncludingStoppageTime() throws {
         let json = #"""
         {
