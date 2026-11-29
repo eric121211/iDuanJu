@@ -11,11 +11,18 @@ final class ESPNFootballProvider {
     private let session: URLSession
     private let hosts: [URL]
 
-    init(session: URLSession = .shared, hosts: [URL] = [
+    init(session: URLSession? = nil, hosts: [URL] = [
         URL(string: "https://site.api.espn.com")!,
         URL(string: "https://site.web.api.espn.com")!
     ]) {
-        self.session = session
+        if let session { self.session = session }
+        else {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.urlCache = nil
+            configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+            configuration.httpMaximumConnectionsPerHost = 3
+            self.session = URLSession(configuration: configuration)
+        }
         self.hosts = hosts
     }
 
@@ -74,6 +81,7 @@ final class ESPNFootballProvider {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = 12
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("iDuanJu/FootballLive", forHTTPHeaderField: "User-Agent")
         return request
