@@ -50,6 +50,71 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
         return ESPNFootballDetailMapper.map(payload, eventID: eventID)
     }
 
+    /// One-shot, user-triggered probe. It does not alter normal scoreboard requests or cached data.
+    func diagnoseChineseLanguage(leagueSlug: String = "eng.1") async -> String {
+        guard Self.isValidLeagueSlug(leagueSlug), let host = hosts.first else {
+            return "诊断失败：ESPN 服务地址不可用。"
+        }
+        let variants: [(String, String?, String?)] = [
+            ("默认", nil, nil),
+            ("lang=zh", "zh", nil),
+            ("lang=zh-CN", "zh-CN", nil),
+            ("lang=zh-Hans", "zh-Hans", nil),
+            ("lang=zh&region=cn", "zh", "cn")
+        ]
+        var lines = ["ESPN 中文参数实测（\(leagueSlug)）"]
+        for (label, language, region) in variants {
+            do {
+                var request = try Self.makeRequest(host: host, leagueSlug: leagueSlug, date: nil)
+                if var components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false) {
+                    var items = components.queryItems ?? []
+                    if let language { items.append(URLQueryItem(name: "lang", value: language)) }
+                    if let region { items.append(URLQueryItem(name: "region", value: region)) }
+                    components.queryItems = items
+                    guard let url = components.url else { throw ESPNFootballProviderError.invalidResponse }
+                    request.url = url
+                }
+                request.timeoutInterval = 15
+                let (data, response) = try await session.data(for: request)
+                guard let http = response as? HTTPURLResponse else {
+                    lines.append("\(label)：无效 HTTP 响应")
+                    continue
+                }
+                guard (200..<300).contains(http.statusCode) else {
+                    lines.append("\(label)：HTTP \(http.statusCode)")
+                    continue
+                }
+                guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let events = root["events"] as? [[String: Any]],
+                      let event = events.first else {
+                    lines.append("\(label)：HTTP 200，但未找到赛事数据")
+                    continue
+                }
+                let competition = ((event["competitions"] as? [[String: Any]])?.first)
+                let competitors = competition?["competitors"] as? [[String: Any]] ?? []
+                let teams = competitors.compactMap { ($0["team"] as? [String: Any])?["displayName"] as? String }
+                let status = competition?["status"] as? [String: Any]
+                let statusType = status?["type"] as? [String: Any]
+                let values = [
+                    event["name"] as? String,
+                    competition?["name"] as? String,
+                    teams.joined(separator: " / "),
+                    statusType?["description"] as? String,
+                    statusType?["detail"] as? String
+                ].compactMap { $0 }.filter { !$0.isEmpty }
+                let chinese = values.contains { value in
+                    value.unicodeScalars.contains { (0x4E00...0x9FFF).contains(Int($0.value)) }
+                }
+                lines.append("\(label)：HTTP 200，\(chinese ? "检测到中文" : "未检测到中文")")
+                lines.append("  " + (values.isEmpty ? "关键字段为空" : values.joined(separator: " | ")))
+            } catch {
+                lines.append("\(label)：请求失败（\(error.localizedDescription)）")
+            }
+        }
+        lines.append("说明：本次只探测比分列表字段；HTTP 200 不代表中文参数生效。")
+        return lines.joined(separator: "\n")
+    }
+
     private func fetchData(makeRequest: (URL) throws -> URLRequest) async throws -> Data {
         var lastError: Error?
         for (index, host) in hosts.enumerated() {
