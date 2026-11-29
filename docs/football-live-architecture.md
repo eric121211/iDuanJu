@@ -414,3 +414,22 @@ FootballLiveStore (@MainActor)
 - [ ] 关键功能人工回归记录待补充。
 
 Phase 0 在 XCTest 与关键功能人工回归记录补齐前，视为**部分完成**；不得宣称完整基线测试全部通过。
+
+
+### 15.5 全量 XCTest 基线工作流（2026-11-29）
+
+为避免把打包成功误判为测试通过，新增独立工作流：
+
+- 文件：`.github/workflows/feature-baseline-xctest.yml`
+- 触发：推送到 `feature/live-match-score-card` 或手动触发。
+- 范围：`STV` scheme 下完整运行 `STVTests` 与 `STVUITests`，不使用 `-only-testing` 限定用例。
+- 环境：GitHub Actions macOS 15、与所选 Xcode SDK 匹配的 iPhone Simulator。
+- 结果归档：测试日志与 `.xcresult`。
+
+首次基线执行：
+- Run：`46208690640`
+- 提交：`e31f5870ca88cc9d55d5514499d7ae4bb4d407c3`
+- 记录链接：[Full iOS unit and UI tests](https://github.com/ericto888/iDuanJu/actions/runs/46208690640)
+- 本次文档更新时状态：运行中，尚无最终 XCTest 结果。
+
+在该 Run 最终完成并核对测试摘要前，15.4 的 XCTest 项仍保持待完成，不得进入 Phase 1 的功能开发。
