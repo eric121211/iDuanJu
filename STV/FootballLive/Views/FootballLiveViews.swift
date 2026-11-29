@@ -1857,11 +1857,11 @@ struct FootballMatchDetailView: View {
                     .frame(width: size.width * 0.12, height: size.height * 0.42)
                     .frame(maxWidth: .infinity, alignment: .trailing)
 
-                ForEach(Array(formationCoordinates(homePlayers, isHome: true, size: size).enumerated()), id: \.offset) { item in
+                ForEach(Array(formationCoordinates(homePlayers, formation: homeFormation, isHome: true, size: size).enumerated()), id: \.offset) { item in
                     formationPlayerMarker(item.element.player)
                         .position(item.element.point)
                 }
-                ForEach(Array(formationCoordinates(awayPlayers, isHome: false, size: size).enumerated()), id: \.offset) { item in
+                ForEach(Array(formationCoordinates(awayPlayers, formation: awayFormation, isHome: false, size: size).enumerated()), id: \.offset) { item in
                     formationPlayerMarker(item.element.player)
                         .position(item.element.point)
                 }
@@ -1897,11 +1897,52 @@ struct FootballMatchDetailView: View {
 
     private func formationCoordinates(
         _ players: [FootballLivePlayerDetail],
+        formation: String?,
         isHome: Bool,
         size: CGSize
     ) -> [(player: FootballLivePlayerDetail, point: CGPoint)] {
-        func ordered(_ role: Int) -> [FootballLivePlayerDetail] {
-            players.filter { formationRole($0.position) == role }.sorted {
+        // ESPN formationPlace 是 Opta 的阵型槽位编号：1 为门将，
+        // 后续编号按 formation 中各条线的球员数量连续分配。
+        let parsedLines = (formation ?? "")
+            .split(separator: "-")
+            .compactMap { Int($0) }
+            .filter { $0 > 0 }
+        let lineCounts = parsedLines.isEmpty ? [4, 3, 3] : parsedLines
+        let validFormation = lineCounts.reduce(1, +) == 11
+        let counts = validFormation ? lineCounts : [4, 3, 3]
+
+        func lineIndex(for player: FootballLivePlayerDetail) -> Int? {
+            guard let place = player.formationPlace, (1...11).contains(place) else {
+                return nil
+            }
+            if place == 1 { return 0 }
+            var upperBound = 1
+            for (index, count) in counts.enumerated() {
+                upperBound += count
+                if place < upperBound { return index + 1 }
+            }
+            return nil
+        }
+
+        func fallbackLine(for player: FootballLivePlayerDetail) -> Int? {
+            guard let role = formationRole(player.position) else { return nil }
+            switch role {
+            case 0: return 0
+            case 1: return 1
+            case 2: return min(2, counts.count)
+            default: return counts.count
+            }
+        }
+
+        let lineTotal = counts.count + 1
+        let xStart: CGFloat = isHome ? 0.11 : 0.89
+        let xEnd: CGFloat = isHome ? 0.42 : 0.58
+        var result: [(player: FootballLivePlayerDetail, point: CGPoint)] = []
+
+        for line in 0..<lineTotal {
+            let members = players.filter {
+                (lineIndex(for: $0) ?? fallbackLine(for: $0)) == line
+            }.sorted {
                 switch ($0.formationPlace, $1.formationPlace) {
                 case let (left?, right?) where left != right: return left < right
                 case (_?, nil): return true
@@ -1909,22 +1950,17 @@ struct FootballMatchDetailView: View {
                 default: return $0.name.localizedCompare($1.name) == .orderedAscending
                 }
             }
-        }
-        let groups: [(String, [FootballLivePlayerDetail])] = [
-            ("goalkeeper", ordered(0)),
-            ("defender", ordered(1)),
-            ("midfielder", ordered(2)),
-            ("forward", ordered(3))
-        ]
-        let xFractions: [CGFloat] = isHome ? [0.11, 0.23, 0.33, 0.42] : [0.89, 0.77, 0.67, 0.58]
-        var result: [(player: FootballLivePlayerDetail, point: CGPoint)] = []
-        for (index, group) in groups.enumerated() {
-            for (playerIndex, player) in group.1.enumerated() {
-                let yFraction = CGFloat(playerIndex + 1) / CGFloat(group.1.count + 1)
+
+            for (index, player) in members.enumerated() {
+                let yFraction = members.count == 1
+                    ? 0.5
+                    : CGFloat(index + 1) / CGFloat(members.count + 1)
+                let xFraction = CGFloat(line) / CGFloat(max(lineTotal - 1, 1))
+                let x = xStart + (xEnd - xStart) * xFraction
                 result.append((
                     player,
                     CGPoint(
-                        x: size.width * xFractions[index],
+                        x: size.width * x,
                         y: 66 + (size.height - 84) * yFraction
                     )
                 ))
