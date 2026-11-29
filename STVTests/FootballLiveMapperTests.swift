@@ -226,6 +226,21 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertEqual(detail.summary, "Goal for the home side")
     }
 
+    func testEventTimelineFallsBackToDisplayClockIncludingStoppageTime() throws {
+        let json = #"""
+        {
+          "plays":[
+            {"id":"regular","text":"Goal","clock":{"displayValue":"45'"},"scoringPlay":true},
+            {"id":"added","text":"Yellow Card","clock":{"displayValue":"90'+3'"},"yellowCard":true}
+          ]
+        }
+        """#
+        let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data(json.utf8))
+        let detail = ESPNFootballDetailMapper.map(dto, eventID: "clock-test")
+        XCTAssertEqual(detail.events.map(\\.elapsedSeconds), [2700, 5580])
+        XCTAssertEqual(detail.events.map(\\.displayClock), ["45'", "90'+3'"])
+    }
+
     func testEmptyDetailPayloadMapsToEmptyOptionalSections() throws {
         let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data("{}".utf8))
         let detail = ESPNFootballDetailMapper.map(dto, eventID: "123")
