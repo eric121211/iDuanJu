@@ -45,6 +45,7 @@ final class FootballLiveStoreTests: XCTestCase {
         XCTAssertEqual(hit.matches.first?.id, "old")
     }
 
+    @MainActor
     func testCacheKeyAndRefreshIntervalsReflectMatchState() {
         XCTAssertEqual(FootballLiveStore.makeCacheKey(slugs: ["esp.1", "eng.1", "eng.1"], date: nil), "eng.1,esp.1|all")
         XCTAssertEqual(FootballLiveStore.cacheTTL(for: [makeMatch("live")]), 15)
