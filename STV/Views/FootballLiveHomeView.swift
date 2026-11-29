@@ -346,7 +346,12 @@ struct FootballLiveHomeView: View {
     }
 
     private func reloadSelection() {
-        scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
+        let slugs = selectedSlugs
+        scheduler.configure(leagueSlugs: slugs, date: queryDate)
+        if slugs.isEmpty {
+            // Clearing every league must also clear the previous query's visible snapshot.
+            Task { await store.load(leagueSlugs: [], date: queryDate) }
+        }
     }
 
     private func loadLeagueCatalog(forceRefresh: Bool = false) async {
