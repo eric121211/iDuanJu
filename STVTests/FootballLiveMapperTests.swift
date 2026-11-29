@@ -89,6 +89,34 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertEqual(ESPNFootballMapper.map(payload).first?.state, .postponed)
     }
 
+
+    func testServiceAggregatesConfiguredLeaguesInStableOrderAndDeduplicates() async throws {
+        struct Stub: FootballLiveScoreboardProviding {
+            let data: [String: [FootballLiveMatch]]
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
+                data[leagueSlug] ?? []
+            }
+        }
+        func match(_ id: String) -> FootballLiveMatch {
+            FootballLiveMatch(
+                id: id, providerID: "espn", providerEventID: id,
+                competition: FootballLiveCompetition(id: "league", name: "League", abbreviation: nil, logoURL: nil, seasonYear: nil),
+                kickoffAt: nil,
+                homeTeam: FootballLiveTeam(id: "h", name: "Home", shortName: nil, abbreviation: nil, logoURL: nil),
+                awayTeam: FootballLiveTeam(id: "a", name: "Away", shortName: nil, abbreviation: nil, logoURL: nil),
+                homeScore: nil, awayScore: nil, state: .scheduled, periodNumber: nil, period: .unknown,
+                elapsedSeconds: nil, displayClock: nil, events: [], homeStatistics: [], awayStatistics: [],
+                venueName: nil, venueCity: nil, rawStatus: nil, sourceUpdatedAt: nil, receivedAt: Date(timeIntervalSince1970: 0)
+            )
+        }
+        let service = ESPNFootballService(provider: Stub(data: [
+            "eng.1": [match("shared"), match("eng-only")],
+            "esp.1": [match("shared"), match("esp-only")]
+        ]))
+        let result = try await service.fetchScoreboards(leagueSlugs: ["eng.1", "eng.1", "../bad", "esp.1"])
+        XCTAssertEqual(result.map(\\.id), ["shared", "eng-only", "esp-only"])
+    }
+
     func testFlexibleIntAcceptsStringAndNumber() throws {
         struct Value: Decodable { var score: FlexibleInt }
         XCTAssertEqual(try JSONDecoder().decode(Value.self, from: Data(#"{"score":"2"}"#.utf8)).score.value, 2)
