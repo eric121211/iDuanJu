@@ -1,0 +1,79 @@
+name: feature baseline XCTest
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/live-match-score-card
+
+permissions:
+  contents: read
+
+concurrency:
+  group: feature-baseline-xctest-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ios-xctest:
+    name: Full iOS unit and UI tests
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            DerivedDataBaseline/SourcePackages
+          key: ${{ runner.os }}-baseline-swift-packages-${{ hashFiles('project.yml', 'Packages/**/Package.swift') }}
+          restore-keys: |
+            ${{ runner.os }}-swift-packages-
+
+      - name: Generate Xcode project and select compatible iPhone simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          SDK_VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          SIM=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; sdk=int(sys.argv[1].split(".")[0]); candidates=[(tuple(map(int,r.split("iOS-")[-1].split("-"))),d) for r,ds in json.load(sys.stdin)["devices"].items() if "iOS-" in r for d in ds if d["name"].startswith("iPhone")]; compatible=[(v,d) for v,d in candidates if v[0]==sdk]; assert compatible,"No iPhone simulator compatible with selected Xcode SDK"; print(max(compatible,key=lambda x:x[0])[1]["udid"])' "$SDK_VERSION")
+          echo "Selected simulator: $SIM (iOS SDK $SDK_VERSION)"
+          echo "SIMULATOR_UDID=$SIM" >> "$GITHUB_ENV"
+          xcrun simctl boot "$SIM" || true
+          xcrun simctl bootstatus "$SIM" -b
+
+      - name: Run all STVTests and STVUITests
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project STV.xcodeproj \
+            -scheme STV \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -derivedDataPath DerivedDataBaseline \
+            CODE_SIGNING_ALLOWED=NO \
+            ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES=YES \
+            ENABLE_DEBUG_DYLIB=NO \
+            -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES \
+            -maximum-test-execution-time-allowance 600 \
+            test 2>&1 | tee "$RUNNER_TEMP/feature-baseline-xctest.log"
+
+      - name: Upload XCTest logs and result bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: feature-baseline-xctest
+          path: |
+            ${{ runner.temp }}/feature-baseline-xctest.log
+            DerivedDataBaseline/Logs/Test/*.xcresult
+          if-no-files-found: warn
