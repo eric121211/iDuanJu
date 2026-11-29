@@ -129,6 +129,7 @@ struct DramaDetailView: View {
                     .padding(.bottom, 64)
                     .compatScrollContent()
                 }
+                .refreshable { await refreshLiveDetail() }
                 .compatOnScrolled(threshold: 220) { if detailPinned != $0 { detailPinned = $0 } }
                 .scrollIndicators(.hidden)
             } else {
@@ -201,6 +202,7 @@ struct DramaDetailView: View {
             .padding(.bottom, 110)
             .compatScrollContent()
         }
+        .refreshable { await refreshLiveDetail() }
         .coordinateSpace(name: "detail")
         .compatOnScrolled(threshold: series.isLandscapeCover ? 200 : 230) { if detailPinned != $0 { detailPinned = $0 } }
         .compatOnScrollY { y in
@@ -235,6 +237,7 @@ struct DramaDetailView: View {
             .frame(width: 340)
 
             ScrollView { detailBody(d, showActions: false).padding(.bottom, 48) }
+                .refreshable { await refreshLiveDetail() }
                 .scrollIndicators(.hidden)
                 .frame(maxWidth: .infinity)
         }
@@ -911,6 +914,13 @@ struct DramaDetailView: View {
         if let i = ranges.firstIndex(where: { r.episodeIndex >= $0.start && r.episodeIndex <= $0.end }) {
             group = i
         }
+    }
+
+    private func refreshLiveDetail() async {
+        // Only live detail cards need an explicit pull-to-refresh. Re-entering
+        // Catalog.detail invokes the plugin's fresh event-score request.
+        guard detail?.isLive == true else { return }
+        await load()
     }
 
     private func load() async {
