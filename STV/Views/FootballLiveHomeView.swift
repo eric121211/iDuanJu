@@ -112,7 +112,8 @@ struct FootballLiveHomeView: View {
     }
 
     var body: some View {
-        ScrollView {
+        VStack(spacing: 0) {
+            // 固定模块头部：标题、联赛、状态和日期筛选始终留在顶部。
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -141,7 +142,6 @@ struct FootballLiveHomeView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("联赛管理")
                 }
-                .padding(.bottom, 2)
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -183,104 +183,117 @@ struct FootballLiveHomeView: View {
                         .disabled(Calendar.current.isDateInToday(selectedDate))
                         .accessibilityLabel("后一天")
                 }
-                .buttonStyle(.plain).foregroundStyle(.secondary)
-                .sheet(isPresented: $isDatePickerPresented) {
-                    NavigationView {
-                        DatePicker(
-                            "比赛日期",
-                            selection: $datePickerDraft,
-                            displayedComponents: .date
-                        )
-                        .datePickerStyle(.graphical)
-                        .labelsHidden()
-                        .padding(.horizontal, 12)
-                        .environment(\.calendar, Calendar.current)
-                        .environment(\.timeZone, TimeZone.autoupdatingCurrent)
-                        .navigationTitle("选择比赛日期")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("取消") { isDatePickerPresented = false }
-                            }
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("确定") {
-                                    selectedDate = Calendar.current.startOfDay(for: datePickerDraft)
-                                    isDatePickerPresented = false
-                                }
-                            }
-                            ToolbarItem(placement: .bottomBar) {
-                                Button("今天") {
-                                    datePickerDraft = Calendar.current.startOfDay(for: Date())
-                                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+            .background(Color(uiColor: .systemGroupedBackground))
+
+            Divider()
+
+            // 只有赛事列表滚动；上方模块与筛选栏不参与滚动。
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("赛事列表").font(.headline.weight(.bold))
+                        Spacer()
+                        Text("当前筛选 \\(visibleMatches.count) 场")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        let liveCount = visibleMatches.filter {
+                            [.live, .halftime, .extraTime, .penalties].contains($0.state)
+                        }.count
+                        if liveCount > 0 {
+                            HStack(spacing: 4) {
+                                Circle().fill(Color.red).frame(width: 6, height: 6)
+                                Text("\\(liveCount) 场进行中")
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(.red)
                             }
                         }
                     }
-                }
+                    .padding(.top, 12)
 
-                HStack(alignment: .firstTextBaseline) {
-                    Text("赛事列表")
-                        .font(.headline.weight(.bold))
-                    Spacer()
-                    Text("当前筛选 \(visibleMatches.count) 场")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    let liveCount = visibleMatches.filter {
-                        [.live, .halftime, .extraTime, .penalties].contains($0.state)
-                    }.count
-                    if liveCount > 0 {
-                        HStack(spacing: 4) {
-                            Circle().fill(Color.red).frame(width: 6, height: 6)
-                            Text("\(liveCount) 场进行中")
-                                .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(.red)
+                    if store.isLoading && store.matches.isEmpty {
+                        ProgressView("正在加载赛事…").frame(maxWidth: .infinity).padding(.vertical, 48)
+                    } else if visibleMatches.isEmpty {
+                        VStack(spacing: 10) {
+                            Image(systemName: "sportscourt.fill").font(.system(size: 36)).foregroundStyle(.tertiary)
+                            Text(selectedMatchFilter == .all ? "当天暂无赛事数据" : "当前筛选下暂无比赛")
+                                .font(.headline)
+                            Text(selectedMatchFilter == .all ? "可以切换联赛或日期查看赛程" : "试试切换赛事状态或联赛筛选")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 44)
+                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+                    } else {
+                        LazyVStack(spacing: 12) {
+                            ForEach(visibleMatches) { match in
+                                NavigationLink {
+                                    FootballMatchDetailView(match: match, store: store)
+                                } label: {
+                                    FootballMatchCard(match: match)
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
-                }
-                .padding(.top, 2)
 
-                if store.isLoading && store.matches.isEmpty {
-                    ProgressView("正在加载赛事…").frame(maxWidth: .infinity).padding(.vertical, 48)
-                } else if visibleMatches.isEmpty {
-                    VStack(spacing: 10) {
-                        Image(systemName: "sportscourt.fill").font(.system(size: 36)).foregroundStyle(.tertiary)
-                        Text(selectedMatchFilter == .all ? "当天暂无赛事数据" : "当前筛选下暂无比赛")
-                            .font(.headline)
-                        Text(selectedMatchFilter == .all ? "可以切换联赛或日期查看赛程" : "试试切换赛事状态或联赛筛选")
+                    if let error = store.lastError {
+                        Text("部分赛事数据暂不可用：\\(error)").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if store.isStale {
+                        Label("当前显示缓存数据，正在尝试更新", systemImage: "clock.arrow.circlepath")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    .frame(maxWidth: .infinity).padding(.vertical, 44)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
-                } else {
-                    LazyVStack(spacing: 12) {
-                        ForEach(visibleMatches) { match in
-                            NavigationLink {
-                                FootballMatchDetailView(match: match, store: store)
-                            } label: {
-                                FootballMatchCard(match: match)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
                 }
-
-                if let error = store.lastError {
-                    Text("部分赛事数据暂不可用：\(error)").font(.footnote).foregroundStyle(.secondary)
-                }
-                if store.isStale {
-                    Label("当前显示缓存数据，正在尝试更新", systemImage: "clock.arrow.circlepath")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 28)
             }
-            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 28)
-        }
-        .refreshable {
-            await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
+            .refreshable {
+                await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
+            }
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationBarBackButtonHidden(true)
         .navigationBarHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .sheet(isPresented: $isDatePickerPresented) {
+            NavigationView {
+                DatePicker(
+                    "比赛日期",
+                    selection: $datePickerDraft,
+                    displayedComponents: .date
+                )
+                .datePickerStyle(.graphical)
+                .labelsHidden()
+                .padding(.horizontal, 12)
+                .environment(\\.calendar, Calendar.current)
+                .environment(\\.timeZone, TimeZone.autoupdatingCurrent)
+                .navigationTitle("选择比赛日期")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("取消") { isDatePickerPresented = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("确定") {
+                            selectedDate = Calendar.current.startOfDay(for: datePickerDraft)
+                            isDatePickerPresented = false
+                        }
+                    }
+                    ToolbarItem(placement: .bottomBar) {
+                        Button("今天") {
+                            datePickerDraft = Calendar.current.startOfDay(for: Date())
+                        }
+                    }
+                }
+            }
+        }
         .sheet(isPresented: $isLeagueManagerPresented) {
             FootballLeagueManagerView(
                 options: leagueOptions,
