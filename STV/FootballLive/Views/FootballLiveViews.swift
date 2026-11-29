@@ -1461,62 +1461,122 @@ struct FootballMatchDetailView: View {
     }
 
     private func eventsSection(_ events: [FootballLiveEvent]) -> some View {
-        VStack(alignment: .leading, spacing: 13) {
-            HStack {
-                Text("比赛事件").font(.headline)
-                Spacer()
-                Text("\(events.count) 项").font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
+        let sortedEvents = events.sorted {
+            switch ($0.elapsedSeconds, $1.elapsedSeconds) {
+            case let (left?, right?): return left < right
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return $0.id < $1.id
             }
-            ForEach(Array(events.sorted {
-                ($0.elapsedSeconds ?? Int.max) < ($1.elapsedSeconds ?? Int.max)
-            }.enumerated()), id: \.element.id) { index, event in
-                HStack(alignment: .top, spacing: 11) {
-                    Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—")
-                        .font(.caption.weight(.bold).monospacedDigit())
+        }
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("比赛事件").font(.headline)
+                    Text("按比赛时间排列 · 主队在左，客队在右")
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .frame(width: 43, alignment: .leading)
-                        .padding(.top, 5)
-                    VStack(spacing: 0) {
-                        ZStack {
-                            Circle().fill(eventColor(event.kind).opacity(0.14))
-                            Image(systemName: eventIcon(event.kind))
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(eventColor(event.kind))
+                }
+                Spacer()
+                Text("\(sortedEvents.count) 项")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(Color.primary.opacity(0.05), in: Capsule())
+            }
+
+            VStack(spacing: 10) {
+                ForEach(Array(sortedEvents.enumerated()), id: \.element.id) { _, event in
+                    if event.teamID == currentMatch.homeTeam.id {
+                        HStack(alignment: .center, spacing: 7) {
+                            eventCard(event, alignment: .trailing, textAlignment: .trailing)
+                            eventTimelineMarker(event)
+                            Color.clear.frame(maxWidth: .infinity)
                         }
-                        .frame(width: 29, height: 29)
-                        if index < events.count - 1 {
-                            Rectangle()
-                                .fill(Color.primary.opacity(0.10))
-                                .frame(width: 1, height: 28)
+                    } else if event.teamID == currentMatch.awayTeam.id {
+                        HStack(alignment: .center, spacing: 7) {
+                            Color.clear.frame(maxWidth: .infinity)
+                            eventTimelineMarker(event)
+                            eventCard(event, alignment: .leading, textAlignment: .leading)
                         }
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Text(eventFallback(event.kind))
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(eventColor(event.kind))
-                            if let teamID = event.teamID {
-                                Text(teamName(teamID))
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        let description = event.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                        Text(description.isEmpty ? eventFallback(event.kind) : description)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.primary)
-                        if !event.playerNames.isEmpty {
-                            Text(event.playerNames.joined(separator: " · "))
-                                .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        VStack(spacing: 6) {
+                            eventTimelineMarker(event)
+                            eventCard(event, alignment: .center, textAlignment: .center)
+                                .frame(maxWidth: .infinity)
                         }
                     }
-                    .padding(.bottom, index < events.count - 1 ? 8 : 0)
-                    Spacer(minLength: 0)
                 }
             }
         }
         .padding(14)
         .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func eventTimelineMarker(_ event: FootballLiveEvent) -> some View {
+        VStack(spacing: 5) {
+            Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—")
+                .font(.caption2.weight(.bold).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            ZStack {
+                Circle().fill(eventColor(event.kind).opacity(0.15))
+                Image(systemName: eventIcon(event.kind))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(eventColor(event.kind))
+            }
+            .frame(width: 30, height: 30)
+            .overlay(Circle().strokeBorder(eventColor(event.kind).opacity(0.22), lineWidth: 1))
+        }
+        .frame(width: 52)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func eventCard(
+        _ event: FootballLiveEvent,
+        alignment: HorizontalAlignment,
+        textAlignment: TextAlignment
+    ) -> some View {
+        VStack(alignment: alignment, spacing: 5) {
+            HStack(spacing: 5) {
+                Text(eventFallback(event.kind))
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(eventColor(event.kind))
+                if let teamID = event.teamID {
+                    Text(teamName(teamID))
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            let description = event.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !description.isEmpty && description.localizedCaseInsensitiveCompare(eventFallback(event.kind)) != .orderedSame {
+                Text(description)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(textAlignment)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !event.playerNames.isEmpty {
+                Text(event.playerNames.joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(textAlignment)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: alignment == .trailing ? .trailing : alignment == .center ? .center : .leading)
+        .padding(10)
+        .background(eventColor(event.kind).opacity(0.055), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(eventColor(event.kind).opacity(0.13), lineWidth: 1)
+        }
     }
 
     private func eventColor(_ kind: FootballLiveEventKind) -> Color {
