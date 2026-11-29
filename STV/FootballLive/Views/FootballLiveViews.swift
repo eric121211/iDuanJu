@@ -932,8 +932,11 @@ struct FootballMatchDetailView: View {
         }
         .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
-        // The football tab hides the system navigation bar at the NavigationStack level.
-        // Keep exactly one explicit back control for the match detail screen.
+        // Detail screens own one custom back control. Hide the native navigation bar
+        // on the destination itself as well as the module root to prevent a duplicate.
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: 12) {
                 Button { dismiss() } label: {
