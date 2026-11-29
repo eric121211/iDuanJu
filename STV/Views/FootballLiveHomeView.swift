@@ -1358,9 +1358,9 @@ struct FootballMatchDetailView: View {
                 Spacer()
                 Text("\(events.count) 项").font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
             }
-            ForEach(Array(events.sorted {
+            ForEach(events.sorted {
                 ($0.elapsedSeconds ?? Int.max) < ($1.elapsedSeconds ?? Int.max)
-            }.enumerated()), id: \.element.id) { index, event in
+            }, id: \.id) { event in
                 HStack(alignment: .top, spacing: 11) {
                     Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—")
                         .font(.caption.weight(.bold).monospacedDigit())
@@ -1375,9 +1375,7 @@ struct FootballMatchDetailView: View {
                                 .foregroundStyle(eventColor(event.kind))
                         }
                         .frame(width: 29, height: 29)
-                        if index < events.count - 1 {
-                            Rectangle().fill(Color.primary.opacity(0.10)).frame(width: 1, height: 27)
-                        }
+                        Rectangle().fill(Color.primary.opacity(0.10)).frame(width: 1, height: 22)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
@@ -1390,8 +1388,8 @@ struct FootballMatchDetailView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        Text(event.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                             ? event.description! : eventFallback(event.kind))
+                        let description = event.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        Text(description.isEmpty ? eventFallback(event.kind) : description)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.primary)
                         if !event.playerNames.isEmpty {
@@ -1445,7 +1443,9 @@ struct FootballMatchDetailView: View {
             }
             if !paired.isEmpty {
                 VStack(spacing: 15) {
-                    ForEach(paired, id: \.0.id) { homeStat, awayStat in
+                    ForEach(paired.indices, id: \.self) { index in
+                        let homeStat = paired[index].0
+                        let awayStat = paired[index].1
                         VStack(spacing: 7) {
                             HStack(alignment: .firstTextBaseline) {
                                 Text(homeStat.displayValue).font(.subheadline.weight(.bold).monospacedDigit()).frame(minWidth: 44, alignment: .leading)
