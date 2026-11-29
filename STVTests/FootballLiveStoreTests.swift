@@ -135,6 +135,39 @@ final class FootballLiveStoreTests: XCTestCase {
         XCTAssertNil(missing)
     }
 
+    func testExpiredInMemoryDetailDoesNotSuppressRefresh() async throws {
+        actor Counter {
+            private(set) var value = 0
+            func increment() { value += 1 }
+        }
+        struct Stub: FootballLiveScoreboardProviding, FootballLiveMatchDetailProviding {
+            let counter: Counter
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] { [] }
+            func fetchMatchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetail {
+                await counter.increment()
+                return FootballLiveMatchDetail(
+                    id: "espn:\(eventID)", providerID: "espn", providerEventID: eventID,
+                    summary: nil, venueName: nil, attendance: nil,
+                    teamStatistics: [], players: [], events: [],
+                    receivedAt: Date(timeIntervalSinceNow: -901)
+                )
+            }
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let counter = Counter()
+        let store = await MainActor.run {
+            FootballLiveStore(
+                service: ESPNFootballService(provider: Stub(counter: counter)),
+                cache: FootballLiveCache(directory: directory)
+            )
+        }
+        await store.loadDetail(leagueSlug: "eng.1", eventID: "stale-123")
+        await store.loadDetail(leagueSlug: "eng.1", eventID: "stale-123")
+        let requestCount = await counter.value
+        XCTAssertEqual(requestCount, 2)
+    }
+
     func testConcurrentDetailLoadsForSameEventShareOneRequest() async throws {
         actor Counter {
             private(set) var value = 0
