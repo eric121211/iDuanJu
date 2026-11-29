@@ -52,11 +52,10 @@ struct RootTabView: View {
                     Stack(path: $paths[3]) { ProfileView() }.tag(3)
                     // The football module owns its in-screen detail header; never inherit a
                     // NavigationStack bar that can add a second back button on top of it.
+                    // The app shell gives the football feature its own tab navigation path.
+                    // Its entry point and all football destinations own their navigation chrome.
                     Stack(path: $paths[4], hideNavigationBar: true) {
-                        FootballLiveHomeView()
-                            .navigationBarBackButtonHidden(true)
-                            .navigationBarHidden(true)
-                            .toolbar(.hidden, for: .navigationBar)
+                        FootballLiveModuleView()
                     }.tag(4)
                     Stack(path: $paths[5]) { SearchView() }.tag(5)
                 }
