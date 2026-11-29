@@ -1,0 +1,98 @@
+import Foundation
+
+/// Adapts an ESPN match to the existing football JS plugin contract.
+/// The plugin remains the only owner of 88 Kanqiu discovery, matching and stream resolution.
+enum FootballLivePluginBridge {
+    static let pluginID = "com.eric.idj.footballlive"
+
+    static func makeSeries(for match: FootballLiveMatch) -> HGSeries? {
+        guard match.providerID == "espn",
+              let slug = match.leagueSlug,
+              slug.range(of: #"^[a-z0-9.-]+$"#, options: .regularExpression) != nil,
+              match.providerEventID.range(of: #"^[A-Za-z0-9._-]{1,128}$"#, options: .regularExpression) != nil else {
+            return nil
+        }
+
+        let status: String
+        switch match.state {
+        case .live, .halftime, .extraTime, .penalties, .suspended:
+            status = "live"
+        case .finished:
+            status = "finished"
+        default:
+            status = "scheduled"
+        }
+
+        let scoreVisible = status == "live" || status == "finished"
+        let date = format(match.kickoffAt, pattern: "yyyy-MM-dd")
+        let kickoff = format(match.kickoffAt, pattern: "HH:mm")
+        let statusText: String
+        switch match.state {
+        case .live: statusText = "进行中"
+        case .halftime: statusText = "中场休息"
+        case .extraTime: statusText = "加时赛"
+        case .penalties: statusText = "点球大战"
+        case .suspended: statusText = "比赛中断"
+        case .finished: statusText = "完场"
+        case .postponed: statusText = "延期"
+        case .cancelled: statusText = "取消"
+        case .scheduled: statusText = "未开始"
+        case .unknown: statusText = match.rawStatus ?? "状态未知"
+        }
+
+        let liveMatch = LiveMatchInfo(
+            home: LiveMatchTeam(name: match.homeTeam.name, logo: match.homeTeam.logoURL?.absoluteString),
+            away: LiveMatchTeam(name: match.awayTeam.name, logo: match.awayTeam.logoURL?.absoluteString),
+            league: match.competition.name,
+            homeScore: scoreVisible ? match.homeScore : nil,
+            awayScore: scoreVisible ? match.awayScore : nil,
+            status: status,
+            matchDate: date,
+            kickoff: kickoff,
+            statusText: statusText,
+            elapsedTime: match.displayClock
+        )
+        return HGSeries(
+            source: .plugin(pluginID),
+            seriesId: "api:\(slug):\(match.providerEventID)",
+            title: "\(match.homeTeam.name) vs \(match.awayTeam.name)",
+            cover: "",
+            orientation: "landscape",
+            liveMatch: liveMatch
+        )
+    }
+
+    static func fetchDetail(for match: FootballLiveMatch) async throws -> (series: HGSeries, detail: HGSeriesDetail) {
+        guard let installed = PluginStore.snapshot(pluginID) else {
+            throw ProviderError.invalid("尚未安装「足球直播」插件")
+        }
+        guard installed.enabled else {
+            throw ProviderError.invalid("「足球直播」插件已停用")
+        }
+        guard installed.manifest.type == .video,
+              installed.manifest.capabilities.contains("detail"),
+              installed.manifest.capabilities.contains("play") else {
+            throw ProviderError.invalid("足球直播插件版本不兼容，请更新插件")
+        }
+        guard let series = makeSeries(for: match) else {
+            throw ProviderError.invalid("ESPN 赛事编号或联赛编号无效")
+        }
+
+        let provider = JSVideoProvider(source: series.source)
+        let detail = try await provider.detail(series)
+        guard detail.isLive else {
+            throw ProviderError.upstream("足球直播插件没有返回直播频道数据")
+        }
+        return (series, detail)
+    }
+
+    private static func format(_ date: Date?, pattern: String) -> String? {
+        guard let date else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        // The plugin's ESPN/88 matching logic deliberately normalizes kickoff to China time (UTC+8).
+        formatter.timeZone = TimeZone(secondsFromGMT: 8 * 60 * 60)
+        formatter.dateFormat = pattern
+        return formatter.string(from: date)
+    }
+}

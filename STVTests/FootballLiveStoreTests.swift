@@ -125,3 +125,53 @@ final class FootballLiveStoreTests: XCTestCase {
         XCTAssertEqual(detailID, "espn:123")
     }
 }
+
+
+final class FootballLivePluginBridgeTests: XCTestCase {
+    private func makeMatch(
+        providerID: String = "espn",
+        eventID: String = "401234567",
+        leagueSlug: String? = "eng.1",
+        state: FootballLiveMatchState = .live,
+        kickoff: String = "2026-11-29T17:30:00Z"
+    ) -> FootballLiveMatch {
+        let date = ISO8601DateFormatter().date(from: kickoff)
+        return FootballLiveMatch(
+            id: "espn:\(eventID)", providerID: providerID, providerEventID: eventID,
+            leagueSlug: leagueSlug,
+            competition: FootballLiveCompetition(id: "eng.1", name: "Premier League", abbreviation: "EPL", logoURL: nil, seasonYear: 2026),
+            kickoffAt: date,
+            homeTeam: FootballLiveTeam(id: "home", name: "Home FC", shortName: "Home", abbreviation: "HOM", logoURL: nil),
+            awayTeam: FootballLiveTeam(id: "away", name: "Away FC", shortName: "Away", abbreviation: "AWA", logoURL: nil),
+            homeScore: 2, awayScore: 1, state: state, periodNumber: 2, period: .secondHalf,
+            elapsedSeconds: 1_380, displayClock: "23′", events: [], homeStatistics: [], awayStatistics: [],
+            venueName: nil, venueCity: nil, rawStatus: nil, sourceUpdatedAt: nil, receivedAt: Date()
+        )
+    }
+
+    func testBuildsPluginSeriesWithProviderQualifiedESPNIdentity() throws {
+        let series = try XCTUnwrap(FootballLivePluginBridge.makeSeries(for: makeMatch()))
+        XCTAssertEqual(series.source.pluginID, "com.eric.idj.footballlive")
+        XCTAssertEqual(series.seriesId, "api:eng.1:401234567")
+        XCTAssertEqual(series.liveMatch?.status, "live")
+        XCTAssertEqual(series.liveMatch?.homeScore, 2)
+        XCTAssertEqual(series.liveMatch?.awayScore, 1)
+        XCTAssertEqual(series.liveMatch?.matchDate, "2026-11-30")
+        XCTAssertEqual(series.liveMatch?.kickoff, "01:30")
+    }
+
+    func testMapsFinishedAndScheduledStatesWithoutOverwritingESPNData() throws {
+        let finished = try XCTUnwrap(FootballLivePluginBridge.makeSeries(for: makeMatch(state: .finished)))
+        XCTAssertEqual(finished.liveMatch?.status, "finished")
+        let scheduled = try XCTUnwrap(FootballLivePluginBridge.makeSeries(for: makeMatch(state: .scheduled)))
+        XCTAssertEqual(scheduled.liveMatch?.status, "scheduled")
+        XCTAssertNil(scheduled.liveMatch?.homeScore)
+        XCTAssertNil(scheduled.liveMatch?.awayScore)
+    }
+
+    func testRejectsNonESPNOrMalformedMatchIdentity() {
+        XCTAssertNil(FootballLivePluginBridge.makeSeries(for: makeMatch(providerID: "other")))
+        XCTAssertNil(FootballLivePluginBridge.makeSeries(for: makeMatch(eventID: "bad/id")))
+        XCTAssertNil(FootballLivePluginBridge.makeSeries(for: makeMatch(leagueSlug: nil)))
+    }
+}

@@ -244,6 +244,11 @@ struct FootballMatchDetailView: View {
     @ObservedObject var store: FootballLiveStore
     @State private var scheduler: FootballLiveScheduler
     @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var pluginStore = PluginStore.shared
+    @State private var liveSourceSeries: HGSeries?
+    @State private var liveSourceDetail: HGSeriesDetail?
+    @State private var liveSourceLoading = false
+    @State private var liveSourceError: String?
 
     init(match: FootballLiveMatch, store: FootballLiveStore) {
         self.match = match
@@ -258,6 +263,7 @@ struct FootballMatchDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 scoreHeader
+                liveSourceSection
                 if store.detailLoadingIDs.contains(currentMatch.providerEventID) && detail == nil {
                     ProgressView("正在加载比赛详情…").frame(maxWidth: .infinity).padding(.vertical, 24)
                 }
@@ -308,6 +314,108 @@ struct FootballMatchDetailView: View {
         .onDisappear { scheduler.stop(); store.cancelDetail(eventID: currentMatch.providerEventID) }
         .onChange(of: scenePhase) { scheduler.setForeground($0 == .active) }
         .task { await loadDetail(force: false) }
+        .task(id: currentMatch.id) { await loadLiveSources() }
+    }
+
+    private var footballPlugin: InstalledPlugin? {
+        pluginStore.plugins.first { $0.id == FootballLivePluginBridge.pluginID }
+    }
+
+    private var liveSourceSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("直播线路").font(.headline)
+                Spacer()
+                if footballPlugin?.enabled == true {
+                    Button { Task { await loadLiveSources() } } label: {
+                        Image(systemName: "arrow.clockwise").font(.subheadline.weight(.semibold))
+                    }
+                    .accessibilityLabel("刷新直播线路")
+                    .disabled(liveSourceLoading)
+                }
+            }
+            if footballPlugin == nil {
+                Text("请先在插件中心安装「足球直播」插件")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if footballPlugin?.enabled != true {
+                Text("足球直播插件已停用，请启用后重试")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if liveSourceLoading {
+                ProgressView("正在获取直播线路…").font(.footnote)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if let liveSourceError {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(liveSourceError).font(.footnote).foregroundStyle(.secondary)
+                    Button("重试") { Task { await loadLiveSources() } }
+                        .font(.footnote.weight(.semibold))
+                }
+            } else if let series = liveSourceSeries, let sourceDetail = liveSourceDetail {
+                if sourceDetail.lines.isEmpty {
+                    Text("暂未匹配到本场赛事的直播线路")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    ForEach(sourceDetail.lines, id: \.id) { line in
+                        NavigationLink(value: Route.play(series, 0)) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "play.circle.fill")
+                                    .font(.system(size: 22)).foregroundStyle(Color.accentColor)
+                                Text(line.name).font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Text("播放").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+                                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .simultaneousGesture(TapGesture().onEnded {
+                            PlayLinePrefs.set(line.id, for: series)
+                        })
+                    }
+                }
+            } else {
+                Text("暂无可用直播线路")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func loadLiveSources() async {
+        guard currentMatch.providerID == "espn" else {
+            liveSourceError = "当前赛事数据源暂不支持直播插件匹配"
+            return
+        }
+        guard let plugin = PluginStore.snapshot(FootballLivePluginBridge.pluginID) else {
+            liveSourceError = nil
+            liveSourceDetail = nil
+            liveSourceSeries = nil
+            return
+        }
+        guard plugin.enabled else {
+            liveSourceError = nil
+            liveSourceDetail = nil
+            liveSourceSeries = nil
+            return
+        }
+        liveSourceLoading = true
+        liveSourceError = nil
+        liveSourceSeries = nil
+        liveSourceDetail = nil
+        defer { liveSourceLoading = false }
+        do {
+            let result = try await FootballLivePluginBridge.fetchDetail(for: currentMatch)
+            try Task.checkCancellation()
+            liveSourceSeries = result.series
+            liveSourceDetail = result.detail
+        } catch is CancellationError {
+            return
+        } catch {
+            liveSourceError = error.localizedDescription
+        }
     }
 
     private var scoreHeader: some View {
