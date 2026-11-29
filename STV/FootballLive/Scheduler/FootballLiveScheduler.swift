@@ -43,14 +43,15 @@ final class FootballLiveScheduler {
         let slugs = leagueSlugs
         let selectedDate = date
         loopTask = Task { [weak self, weak store] in
-            guard let self, let store else { return }
+            guard let store else { return }
             await store.load(leagueSlugs: slugs, date: selectedDate)
             while !Task.isCancelled {
+                guard self?.isVisible == true, self?.isForeground == true else { break }
                 let delay = Self.refreshInterval(for: store.matches)
                 do {
                     try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 } catch { break }
-                guard !Task.isCancelled, self.isVisible, self.isForeground else { break }
+                guard !Task.isCancelled, self?.isVisible == true, self?.isForeground == true else { break }
                 await store.load(leagueSlugs: slugs, date: selectedDate, forceRefresh: true)
             }
         }
