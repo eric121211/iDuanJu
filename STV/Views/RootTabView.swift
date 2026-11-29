@@ -50,7 +50,9 @@ struct RootTabView: View {
                     Stack(path: $paths[1]) { TVBoxHubView() }.tag(1)
                     Stack(path: $paths[2]) { CategoryView() }.tag(2)
                     Stack(path: $paths[3]) { ProfileView() }.tag(3)
-                    Stack(path: $paths[4]) {
+                    // The football module owns its in-screen detail header; never inherit a
+                    // NavigationStack bar that can add a second back button on top of it.
+                    Stack(path: $paths[4], hideNavigationBar: true) {
                         FootballLiveHomeView()
                             .navigationBarBackButtonHidden(true)
                             .navigationBarHidden(true)
