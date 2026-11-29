@@ -140,6 +140,7 @@ private struct Stack<V: View>: View {
         }
         .modifier(RootNavigationBarVisibility(hidden: hideNavigationBar))
         .environment(\.zoomNS, ns)
+        .environment(\.appNavigationPath, $path)
     }
 }
 
