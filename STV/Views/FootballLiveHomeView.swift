@@ -13,6 +13,8 @@ struct FootballLiveHomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedLeague = "all"
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
+    @State private var datePickerDraft = Calendar.current.startOfDay(for: Date())
+    @State private var isDatePickerPresented = false
 
     private let leagues: [FootballLeagueOption] = [
         .init(slug: "eng.1", name: "英超"), .init(slug: "esp.1", name: "西甲"),
@@ -66,14 +68,61 @@ struct FootballLiveHomeView: View {
 
                 HStack {
                     Button { shiftDate(-1) } label: { Image(systemName: "chevron.left") }
+                        .accessibilityLabel("前一天")
                     Spacer()
-                    Text(selectedDate.formatted(.dateTime.year().month().day().weekday(.wide)))
-                        .font(.subheadline.weight(.semibold))
+                    Button {
+                        datePickerDraft = selectedDate
+                        isDatePickerPresented = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(selectedDate.formatted(.dateTime.year().month().day().weekday(.wide)))
+                                .font(.subheadline.weight(.semibold))
+                            Image(systemName: "calendar")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("选择比赛日期")
+                    .accessibilityHint("打开日历选择其他比赛日期")
                     Spacer()
                     Button { shiftDate(1) } label: { Image(systemName: "chevron.right") }
                         .disabled(Calendar.current.isDateInToday(selectedDate))
+                        .accessibilityLabel("后一天")
                 }
                 .buttonStyle(.plain).foregroundStyle(.secondary)
+                .sheet(isPresented: $isDatePickerPresented) {
+                    NavigationView {
+                        DatePicker(
+                            "比赛日期",
+                            selection: $datePickerDraft,
+                            displayedComponents: .date
+                        )
+                        .datePickerStyle(.graphical)
+                        .labelsHidden()
+                        .padding(.horizontal, 12)
+                        .environment(\.calendar, Calendar.current)
+                        .environment(\.timeZone, TimeZone.autoupdatingCurrent)
+                        .navigationTitle("选择比赛日期")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("取消") { isDatePickerPresented = false }
+                            }
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("确定") {
+                                    selectedDate = Calendar.current.startOfDay(for: datePickerDraft)
+                                    isDatePickerPresented = false
+                                }
+                            }
+                            ToolbarItem(placement: .bottomBar) {
+                                Button("今天") {
+                                    datePickerDraft = Calendar.current.startOfDay(for: Date())
+                                }
+                            }
+                        }
+                    }
+                }
 
                 if store.isLoading && store.matches.isEmpty {
                     ProgressView("正在加载赛事…").frame(maxWidth: .infinity).padding(.vertical, 48)
