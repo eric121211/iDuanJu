@@ -1496,27 +1496,25 @@ struct FootballMatchDetailView: View {
                     .background(Color.primary.opacity(0.05), in: Capsule())
             }
 
-            VStack(spacing: 10) {
-                ForEach(Array(sortedEvents.enumerated()), id: \.element.id) { sortedIndex, event in
-                    if event.teamID == currentMatch.homeTeam.id {
-                        HStack(alignment: .center, spacing: 7) {
+            VStack(spacing: 0) {
+                ForEach(Array(sortedEvents.enumerated()), id: \.element.id) { _, event in
+                    HStack(alignment: .center, spacing: 7) {
+                        if event.teamID == currentMatch.homeTeam.id {
                             eventCard(event, alignment: .trailing, textAlignment: .trailing)
-                            eventTimelineMarker(event, isFirst: sortedIndex == 0, isLast: sortedIndex == sortedEvents.count - 1)
+                            eventTimelineMarker(event)
                             Color.clear.frame(maxWidth: .infinity)
-                        }
-                    } else if event.teamID == currentMatch.awayTeam.id {
-                        HStack(alignment: .center, spacing: 7) {
+                        } else if event.teamID == currentMatch.awayTeam.id {
                             Color.clear.frame(maxWidth: .infinity)
-                            eventTimelineMarker(event, isFirst: sortedIndex == 0, isLast: sortedIndex == sortedEvents.count - 1)
+                            eventTimelineMarker(event)
                             eventCard(event, alignment: .leading, textAlignment: .leading)
-                        }
-                    } else {
-                        VStack(spacing: 6) {
-                            eventTimelineMarker(event, isFirst: sortedIndex == 0, isLast: sortedIndex == sortedEvents.count - 1)
+                        } else {
                             eventCard(event, alignment: .center, textAlignment: .center)
                                 .frame(maxWidth: .infinity)
+                            eventTimelineMarker(event)
+                            Color.clear.frame(maxWidth: .infinity)
                         }
                     }
+                    .padding(.vertical, 6)
                 }
             }
         }
@@ -1524,41 +1522,38 @@ struct FootballMatchDetailView: View {
         .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    private func eventTimelineMarker(
-        _ event: FootballLiveEvent,
-        isFirst: Bool,
-        isLast: Bool
-    ) -> some View {
-        VStack(spacing: 0) {
-            if !isFirst {
-                Rectangle()
-                    .fill(Color.secondary.opacity(0.28))
-                    .frame(width: 2, height: 12)
-            }
+    private func eventTimelineMarker(_ event: FootballLiveEvent) -> some View {
+        ZStack {
+            // 每一行的轴线从行顶延伸到行底；列表行间距为零，因此节点之间连续。
+            Rectangle()
+                .fill(Color.secondary.opacity(0.28))
+                .frame(width: 2)
 
-            Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—")
-                .font(.caption2.weight(.bold).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .padding(.vertical, 4)
+            VStack(spacing: 5) {
+                Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—")
+                    .font(.caption2.weight(.bold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.horizontal, 3)
+                    .padding(.vertical, 3)
+                    .background(Color(uiColor: .tertiarySystemGroupedBackground))
 
-            ZStack {
-                Circle().fill(eventColor(event.kind).opacity(0.15))
-                Image(systemName: eventIcon(event.kind))
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(eventColor(event.kind))
-            }
-            .frame(width: 30, height: 30)
-            .overlay(Circle().strokeBorder(eventColor(event.kind).opacity(0.22), lineWidth: 1))
-
-            if !isLast {
-                Rectangle()
-                    .fill(Color.secondary.opacity(0.28))
-                    .frame(width: 2, height: 12)
+                ZStack {
+                    Circle()
+                        .fill(Color(uiColor: .tertiarySystemGroupedBackground))
+                    Circle()
+                        .fill(eventColor(event.kind).opacity(0.15))
+                    Image(systemName: eventIcon(event.kind))
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(eventColor(event.kind))
+                }
+                .frame(width: 30, height: 30)
+                .overlay(Circle().strokeBorder(eventColor(event.kind).opacity(0.22), lineWidth: 1))
             }
         }
         .frame(width: 52)
+        .frame(maxHeight: .infinity)
         .accessibilityElement(children: .combine)
     }
 
