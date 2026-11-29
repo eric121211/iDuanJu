@@ -71,6 +71,24 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertNil(match.displayClock)
     }
 
+    func testProviderBuildsDateScopedScoreboardURLAndRejectsUnsafeSlug() throws {
+        let host = try XCTUnwrap(URL(string: "https://site.api.espn.com"))
+        let date = try XCTUnwrap(FootballLiveDateParser.parse("2026-11-29T00:00:00Z"))
+        let request = try ESPNFootballProvider.makeRequest(host: host, leagueSlug: "eng.1", date: date)
+        XCTAssertEqual(request.url?.absoluteString, "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261129")
+        XCTAssertThrowsError(try ESPNFootballProvider.makeRequest(host: host, leagueSlug: "../football", date: nil))
+    }
+
+    func testPostponedAndCancelledPreMatchesAreNotMappedAsScheduled() throws {
+        let payload = try decode(#"""
+        {"leagues":[{"id":"x","name":"League"}],"events":[{"id":"e3","competitions":[{"status":{"type":{"state":"pre","name":"STATUS_POSTPONED","description":"Postponed"}},"competitors":[
+          {"homeAway":"home","team":{"id":"h","displayName":"Home"}},
+          {"homeAway":"away","team":{"id":"a","displayName":"Away"}}
+        ]}]}]}
+        """#)
+        XCTAssertEqual(ESPNFootballMapper.map(payload).first?.state, .postponed)
+    }
+
     func testFlexibleIntAcceptsStringAndNumber() throws {
         struct Value: Decodable { var score: FlexibleInt }
         XCTAssertEqual(try JSONDecoder().decode(Value.self, from: Data(#"{"score":"2"}"#.utf8)).score.value, 2)
