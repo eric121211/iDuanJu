@@ -246,6 +246,9 @@ private struct FootballLeagueManagerView: View {
     let options: [FootballLeagueOption]
     @Binding var enabledSlugs: String
     @Environment(\.dismiss) private var dismiss
+    @State private var isRunningLanguageDiagnostic = false
+    @State private var showLanguageDiagnostic = false
+    @State private var languageDiagnosticResult = ""
 
     private var enabled: Set<String> {
         Set(enabledSlugs.split(separator: ",").map(String.init))
@@ -257,6 +260,27 @@ private struct FootballLeagueManagerView: View {
                 Section {
                     Text("选择需要显示和查询的联赛。“全部”仅加载已启用的联赛，减少不必要的接口请求。")
                         .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button {
+                        Task {
+                            isRunningLanguageDiagnostic = true
+                            languageDiagnosticResult = await ESPNFootballProvider().diagnoseChineseLanguage()
+                            isRunningLanguageDiagnostic = false
+                            showLanguageDiagnostic = true
+                        }
+                    } label: {
+                        HStack {
+                            if isRunningLanguageDiagnostic {
+                                ProgressView().padding(.trailing, 4)
+                                Text("正在测试 ESPN 中文参数…")
+                            } else {
+                                Label("测试 ESPN 原生中文支持", systemImage: "character.bubble")
+                            }
+                        }
+                    }
+                    .disabled(isRunningLanguageDiagnostic)
+                    Text("仅在你主动点击时请求 5 次 ESPN 比分接口，不影响正常比分刷新。")
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 ForEach(["欧洲", "洲际赛事", "亚洲", "美洲", "国家队"], id: \.self) { region in
@@ -279,6 +303,11 @@ private struct FootballLeagueManagerView: View {
             }
             .navigationTitle("联赛管理")
             .navigationBarTitleDisplayMode(.inline)
+            .alert("ESPN 中文参数测试结果", isPresented: $showLanguageDiagnostic) {
+                Button("确定", role: .cancel) { }
+            } message: {
+                Text(languageDiagnosticResult)
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
