@@ -26,17 +26,38 @@ struct FootballLiveCacheEntry: Sendable {
 }
 
 actor FootballLiveCache {
+    private struct FileRecord {
+        let url: URL
+        let savedAt: Date
+        let expiresAt: Date
+        let byteCount: Int
+    }
+
     private let directory: URL
     private let fileManager: FileManager
     private let schemaVersion = 2
+    private let retentionInterval: TimeInterval
+    private let maximumCacheBytes: Int
+    private let cleanupInterval: TimeInterval
+    private var lastCleanupAt: Date?
 
-    init(directory: URL? = nil, fileManager: FileManager = .default) {
+    init(
+        directory: URL? = nil,
+        fileManager: FileManager = .default,
+        retentionInterval: TimeInterval = 7 * 24 * 60 * 60,
+        maximumCacheBytes: Int = 50 * 1024 * 1024,
+        cleanupInterval: TimeInterval = 6 * 60 * 60
+    ) {
         self.fileManager = fileManager
         self.directory = directory ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("FootballLive", isDirectory: true)
+        self.retentionInterval = max(0, retentionInterval)
+        self.maximumCacheBytes = max(0, maximumCacheBytes)
+        self.cleanupInterval = max(0, cleanupInterval)
     }
 
     func read(providerID: String, cacheKey: String, now: Date = Date()) -> FootballLiveCacheEntry? {
+        cleanupIfNeeded(now: now)
         let url = fileURL(providerID: providerID, cacheKey: cacheKey, kind: "scoreboard")
         guard let data = try? Data(contentsOf: url),
               let snapshot = try? JSONDecoder().decode(FootballLiveCacheSnapshot.self, from: data),
@@ -54,9 +75,11 @@ actor FootballLiveCache {
         )
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         writeData(data, providerID: providerID, cacheKey: cacheKey, kind: "scoreboard")
+        cleanupIfNeeded(now: now)
     }
 
     func readDetail(providerID: String, eventID: String, now: Date = Date()) -> FootballLiveDetailCacheEntry? {
+        cleanupIfNeeded(now: now)
         let key = "event:\(eventID)"
         let url = fileURL(providerID: providerID, cacheKey: key, kind: "detail")
         guard let data = try? Data(contentsOf: url),
@@ -75,9 +98,68 @@ actor FootballLiveCache {
         )
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         writeData(data, providerID: detail.providerID, cacheKey: key, kind: "detail")
+        cleanupIfNeeded(now: now)
     }
 
-    func removeAll() { try? fileManager.removeItem(at: directory) }
+    /// Removes expired/old files and trims stale entries to the configured disk budget.
+    /// Fresh entries are never evicted solely to meet the size limit.
+    func cleanup(now: Date = Date()) {
+        guard let urls = try? fileManager.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            lastCleanupAt = now
+            return
+        }
+
+        var records: [FileRecord] = []
+        for url in urls where url.pathExtension == "json" {
+            guard let data = try? Data(contentsOf: url) else {
+                try? fileManager.removeItem(at: url)
+                continue
+            }
+            let savedAt: Date
+            let expiresAt: Date
+            if let snapshot = try? JSONDecoder().decode(FootballLiveCacheSnapshot.self, from: data),
+               snapshot.schemaVersion == schemaVersion {
+                savedAt = snapshot.savedAt
+                expiresAt = snapshot.expiresAt
+            } else if let snapshot = try? JSONDecoder().decode(FootballLiveDetailCacheSnapshot.self, from: data),
+                      snapshot.schemaVersion == schemaVersion {
+                savedAt = snapshot.savedAt
+                expiresAt = snapshot.expiresAt
+            } else {
+                try? fileManager.removeItem(at: url)
+                continue
+            }
+
+            if now.timeIntervalSince(savedAt) > retentionInterval {
+                try? fileManager.removeItem(at: url)
+                continue
+            }
+            records.append(FileRecord(url: url, savedAt: savedAt, expiresAt: expiresAt, byteCount: data.count))
+        }
+
+        var totalBytes = records.reduce(0) { $0 + $1.byteCount }
+        if totalBytes > maximumCacheBytes {
+            let staleRecords = records.filter { $0.expiresAt <= now }.sorted { $0.savedAt < $1.savedAt }
+            for record in staleRecords where totalBytes > maximumCacheBytes {
+                try? fileManager.removeItem(at: record.url)
+                totalBytes -= record.byteCount
+            }
+        }
+        lastCleanupAt = now
+    }
+
+    func removeAll() {
+        try? fileManager.removeItem(at: directory)
+        lastCleanupAt = nil
+    }
+
+    private func cleanupIfNeeded(now: Date) {
+        guard lastCleanupAt.map({ now.timeIntervalSince($0) >= cleanupInterval }) ?? true else { return }
+        cleanup(now: now)
+    }
 
     private func writeData(_ data: Data, providerID: String, cacheKey: String, kind: String) {
         let url = fileURL(providerID: providerID, cacheKey: cacheKey, kind: kind)
