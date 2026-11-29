@@ -77,6 +77,8 @@ final class FootballLiveMapperTests: XCTestCase {
         let request = try ESPNFootballProvider.makeRequest(host: host, leagueSlug: "eng.1", date: date)
         XCTAssertEqual(request.url?.absoluteString, "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261129")
         XCTAssertThrowsError(try ESPNFootballProvider.makeRequest(host: host, leagueSlug: "../football", date: nil))
+        let insecureHost = try XCTUnwrap(URL(string: "http://site.api.espn.com"))
+        XCTAssertThrowsError(try ESPNFootballProvider.makeRequest(host: insecureHost, leagueSlug: "eng.1", date: nil))
     }
 
     func testPostponedAndCancelledPreMatchesAreNotMappedAsScheduled() throws {
