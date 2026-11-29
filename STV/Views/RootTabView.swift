@@ -4,10 +4,19 @@ private struct HomeScrollChromeHiddenKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct AppTabBarVisibilitySetterKey: EnvironmentKey {
+    static let defaultValue: (Bool) -> Void = { _ in }
+}
+
 extension EnvironmentValues {
     var homeScrollChromeHidden: Bool {
         get { self[HomeScrollChromeHiddenKey.self] }
         set { self[HomeScrollChromeHiddenKey.self] = newValue }
+    }
+
+    var setAppTabBarHidden: (Bool) -> Void {
+        get { self[AppTabBarVisibilitySetterKey.self] }
+        set { self[AppTabBarVisibilitySetterKey.self] = newValue }
     }
 }
 
@@ -17,6 +26,7 @@ struct RootTabView: View {
     @State private var tab = Int(ProcessInfo.processInfo.environment["STV_TAB"] ?? "") ?? 0
     @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
     @State private var tabBarHidden = false
+    @State private var playerTabBarHidden = false
     @State private var restoreTask: Task<Void, Never>?
     @AppStorage("stv.home.showFootballLive") private var showFootballLive = true
 
@@ -31,7 +41,7 @@ struct RootTabView: View {
         GeometryReader { geo in
             let metrics = LayoutMetrics(width: geo.size.width, height: geo.size.height)
             let navItems = Self.allItems.filter { $0.0 != 4 || showFootballLive }
-            let showNav = paths[tab].isEmpty
+            let showNav = paths[tab].isEmpty && !playerTabBarHidden
             let showBottomBar = showNav && !metrics.useRail && !tabBarHidden
             HStack(spacing: 0) {
                 // The spring belongs to the bars alone: attached to the whole tree (as it was) every push and pop animated
@@ -60,6 +70,13 @@ struct RootTabView: View {
                 }
                 .tint(STVTheme.accent)
                 .environment(\.homeScrollChromeHidden, tabBarHidden)
+                .environment(\.setAppTabBarHidden) { hidden in
+                    playerTabBarHidden = hidden
+                    if hidden {
+                        restoreTask?.cancel()
+                        tabBarHidden = false
+                    }
+                }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 8)
                         .onChanged { value in
