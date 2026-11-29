@@ -6,6 +6,20 @@ struct FootballLeagueOption: Identifiable, Hashable, Codable, Sendable {
     let region: String
     let abbreviation: String?
     var id: String { slug }
+    var localizedName: String { Self.chineseNames[slug] ?? name }
+
+    private static let chineseNames: [String: String] = [
+        "eng.1": "英超", "eng.2": "英冠", "eng.3": "英甲", "eng.4": "英乙",
+        "esp.1": "西甲", "esp.2": "西乙", "ger.1": "德甲", "ger.2": "德乙",
+        "ita.1": "意甲", "ita.2": "意乙", "fra.1": "法甲", "fra.2": "法乙",
+        "ned.1": "荷甲", "por.1": "葡超", "sco.1": "苏超", "tur.1": "土超",
+        "bel.1": "比甲", "usa.1": "美职联", "chn.1": "中超", "jpn.1": "日职联",
+        "kor.1": "韩K联", "aus.1": "澳超", "bra.1": "巴甲", "arg.1": "阿甲",
+        "mex.1": "墨超", "uefa.champions": "欧冠", "uefa.europa": "欧联杯",
+        "uefa.europa.conf": "欧协联", "uefa.euro": "欧洲杯", "fifa.world": "世界杯",
+        "fifa.cwc": "世俱杯", "afc.champions": "亚冠", "conmebol.libertadores": "解放者杯",
+        "concacaf.champions": "中北美冠军杯"
+    ]
 
     init(slug: String, name: String, region: String, abbreviation: String? = nil) {
         self.slug = slug
@@ -27,7 +41,7 @@ private enum FootballLeagueCatalog {
         .init(slug: "uefa.europa", name: "欧联", region: "洲际赛事"),
         .init(slug: "fifa.world", name: "世界杯", region: "国家队"),
         .init(slug: "usa.1", name: "美职联", region: "美洲"),
-        .init(slug: "chn.1", name: "Chinese Super League", region: "亚洲 / 大洋洲")
+        .init(slug: "chn.1", name: "中超", region: "亚洲 / 大洋洲")
     ]
 
     static let defaultEnabled = [
@@ -91,10 +105,39 @@ struct FootballLiveHomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("赛事中心").font(.system(size: 25, weight: .bold, design: .rounded))
+                        Text("实时比分 · 赛程").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Button {
+                        Task { await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 30, height: 30)
+                            .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("刷新赛事")
+                    Button { isLeagueManagerPresented = true } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 30, height: 30)
+                            .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("联赛管理")
+                }
+                .padding(.bottom, 2)
+
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         leagueChip("全部", value: "all")
-                        ForEach(leagues) { league in leagueChip(league.name, value: league.slug) }
+                        ForEach(leagues) { league in leagueChip(league.localizedName, value: league.slug) }
                     }
                 }
 
@@ -193,18 +236,8 @@ struct FootballLiveHomeView: View {
             await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle("赛事中心").navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    isLeagueManagerPresented = true
-                } label: {
-                    Image(systemName: "slider.horizontal.3")
-                }
-                .accessibilityLabel("联赛管理")
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $isLeagueManagerPresented) {
             FootballLeagueManagerView(
                 options: leagueOptions,
@@ -349,7 +382,7 @@ private struct FootballLeagueManagerView: View {
                             ForEach(leagues) { league in
                                 Toggle(isOn: binding(for: league)) {
                                     VStack(alignment: .leading, spacing: 3) {
-                                        Text(league.name)
+                                        Text(league.localizedName)
                                         Text([league.slug, league.abbreviation].compactMap { $0 }.joined(separator: " · "))
                                             .font(.caption2.monospaced())
                                             .foregroundStyle(.tertiary)
@@ -487,6 +520,7 @@ struct FootballMatchDetailView: View {
     @ObservedObject var store: FootballLiveStore
     @State private var scheduler: FootballLiveScheduler
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var pluginStore = PluginStore.shared
     @State private var liveSourceSeries: HGSeries?
     @State private var liveSourceDetail: HGSeriesDetail?
@@ -507,6 +541,25 @@ struct FootballMatchDetailView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
+                HStack(spacing: 12) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 34, height: 34)
+                            .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("返回赛事列表")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("比赛详情").font(.headline)
+                        Text(currentMatch.competition.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+
                 Section {
                     VStack(alignment: .leading, spacing: 16) {
                         if store.detailLoadingIDs.contains(currentMatch.providerEventID) && detail == nil {
@@ -555,8 +608,8 @@ struct FootballMatchDetailView: View {
             _ = await (detailRefresh, sourceRefresh)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle(currentMatch.competition.name).navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(false)
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showLivePlayer) {
             Group {
                 if let series = liveSourceSeries {
