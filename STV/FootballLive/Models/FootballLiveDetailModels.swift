@@ -8,6 +8,9 @@ struct FootballLivePlayerDetail: Codable, Hashable, Identifiable, Sendable {
     var jersey: String?
     var statistics: [String]
     var isStarter: Bool? = nil
+    var formationPlace: Int? = nil
+    var subbedIn: Bool? = nil
+    var subbedOut: Bool? = nil
 }
 
 struct FootballLiveTeamDetail: Codable, Hashable, Identifiable, Sendable {
