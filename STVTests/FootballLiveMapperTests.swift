@@ -215,4 +215,76 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertNil(detail.venueName)
         XCTAssertNil(detail.attendance)
     }
+    func testStreamRequestPolicyBlocksMatchesMoreThanTwoHoursBeforeKickoff() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let upcoming = makePolicyMatch(state: .scheduled, kickoff: now.addingTimeInterval(3 * 60 * 60))
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: upcoming, now: now),
+            .notStarted
+        )
+    }
+
+    func testStreamRequestPolicyAllowsMatchesWithinTwoHoursOfKickoff() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let upcoming = makePolicyMatch(state: .scheduled, kickoff: now.addingTimeInterval(90 * 60))
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: upcoming, now: now),
+            .allowed
+        )
+    }
+
+    func testStreamRequestPolicyAllowsFinishedMatchForPostMatchStreams() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let finished = makePolicyMatch(state: .finished, kickoff: now.addingTimeInterval(3 * 60 * 60))
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: finished, now: now),
+            .allowed
+        )
+    }
+
+    func testStreamRequestPolicyDoesNotGuessWhenKickoffIsUnknown() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let unknownKickoff = makePolicyMatch(state: .scheduled, kickoff: nil)
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: unknownKickoff, now: now),
+            .kickoffUnknown
+        )
+    }
+
+    private func makePolicyMatch(
+        state: FootballLiveMatchState,
+        kickoff: Date?
+    ) -> FootballLiveMatch {
+        FootballLiveMatch(
+            id: "espn:policy-test",
+            providerID: "espn",
+            providerEventID: "policy-test",
+            competition: FootballLiveCompetition(
+                id: "league", name: "League", abbreviation: nil, logoURL: nil, seasonYear: nil
+            ),
+            kickoffAt: kickoff,
+            homeTeam: FootballLiveTeam(
+                id: "home", name: "Home", shortName: nil, abbreviation: nil, logoURL: nil
+            ),
+            awayTeam: FootballLiveTeam(
+                id: "away", name: "Away", shortName: nil, abbreviation: nil, logoURL: nil
+            ),
+            homeScore: nil,
+            awayScore: nil,
+            state: state,
+            periodNumber: nil,
+            period: .unknown,
+            elapsedSeconds: nil,
+            displayClock: nil,
+            events: [],
+            homeStatistics: [],
+            awayStatistics: [],
+            venueName: nil,
+            venueCity: nil,
+            rawStatus: nil,
+            sourceUpdatedAt: nil,
+            receivedAt: Date(timeIntervalSince1970: 0)
+        )
+    }
+
 }
