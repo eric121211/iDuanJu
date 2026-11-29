@@ -891,6 +891,7 @@ private struct FootballMatchCard: View {
 private enum FootballDetailTab: String, CaseIterable {
     case matchData = "比赛数据"
     case commentary = "文字直播"
+    case lineup = "阵容"
 }
 
 private struct FootballDetailTopScrollOffsetKey: PreferenceKey {
@@ -1145,19 +1146,19 @@ struct FootballMatchDetailView: View {
     private func availableDetailTabs(for detail: FootballLiveMatchDetail) -> [FootballDetailTab] {
         var tabs: [FootballDetailTab] = []
         let hasMatchData = !detail.events.isEmpty ||
-            detail.teamStatistics.contains { !$0.statistics.isEmpty || $0.formation != nil } ||
-            !detail.players.isEmpty
+            detail.teamStatistics.contains { !$0.statistics.isEmpty }
         if hasMatchData { tabs.append(.matchData) }
         if detail.commentary.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
             tabs.append(.commentary)
         }
+        if !detail.players.isEmpty { tabs.append(.lineup) }
         return tabs
     }
 
     private var matchDataPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("比赛数据").font(.headline)
+                Text("比赛详情").font(.headline)
                 Spacer()
                 if let detail {
                     Text(detail.receivedAt.formatted(date: .omitted, time: .shortened))
@@ -1181,14 +1182,19 @@ struct FootballMatchDetailView: View {
                     .accessibilityIdentifier("football.detailTabs")
 
                     VStack(alignment: .leading, spacing: 20) {
-                            if (tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]) == .matchData {
+                            let activeTab = tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]
+                            switch activeTab {
+                            case .matchData:
                                 if !detail.events.isEmpty { eventsSection(detail.events) }
                                 if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
-                                if !detail.players.isEmpty { playersSection(detail.players, teams: detail.teamStatistics) }
-                            } else {
+                            case .commentary:
                                 commentarySection(detail.commentary.filter {
                                     !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                 })
+                            case .lineup:
+                                if !detail.players.isEmpty {
+                                    playersSection(detail.players, teams: detail.teamStatistics)
+                                }
                             }
 
                             if let venue = detail.venueName {
