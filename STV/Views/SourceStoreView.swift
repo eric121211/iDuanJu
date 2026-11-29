@@ -120,7 +120,8 @@ struct SourceStoreView: View {
         .background(STVTheme.bg.ignoresSafeArea())
         .navigationTitle("站源商店")
         .navigationBarTitleDisplayMode(.inline)
-        .task { if catalog == nil { await loadCatalog() } }
+        // 每次进入商店都刷新目录，避免内存里的旧版本号让「更新」按钮显示“已是最新”。
+        .task { await loadCatalog() }
         .overlay {
             if loading && catalog != nil {
                 ProgressView().padding(14).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))

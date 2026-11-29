@@ -294,7 +294,9 @@ final class PluginStore: ObservableObject {
         for p in plugins {
             guard let u = p.manifest.update?.url, !u.isEmpty else { continue }
             do {
-                let pending = try await PluginInstaller.prepare(manifestURL: u, origin: p.origin)
+                // raw.githubusercontent 有 CDN 缓存，追加时间戳避免拿到旧的 manifest 版本号。
+                let fresh = u + (u.contains("?") ? "&" : "?") + "_=" + String(Int(Date().timeIntervalSince1970))
+                let pending = try await PluginInstaller.prepare(manifestURL: fresh, origin: p.origin)
                 if PluginManifest.compare(pending.manifest.version, p.manifest.version) > 0 { out.append(pending) }
             } catch {
                 PluginLog.add(p.id, "检查更新失败：\(error.localizedDescription)")
