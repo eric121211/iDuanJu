@@ -359,7 +359,7 @@ struct FootballLiveHomeView: View {
         }
         .navigationDestination(for: FootballLiveLineSelectionRoute.self) { route in
             if let source = FootballLivePluginBridge.cachedSource(for: route.match) {
-                FootballLiveLineSelectionView(match: route.match, source: source)
+                FootballLiveLineSelectionView(match: route.match, source: source, matchDetail: route.detail)
             } else {
                 FootballLiveLineSelectionUnavailableView(match: route.match)
             }
@@ -911,6 +911,7 @@ private struct FootballMatchCard: View {
 /// 线路选择页只承接插件已经匹配出的线路，不重新执行赛事匹配。
 private struct FootballLiveLineSelectionRoute: Hashable {
     let match: FootballLiveMatch
+    let detail: FootballLiveMatchDetail?
 }
 
 private struct FootballMatchScoreHero: View {
@@ -1120,6 +1121,7 @@ private struct FootballMatchScoreHero: View {
 private struct FootballLiveLineSelectionView: View {
     let match: FootballLiveMatch
     let source: FootballLivePluginBridge.Source
+    let matchDetail: FootballLiveMatchDetail?
     @Environment(\.appNavigationPath) private var appNavigationPath
     @State private var selectedLineID: String?
     @State private var isStartingPlayback = false
@@ -1242,7 +1244,7 @@ private struct FootballLiveLineSelectionView: View {
                     // Replace the temporary line-picker route with the player route.
                     // The shared player's back action then returns directly to match detail.
                     appNavigationPath.wrappedValue.removeLast()
-                    appNavigationPath.wrappedValue.append(Route.play(source.series, 0))
+                    appNavigationPath.wrappedValue.append(Route.footballPlay(source.series, 0, match, matchDetail))
                 } label: {
                     HStack(spacing: 8) {
                         if isStartingPlayback { ProgressView().tint(.white) }
@@ -1582,7 +1584,7 @@ struct FootballMatchDetailView: View {
                 }
 
                 Button {
-                    appNavigationPath.wrappedValue.append(FootballLiveLineSelectionRoute(match: currentMatch))
+                    appNavigationPath.wrappedValue.append(FootballLiveLineSelectionRoute(match: currentMatch, detail: detail))
                 } label: {
                     HStack(spacing: 8) {
                         Text("查看直播线路")
