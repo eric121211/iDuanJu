@@ -911,7 +911,7 @@ private struct FootballLiveLineSelectionView: View {
     @State private var selectedLineID: String?
     @State private var isStartingPlayback = false
 
-    private var selectedLine: HGLine? {
+    private var selectedLine: HGPlayLine? {
         source.detail.lines.first { $0.id == selectedLineID }
     }
 
@@ -1323,7 +1323,7 @@ struct FootballMatchDetailView: View {
             } else if footballPlugin?.enabled != true {
                 Text("足球直播插件已停用，请启用后重试")
                     .font(.footnote).foregroundStyle(.secondary)
-            } else if let series = liveSourceSeries, let sourceDetail = liveSourceDetail, !sourceDetail.lines.isEmpty {
+            } else if liveSourceSeries != nil, let sourceDetail = liveSourceDetail, !sourceDetail.lines.isEmpty {
                 HStack(spacing: 10) {
                     teamCompactLogo(currentMatch.homeTeam)
                     VStack(spacing: 2) {
@@ -1366,8 +1366,6 @@ struct FootballMatchDetailView: View {
                 }
                 .buttonStyle(PressScale(scale: 0.98))
                 .accessibilityIdentifier("football.openLineSelection")
-                // 保留 series 在缓存中；真正播放只在用户在线路页确认后触发。
-                .onAppear { _ = series }
             } else if liveSourceLoading {
                 HStack(spacing: 10) {
                     ProgressView()
