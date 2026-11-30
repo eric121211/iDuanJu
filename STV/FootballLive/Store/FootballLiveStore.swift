@@ -24,7 +24,7 @@ final class FootballLiveStore: ObservableObject {
             return (0..<8).map { index in
                 let eventID = String(401879227 + index)
                 return FootballLiveMatch(
-                    id: "espn:\\(eventID)", providerID: "espn", providerEventID: eventID,
+                    id: "espn:\(eventID)", providerID: "espn", providerEventID: eventID,
                     leagueSlug: "eng.1",
                     competition: FootballLiveCompetition(
                         id: "eng.1", name: "Premier League", abbreviation: "EPL",
@@ -32,11 +32,11 @@ final class FootballLiveStore: ObservableObject {
                     ),
                     kickoffAt: now.addingTimeInterval(Double(index * 90)),
                     homeTeam: FootballLiveTeam(
-                        id: "fixture-home-\\(index)", name: "Northbridge FC \\(index + 1)",
+                        id: "fixture-home-\(index)", name: "Northbridge FC \(index + 1)",
                         shortName: "Northbridge", abbreviation: "NBR", logoURL: nil
                     ),
                     awayTeam: FootballLiveTeam(
-                        id: "fixture-away-\\(index)", name: "Riverside United \\(index + 1)",
+                        id: "fixture-away-\(index)", name: "Riverside United \(index + 1)",
                         shortName: "Riverside", abbreviation: "RSU", logoURL: nil
                     ),
                     homeScore: 1, awayScore: 0, state: .live,
