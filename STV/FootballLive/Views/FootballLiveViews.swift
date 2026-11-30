@@ -2321,6 +2321,15 @@ struct FootballMatchDetailView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(Color(red: 0.10, green: 0.39, blue: 0.25))
+                ForEach(0..<8, id: \.self) { stripe in
+                    Rectangle()
+                        .fill(Color.white.opacity(stripe.isMultiple(of: 2) ? 0.035 : 0.012))
+                        .frame(width: size.width / 8, height: size.height)
+                        .position(
+                            x: size.width * (CGFloat(stripe) + 0.5) / 8,
+                            y: size.height / 2
+                        )
+                }
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.55), lineWidth: 1)
                     .padding(7)
@@ -2338,6 +2347,22 @@ struct FootballMatchDetailView: View {
                     .stroke(Color.white.opacity(0.45), lineWidth: 1)
                     .frame(width: size.width * 0.12, height: size.height * 0.42)
                     .frame(maxWidth: .infinity, alignment: .trailing)
+                Rectangle()
+                    .stroke(Color.white.opacity(0.38), lineWidth: 1)
+                    .frame(width: size.width * 0.045, height: size.height * 0.20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Rectangle()
+                    .stroke(Color.white.opacity(0.38), lineWidth: 1)
+                    .frame(width: size.width * 0.045, height: size.height * 0.20)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                Circle()
+                    .fill(Color.white.opacity(0.55))
+                    .frame(width: 3, height: 3)
+                    .position(x: size.width * 0.12, y: size.height * 0.5)
+                Circle()
+                    .fill(Color.white.opacity(0.55))
+                    .frame(width: 3, height: 3)
+                    .position(x: size.width * 0.88, y: size.height * 0.5)
 
                 ForEach(Array(formationCoordinates(homePlayers, formation: homeFormation, isHome: true, size: size).enumerated()), id: \.offset) { item in
                     formationPlayerMarker(item.element.player)
@@ -2350,7 +2375,7 @@ struct FootballMatchDetailView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .frame(height: 330)
+        .frame(height: 260)
         .overlay(alignment: .top) {
             HStack {
                 formationTeamLabel(currentMatch.homeTeam, formation: homeFormation)
@@ -2471,13 +2496,14 @@ struct FootballMatchDetailView: View {
     }
 
     private func formationPlayerMarker(_ player: FootballLivePlayerDetail) -> some View {
-        VStack(spacing: 2) {
+        let markerColor = player.teamID == currentMatch.homeTeam.id ? Color.blue : Color.red
+        return VStack(spacing: 2) {
             Text(player.jersey ?? "•")
                 .font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(Color.black.opacity(0.85))
+                .foregroundStyle(.white)
                 .frame(width: 23, height: 23)
-                .background(Color.white, in: Circle())
-                .overlay(Circle().strokeBorder(Color.black.opacity(0.15), lineWidth: 0.5))
+                .background(markerColor, in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.9), lineWidth: 1))
             Text(player.name)
                 .font(.system(size: 8, weight: .semibold))
                 .foregroundStyle(.white)
