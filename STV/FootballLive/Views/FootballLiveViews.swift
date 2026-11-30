@@ -1488,22 +1488,22 @@ struct FootballMatchDetailView: View {
     }
 
     private var liveSourceSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 9) {
-                Image(systemName: "dot.radiowaves.left.and.right")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "play.tv.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
                     .frame(width: 34, height: 34)
-                    .background(Color.accentColor.opacity(0.11), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("直播线路").font(.headline)
-                    Text("选择信号源后进入统一播放器")
-                        .font(.caption2).foregroundStyle(.secondary)
+                    Text("直播").font(.headline)
+                    Text(liveSourceCaption)
+                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
                 if liveSourceAvailability == .allowed,
                    let sourceDetail = liveSourceDetail, !sourceDetail.lines.isEmpty {
-                    Text("\(sourceDetail.lines.count) 条可用")
+                    Text("\(sourceDetail.lines.count) 条线路")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 9).padding(.vertical, 6)
@@ -1525,92 +1525,118 @@ struct FootballMatchDetailView: View {
                     .accessibilityIdentifier("football.liveLinesRetry")
                 }
             }
+            .padding(15)
 
             if liveSourceAvailability == .notStarted {
-                Label("开赛前 2 小时开放线路", systemImage: "clock")
-                    .font(.footnote).foregroundStyle(.secondary)
+                liveStateRow("开赛前 2 小时开放线路", icon: "clock")
             } else if liveSourceAvailability == .kickoffUnknown {
-                Label("开赛时间待确认，暂不请求线路", systemImage: "info.circle")
-                    .font(.footnote).foregroundStyle(.secondary)
+                liveStateRow("开赛时间待确认，暂不请求线路", icon: "info.circle")
             } else if liveSourceAvailability == .postMatchExpired {
-                Label("比赛结束 1 小时后不再请求线路", systemImage: "clock")
-                    .font(.footnote).foregroundStyle(.secondary)
+                liveStateRow("比赛结束 1 小时后不再请求线路", icon: "clock")
             } else if footballPlugin == nil {
-                Text("请先在插件中心安装「足球直播」插件")
-                    .font(.footnote).foregroundStyle(.secondary)
+                liveStateRow("请先在插件中心安装「足球直播」插件", icon: "puzzlepiece.extension")
             } else if footballPlugin?.enabled != true {
-                Text("足球直播插件已停用，请启用后重试")
-                    .font(.footnote).foregroundStyle(.secondary)
-            } else if liveSourceSeries != nil, let sourceDetail = liveSourceDetail, !sourceDetail.lines.isEmpty {
-                HStack(spacing: 10) {
-                    teamCompactLogo(currentMatch.homeTeam)
-                    VStack(spacing: 2) {
-                        Text(currentMatch.homeTeam.shortName ?? currentMatch.homeTeam.name)
-                            .font(.caption.weight(.semibold)).lineLimit(1)
-                        Text(currentMatch.state == .scheduled
-                             ? (FootballLiveDateFormatter.string(from: currentMatch.kickoffAt, pattern: "HH:mm", timeZone: .autoupdatingCurrent) ?? "待定")
-                             : "\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
-                            .font(.system(.title3, design: .rounded, weight: .bold).monospacedDigit())
-                        Text(currentMatch.awayTeam.shortName ?? currentMatch.awayTeam.name)
-                            .font(.caption.weight(.semibold)).lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity)
-                    teamCompactLogo(currentMatch.awayTeam)
-                }
-                .padding(12)
-                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                    Text("已匹配到 \(sourceDetail.lines.count) 条直播线路")
-                        .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
-                    Spacer()
-                    Text("进入后选择线路")
-                        .font(.caption2).foregroundStyle(.tertiary)
-                }
-
+                liveStateRow("足球直播插件已停用，请启用后重试", icon: "puzzlepiece.extension")
+            } else if liveSourceSeries != nil,
+                      let sourceDetail = liveSourceDetail,
+                      !sourceDetail.lines.isEmpty {
                 Button {
-                    appNavigationPath.wrappedValue.append(FootballLiveLineSelectionRoute(match: currentMatch, detail: detail))
+                    appNavigationPath.wrappedValue.append(
+                        FootballLiveLineSelectionRoute(match: currentMatch, detail: detail)
+                    )
                 } label: {
-                    HStack(spacing: 8) {
-                        Text("查看直播线路")
-                        Image(systemName: "arrow.right")
+                    VStack(spacing: 12) {
+                        liveCardMatchSummary
+                        HStack(spacing: 6) {
+                            Text("选择直播线路")
+                                .font(.subheadline.weight(.semibold))
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.bold))
+                            Spacer()
+                            Text("共 \(sourceDetail.lines.count) 条")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .foregroundStyle(Color.accentColor)
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 46)
-                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 15)
+                    .padding(.bottom, 15)
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(PressScale(scale: 0.98))
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("football.openLineSelection")
             } else if liveSourceLoading {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("正在获取直播线路…").font(.footnote).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+                liveLoadingRow
             } else if let liveSourceError {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(liveSourceError).font(.footnote).foregroundStyle(.secondary)
                     Button("重新获取") { Task { await loadLiveSources(force: true) } }
                         .font(.footnote.weight(.semibold))
                 }
+                .padding(.horizontal, 15)
+                .padding(.bottom, 15)
             } else if liveSourceDetail != nil {
-                Label("暂无可用直播线路", systemImage: "antenna.radiowaves.left.and.right.slash")
-                    .font(.footnote).foregroundStyle(.secondary)
+                liveStateRow("暂无可用直播线路", icon: "antenna.radiowaves.left.and.right.slash")
             } else {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("正在获取直播线路…").font(.footnote).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+                liveLoadingRow
             }
         }
-        .padding(15)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.055)))
         .accessibilityIdentifier("football.liveSourcePanel")
+    }
+
+    private var liveSourceCaption: String {
+        guard liveSourceAvailability == .allowed else {
+            return "开赛前 2 小时开放直播线路"
+        }
+        if footballPlugin == nil { return "需要安装足球直播插件" }
+        if footballPlugin?.enabled != true { return "足球直播插件未启用" }
+        if liveSourceLoading { return "正在获取直播线路…" }
+        if let sourceDetail = liveSourceDetail, !sourceDetail.lines.isEmpty {
+            return "已匹配直播信号，点击进入线路选择"
+        }
+        if liveSourceError != nil { return "线路获取失败，可点右上角重试" }
+        return "暂无可用直播线路"
+    }
+
+    private var liveCardMatchSummary: some View {
+        HStack(spacing: 10) {
+            teamCompactLogo(currentMatch.homeTeam)
+            VStack(spacing: 2) {
+                Text(currentMatch.homeTeam.shortName ?? currentMatch.homeTeam.name)
+                    .font(.caption.weight(.semibold)).lineLimit(1)
+                Text(currentMatch.state == .scheduled
+                     ? (FootballLiveDateFormatter.string(from: currentMatch.kickoffAt, pattern: "HH:mm", timeZone: .autoupdatingCurrent) ?? "待定")
+                     : "\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
+                    .font(.system(.title3, design: .rounded, weight: .bold).monospacedDigit())
+                Text(currentMatch.awayTeam.shortName ?? currentMatch.awayTeam.name)
+                    .font(.caption.weight(.semibold)).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            teamCompactLogo(currentMatch.awayTeam)
+        }
+        .padding(12)
+        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func liveStateRow(_ text: String, icon: String) -> some View {
+        Label(text, systemImage: icon)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 15)
+            .padding(.bottom, 15)
+    }
+
+    private var liveLoadingRow: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+            Text("正在获取直播线路…").font(.footnote).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 15)
+        .padding(.bottom, 15)
     }
 
 
@@ -1656,16 +1682,10 @@ struct FootballMatchDetailView: View {
                     !detail.officials.isEmpty
 
                 if !tabs.isEmpty {
-                    Picker("比赛详情", selection: Binding(
-                        get: { tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0] },
-                        set: { selectedDetailTab = $0 }
-                    )) {
-                        ForEach(tabs, id: \.self) { tab in
-                            Text(tab.rawValue).tag(tab)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("football.detailTabs")
+                    detailTabBar(
+                        tabs: tabs,
+                        active: tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]
+                    )
 
                     VStack(alignment: .leading, spacing: 20) {
                         let activeTab = tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]
@@ -1727,6 +1747,43 @@ struct FootballMatchDetailView: View {
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.primary.opacity(0.05)))
         .accessibilityIdentifier("football.matchDataPanel")
+    }
+
+    private func detailTabBar(tabs: [FootballDetailTab], active: FootballDetailTab) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 24) {
+                ForEach(tabs, id: \.self) { tab in
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            selectedDetailTab = tab
+                        }
+                    } label: {
+                        VStack(spacing: 7) {
+                            Text(tab.rawValue)
+                                .font(.subheadline.weight(tab == active ? .bold : .regular))
+                                .foregroundStyle(tab == active ? Color.primary : Color.secondary)
+                                .frame(minWidth: 28)
+                            Capsule()
+                                .fill(Color.red)
+                                .frame(width: 26, height: 2.5)
+                                .opacity(tab == active ? 1 : 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressScale(scale: 0.96))
+                    .accessibilityIdentifier("football.detailTab.\(tab.rawValue)")
+                    .accessibilityAddTraits(tab == active ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 2)
+            .padding(.top, 2)
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Color.primary.opacity(0.06))
+                .frame(height: 0.5)
+        }
+        .accessibilityIdentifier("football.detailTabs")
     }
 
     private func emptyDetailCard(_ title: String, subtitle: String) -> some View {
@@ -2390,50 +2447,42 @@ struct FootballMatchDetailView: View {
         GeometryReader { proxy in
             let size = proxy.size
             ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .fill(Color(red: 0.10, green: 0.39, blue: 0.25))
                 ForEach(0..<8, id: \.self) { stripe in
                     Rectangle()
-                        .fill(Color.white.opacity(stripe.isMultiple(of: 2) ? 0.035 : 0.012))
+                        .fill(Color.white.opacity(stripe.isMultiple(of: 2) ? 0.045 : 0.015))
                         .frame(width: size.width / 8, height: size.height)
                         .position(
                             x: size.width * (CGFloat(stripe) + 0.5) / 8,
                             y: size.height / 2
                         )
                 }
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.55), lineWidth: 1)
-                    .padding(7)
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.5), lineWidth: 1)
+                    .padding(8)
+
+                // 竖屏全场：中线、中圈与两端禁区。
                 Rectangle()
-                    .fill(Color.white.opacity(0.45))
-                    .frame(width: 1)
+                    .fill(Color.white.opacity(0.42))
+                    .frame(height: 1)
+                    .position(x: size.width / 2, y: size.height / 2)
                 Circle()
-                    .stroke(Color.white.opacity(0.45), lineWidth: 1)
-                    .frame(width: min(size.width * 0.22, 76), height: min(size.width * 0.22, 76))
-                Rectangle()
-                    .stroke(Color.white.opacity(0.45), lineWidth: 1)
-                    .frame(width: size.width * 0.12, height: size.height * 0.42)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Rectangle()
-                    .stroke(Color.white.opacity(0.45), lineWidth: 1)
-                    .frame(width: size.width * 0.12, height: size.height * 0.42)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                Rectangle()
-                    .stroke(Color.white.opacity(0.38), lineWidth: 1)
-                    .frame(width: size.width * 0.045, height: size.height * 0.20)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Rectangle()
-                    .stroke(Color.white.opacity(0.38), lineWidth: 1)
-                    .frame(width: size.width * 0.045, height: size.height * 0.20)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .stroke(Color.white.opacity(0.42), lineWidth: 1)
+                    .frame(width: min(size.width * 0.26, 92), height: min(size.width * 0.26, 92))
+                    .position(x: size.width / 2, y: size.height / 2)
                 Circle()
                     .fill(Color.white.opacity(0.55))
                     .frame(width: 3, height: 3)
-                    .position(x: size.width * 0.12, y: size.height * 0.5)
-                Circle()
-                    .fill(Color.white.opacity(0.55))
-                    .frame(width: 3, height: 3)
-                    .position(x: size.width * 0.88, y: size.height * 0.5)
+                    .position(x: size.width / 2, y: size.height / 2)
+                pitchBox(width: size.width * 0.62, height: size.height * 0.15)
+                    .position(x: size.width / 2, y: size.height * 0.075)
+                pitchBox(width: size.width * 0.30, height: size.height * 0.06)
+                    .position(x: size.width / 2, y: size.height * 0.030)
+                pitchBox(width: size.width * 0.62, height: size.height * 0.15)
+                    .position(x: size.width / 2, y: size.height * 0.925)
+                pitchBox(width: size.width * 0.30, height: size.height * 0.06)
+                    .position(x: size.width / 2, y: size.height * 0.970)
 
                 ForEach(Array(formationCoordinates(homePlayers, formation: homeFormation, isHome: true, size: size).enumerated()), id: \.offset) { item in
                     formationPlayerMarker(item.element.player)
@@ -2444,18 +2493,25 @@ struct FootballMatchDetailView: View {
                         .position(item.element.point)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
-        .frame(height: 260)
-        .overlay(alignment: .top) {
-            HStack {
-                formationTeamLabel(currentMatch.homeTeam, formation: homeFormation)
-                Spacer()
-                formationTeamLabel(currentMatch.awayTeam, formation: awayFormation)
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 11)
+        .frame(height: 540)
+        .overlay(alignment: .topLeading) {
+            formationTeamLabel(currentMatch.homeTeam, formation: homeFormation)
+                .padding(.leading, 12)
+                .padding(.top, 10)
         }
+        .overlay(alignment: .bottomLeading) {
+            formationTeamLabel(currentMatch.awayTeam, formation: awayFormation)
+                .padding(.leading, 12)
+                .padding(.bottom, 10)
+        }
+    }
+
+    private func pitchBox(width: CGFloat, height: CGFloat) -> some View {
+        Rectangle()
+            .stroke(Color.white.opacity(0.38), lineWidth: 1)
+            .frame(width: width, height: height)
     }
 
     private func formationTeamLabel(_ team: FootballLiveTeam, formation: String?) -> some View {
@@ -2525,8 +2581,10 @@ struct FootballMatchDetailView: View {
         }
 
         let lineTotal = counts.count + 1
-        let xStart: CGFloat = isHome ? 0.11 : 0.89
-        let xEnd: CGFloat = isHome ? 0.42 : 0.58
+        // 竖屏全场：主队从上方进攻、客队从下方镜像，双方在中线附近相接。
+        let yStart: CGFloat = isHome ? 0.065 : 0.935
+        let yEnd: CGFloat = isHome ? 0.455 : 0.545
+        let xMargin: CGFloat = 0.10
         var result: [(player: FootballLivePlayerDetail, point: CGPoint)] = []
 
         for line in 0..<lineTotal {
@@ -2540,20 +2598,18 @@ struct FootballMatchDetailView: View {
                 default: return $0.name.localizedCompare($1.name) == .orderedAscending
                 }
             }
+            guard !members.isEmpty else { continue }
 
+            let yFraction = lineTotal == 1 ? 0 : CGFloat(line) / CGFloat(max(lineTotal - 1, 1))
+            let y = size.height * (yStart + (yEnd - yStart) * yFraction)
             for (index, player) in members.enumerated() {
-                let yFraction = members.count == 1
-                    ? 0.5
-                    : CGFloat(index + 1) / CGFloat(members.count + 1)
-                let xFraction = CGFloat(line) / CGFloat(max(lineTotal - 1, 1))
-                let x = xStart + (xEnd - xStart) * xFraction
-                result.append((
-                    player,
-                    CGPoint(
-                        x: size.width * x,
-                        y: 66 + (size.height - 84) * yFraction
-                    )
-                ))
+                let xFraction: CGFloat
+                if members.count == 1 {
+                    xFraction = 0.5
+                } else {
+                    xFraction = xMargin + (1 - 2 * xMargin) * CGFloat(index) / CGFloat(members.count - 1)
+                }
+                result.append((player, CGPoint(x: size.width * xFraction, y: y)))
             }
         }
         return result
@@ -2577,20 +2633,21 @@ struct FootballMatchDetailView: View {
 
     private func formationPlayerMarker(_ player: FootballLivePlayerDetail) -> some View {
         let markerColor = player.teamID == currentMatch.homeTeam.id ? Color.blue : Color.red
-        return VStack(spacing: 2) {
+        return VStack(spacing: 3) {
             Text(player.jersey ?? "•")
-                .font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
+                .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
                 .foregroundStyle(.white)
-                .frame(width: 23, height: 23)
+                .frame(width: 26, height: 26)
                 .background(markerColor, in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.9), lineWidth: 1))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.9), lineWidth: 1.2))
+                .shadow(color: .black.opacity(0.25), radius: 2, x: 0, y: 1)
             Text(player.name)
-                .font(.system(size: 8, weight: .semibold))
+                .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .frame(width: 54)
-                .shadow(color: .black.opacity(0.8), radius: 2, x: 0, y: 1)
+                .frame(width: 60)
+                .shadow(color: .black.opacity(0.85), radius: 2, x: 0, y: 1)
         }
     }
 
