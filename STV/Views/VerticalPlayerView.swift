@@ -73,6 +73,8 @@ struct PlayerScreen: View {
 
     /// Football streams reuse the native player, but retain match context in its glass HUD.
     private var footballMatch: LiveMatchInfo? { series.liveMatch }
+    /// Keep the match-specific chrome isolated from dramas, TVBox and other live channels.
+    private var isFootballLive: Bool { footballMatch != nil && co.isLive && suppliedDetail == nil }
 
     private var footballScoreline: String {
         guard let match = footballMatch else { return series.title }
@@ -254,7 +256,7 @@ struct PlayerScreen: View {
                             .accessibilityIdentifier("player.centerPlay")
                             .position(x: landscape ? full.width / 2 : rect.midX, y: landscape ? full.height / 2 : rect.midY)
                             .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                        } else if co.isLive, controlsVisible, !centerSuppressed, co.current != nil, co.readyIndex == co.current, !scrubbing, panel == nil {
+                        } else if co.isLive, !isFootballLive, controlsVisible, !centerSuppressed, co.current != nil, co.readyIndex == co.current, !scrubbing, panel == nil {
                             PlayerCenterControls(co: co, onInteract: flashChrome, spacing: landscape ? 72 : 44)
                                 .position(x: landscape ? full.width / 2 : rect.midX, y: landscape ? full.height / 2 : rect.midY)
                                 .transition(.opacity)
@@ -747,8 +749,13 @@ struct PlayerScreen: View {
     /// `interactive`: the expanded scrubber accepts scrubbing; compact progress never intercepts gestures.
     @ViewBuilder private func controls(_ full: CGSize, ins: EdgeInsets, chrome: Bool, interactive: Bool) -> some View {
         ZStack(alignment: .topLeading) {
-            if landscape { landscapeControls(full, ins: ins, chrome: chrome, interactive: interactive) }
-            else { portraitControls(full, ins: ins, chrome: chrome, interactive: interactive) }
+            if isFootballLive {
+                if landscape { footballLandscapeControls(full, ins: ins, chrome: chrome) }
+                else { footballPortraitControls(full, ins: ins, chrome: chrome) }
+            } else {
+                if landscape { landscapeControls(full, ins: ins, chrome: chrome, interactive: interactive) }
+                else { portraitControls(full, ins: ins, chrome: chrome, interactive: interactive) }
+            }
             if !chrome { compactChrome(full, ins: ins) }
         }
     }
@@ -769,6 +776,195 @@ struct PlayerScreen: View {
         adjuster.restoreBrightness()
         OrientationGate.unlock()
         dismiss()
+    }
+
+    /// Football-only portrait chrome: score is the visual anchor; controls stay below the video.
+    private func footballPortraitControls(_ full: CGSize, ins: EdgeInsets, chrome: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                PlayerIconButton(symbol: "chevron.left", label: "返回赛事详情") { exitPlayer() }
+                    .accessibilityIdentifier("player.back")
+                Spacer(minLength: 8)
+                PlayerIconCluster {
+                    PlayerClusterIcon(symbol: "pip.enter", label: "画中画") { co.togglePiP() }
+                        .disabled(!co.pipPossible).opacity(co.pipPossible ? 1 : 0.5)
+                        .accessibilityIdentifier("player.pip")
+                    PlayerClusterIcon(symbol: "ellipsis", label: "更多") { toggle(.more) }
+                        .accessibilityIdentifier("player.more")
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, max(ins.top, 12) + 8)
+            .modifier(ChromeFade(on: chrome))
+
+            Spacer(minLength: 12)
+            if let match = footballMatch {
+                VStack(spacing: 12) {
+                    Text(match.league ?? "赛事直播")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .tracking(1.1)
+                        .foregroundStyle(.white.opacity(0.78))
+                        .lineLimit(1)
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(spacing: 7) {
+                            Text(match.home.name)
+                                .font(.system(size: 15, weight: .semibold))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(2)
+                                .frame(maxWidth: .infinity)
+                            Text("主队").font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.55))
+                        }
+                        .frame(maxWidth: .infinity)
+                        VStack(spacing: 5) {
+                            Text(footballScorelineScore)
+                                .font(.system(size: 38, weight: .bold, design: .rounded).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .minimumScaleFactor(0.75)
+                                .lineLimit(1)
+                            HStack(spacing: 6) {
+                                if match.status == "live" { Circle().fill(.red).frame(width: 6, height: 6) }
+                                Text(footballClockLabel)
+                                    .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                                    .foregroundStyle(match.status == "live" ? Color.red : Color.white.opacity(0.72))
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        VStack(spacing: 7) {
+                            Text(match.away.name)
+                                .font(.system(size: 15, weight: .semibold))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(2)
+                                .frame(maxWidth: .infinity)
+                            Text("客队").font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.55))
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 18)
+                .background(.black.opacity(0.38), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 1))
+                .padding(.horizontal, 18)
+                .accessibilityIdentifier("player.football.scoreboard")
+                .modifier(ChromeFade(on: chrome))
+            }
+            Spacer(minLength: 12)
+
+            VStack(spacing: 12) {
+                HStack(spacing: 10) {
+                    Button { toggle(.quality); flashChrome() } label: {
+                        Label(co.lines.count > 1 ? "切换线路" : "线路与画质", systemImage: "antenna.radiowaves.left.and.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("player.football.quality")
+                    Button { co.togglePause(); flashChrome() } label: {
+                        Label(co.paused ? "继续播放" : "暂停直播", systemImage: co.paused ? "play.fill" : "pause.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("player.football.playPause")
+                }
+                HStack(spacing: 8) {
+                    PlayerLiveBadge(replay: co.replay != nil)
+                    Text(mainTitle(co.current ?? 0))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button { OrientationGate.enterLandscape(); flashChrome() } label: {
+                        Label("全屏", systemImage: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("player.football.fullscreen")
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, max(ins.bottom, 14) + 8)
+            .modifier(ChromeFade(on: chrome))
+        }
+        .foregroundStyle(.white)
+        .frame(width: full.width, height: full.height)
+    }
+
+    /// Landscape live playback uses a restrained, system-player-like overlay rather than the drama glass dock.
+    private func footballLandscapeControls(_ full: CGSize, ins: EdgeInsets, chrome: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                PlayerIconButton(symbol: "chevron.left", label: "返回赛事详情") { exitPlayer() }
+                    .accessibilityIdentifier("player.back")
+                Spacer(minLength: 8)
+                if let match = footballMatch {
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text(match.league ?? "赛事直播")
+                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
+                        Text(footballScoreline)
+                            .font(.system(size: 15, weight: .bold, design: .rounded).monospacedDigit())
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                }
+                Button { OrientationGate.exitLandscape(); flashChrome() } label: {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(width: 40, height: 40)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("退出全屏")
+                .accessibilityIdentifier("player.football.exitFullscreen")
+            }
+            .padding(.horizontal, max(ins.leading, 24))
+            .padding(.top, max(ins.top, 12) + 4)
+            Spacer(minLength: 0)
+            HStack(spacing: 24) {
+                Button { toggle(.quality); flashChrome() } label: {
+                    Label("线路", systemImage: "antenna.radiowaves.left.and.right")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("player.football.quality")
+                Button { co.togglePause(); flashChrome() } label: {
+                    Image(systemName: co.paused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 19, weight: .semibold))
+                        .frame(width: 52, height: 52)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(co.paused ? "继续播放" : "暂停直播")
+                .accessibilityIdentifier("player.football.playPause")
+                if let match = footballMatch {
+                    Text(footballClockLabel)
+                        .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(match.status == "live" ? Color.red : Color.white.opacity(0.7))
+                }
+            }
+            .padding(.bottom, max(ins.bottom, 14) + 4)
+        }
+        .foregroundStyle(.white)
+        .frame(width: full.width, height: full.height)
+        .background {
+            LinearGradient(colors: [.black.opacity(0.42), .clear, .black.opacity(0.5)], startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+        }
+        .modifier(ChromeFade(on: chrome))
+    }
+
+    private var footballScorelineScore: String {
+        guard let match = footballMatch, let home = match.homeScore, let away = match.awayScore else { return "— : —" }
+        return "\\(home) : \\(away)"
+    }
+
+    private var footballClockLabel: String {
+        guard let match = footballMatch else { return "直播中" }
+        if match.status == "live", let clock = match.elapsedTime, !clock.isEmpty {
+            return clock.hasSuffix("'") ? clock : "\\(clock)′"
+        }
+        return match.statusText ?? "赛事直播"
     }
 
     private func portraitControls(_ full: CGSize, ins: EdgeInsets, chrome: Bool, interactive: Bool) -> some View {
