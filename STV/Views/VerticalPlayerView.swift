@@ -102,12 +102,12 @@ struct PlayerScreen: View {
     private var footballScoreline: String {
         if let snapshot = footballMatchData {
             let latest = footballStore.match(id: snapshot.id) ?? snapshot
-            let score = latest.homeScore.map(String.init).flatMap { home in latest.awayScore.map { "\\(home) : \\($0)" } } ?? "VS"
-            return "\\(latest.homeTeam.name)  \\(score)  \\(latest.awayTeam.name)"
+            let score = latest.homeScore.map(String.init).flatMap { home in latest.awayScore.map { "\(home) : \($0)" } } ?? "VS"
+            return "\(latest.homeTeam.name)  \(score)  \(latest.awayTeam.name)"
         }
         guard let match = footballMatch else { return series.title }
-        let score = match.homeScore.map(String.init).flatMap { home in match.awayScore.map { "\\(home) : \\($0)" } } ?? "VS"
-        return "\\(match.home.name)  \\(score)  \\(match.away.name)"
+        let score = match.homeScore.map(String.init).flatMap { home in match.awayScore.map { "\(home) : \($0)" } } ?? "VS"
+        return "\(match.home.name)  \(score)  \(match.away.name)"
     }
 
     @ViewBuilder
@@ -239,7 +239,7 @@ struct PlayerScreen: View {
         .compatOnChange(of: aspect < 1) { isPortrait in
             OrientationGate.applyVideoOrientation(isPortrait: isPortrait)
         }
-        .task(id: "football-player:\\(footballMatchData?.id ?? "none"):\\(scenePhase == .active)") {
+        .task(id: "football-player:\(footballMatchData?.id ?? "none"):\(scenePhase == .active)") {
             guard let initial = footballMatchData, let slug = initial.leagueSlug, scenePhase == .active else { return }
             let eventID = initial.providerEventID
             let date: Date? = {
@@ -2310,7 +2310,7 @@ private struct FootballLivePlayerInfoView: View {
     private var availableTabs: [Tab] {
         var tabs: [Tab] = [.overview]
         guard let detail = currentDetail else { return tabs }
-        if !currentDetail.players.isEmpty || detail.teamStatistics.contains(where: { !($0.formation?.isEmpty ?? true) }) {
+        if !detail.players.isEmpty || detail.teamStatistics.contains(where: { !($0.formation?.isEmpty ?? true) }) {
             tabs.append(.lineup)
         }
         if detail.events.contains(where: { $0.kind != .other }) { tabs.append(.events) }
@@ -2330,11 +2330,11 @@ private struct FootballLivePlayerInfoView: View {
     }
 
     private var awayTeamDetail: FootballLiveTeamDetail? {
-        detail?.teamStatistics.first { $0.teamID == currentMatch.awayTeam.id }
+        currentDetail?.teamStatistics.first { $0.teamID == currentMatch.awayTeam.id }
     }
 
     private var sortedEvents: [FootballLiveEvent] {
-        (detail?.events ?? []).enumerated()
+        (currentDetail?.events ?? []).enumerated()
             .filter { $0.element.kind != .other }
             .sorted { lhs, rhs in
                 switch (lhs.element.elapsedSeconds, rhs.element.elapsedSeconds) {
@@ -2387,7 +2387,7 @@ private struct FootballLivePlayerInfoView: View {
 
     private var matchInfoSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(detail?.summary?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            Text(currentDetail?.summary?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
                  ? detail?.summary ?? "比赛信息"
                  : "比赛信息")
                 .font(.headline.weight(.bold))
@@ -2396,14 +2396,14 @@ private struct FootballLivePlayerInfoView: View {
             if let kickoff = FootballLiveDateFormatter.string(from: currentMatch.kickoffAt, dateStyle: .medium, timeStyle: .short) {
                 infoRow("开球时间", value: kickoff, symbol: "calendar")
             }
-            let venue = detail?.venueName ?? currentMatch.venueName
+            let venue = currentDetail?.venueName ?? currentMatch.venueName
             if let venue, !venue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 infoRow("球场", value: venue, symbol: "mappin.and.ellipse")
             }
             if let city = currentMatch.venueCity, !city.isEmpty {
                 infoRow("城市", value: city, symbol: "location")
             }
-            if let attendance = detail?.attendance {
+            if let attendance = currentDetail?.attendance {
                 infoRow("观众", value: attendance.formatted(), symbol: "person.3")
             }
             if let detail, !detail.officials.isEmpty {
@@ -2460,11 +2460,11 @@ private struct FootballLivePlayerInfoView: View {
                             }
                         }
                         Spacer(minLength: 0)
-                        if event.teamID == match.homeTeam.id {
-                            Text(match.homeTeam.shortName ?? match.homeTeam.name)
+                        if event.teamID == currentMatch.homeTeam.id {
+                            Text(currentMatch.homeTeam.shortName ?? currentMatch.homeTeam.name)
                                 .font(.caption2.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
-                        } else if event.teamID == match.awayTeam.id {
-                            Text(match.awayTeam.shortName ?? match.awayTeam.name)
+                        } else if event.teamID == currentMatch.awayTeam.id {
+                            Text(currentMatch.awayTeam.shortName ?? currentMatch.awayTeam.name)
                                 .font(.caption2.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
@@ -2499,7 +2499,7 @@ private struct FootballLivePlayerInfoView: View {
     }
 
     private func lineupColumn(_ team: FootballLiveTeam, teamDetail: FootballLiveTeamDetail?) -> some View {
-        let players = (detail?.players ?? []).filter { $0.teamID == team.id }.sorted {
+        let players = (currentDetail?.players ?? []).filter { $0.teamID == team.id }.sorted {
             if $0.isStarter != $1.isStarter { return $0.isStarter == true }
             return ($0.formationPlace ?? Int.max) < ($1.formationPlace ?? Int.max)
         }
@@ -2576,7 +2576,7 @@ private struct FootballLivePlayerInfoView: View {
     private var commentarySection: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeading("文字直播", subtitle: "赛事接口提供的文字记录")
-            let items = (detail?.commentary ?? []).filter {
+            let items = (currentDetail?.commentary ?? []).filter {
                 !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
             if items.isEmpty {
@@ -2661,7 +2661,7 @@ private struct FootballLiveFormationPitch: View {
             let size = proxy.size
             ZStack {
                 RoundedRectangle(cornerRadius: 16).fill(Color(red: 0.10, green: 0.39, blue: 0.25))
-                ForEach(0..<8, id: \\.self) { stripe in
+                ForEach(0..<8, id: \.self) { stripe in
                     Rectangle().fill(Color.white.opacity(stripe.isMultiple(of: 2) ? 0.035 : 0.012))
                         .frame(width: size.width / 8, height: size.height)
                         .position(x: size.width * (CGFloat(stripe) + 0.5) / 8, y: size.height / 2)
@@ -2669,14 +2669,14 @@ private struct FootballLiveFormationPitch: View {
                 RoundedRectangle(cornerRadius: 1).stroke(Color.white.opacity(0.48), lineWidth: 1).padding(9)
                 Rectangle().fill(Color.white.opacity(0.48)).frame(width: 1)
                 Circle().stroke(Color.white.opacity(0.48), lineWidth: 1).frame(width: size.height * 0.28)
-                ForEach(Array(markers(homePlayers, formation: homeFormation, isHome: true, size: size).enumerated()), id: \\.offset) { item in marker(item.element.player, home: true).position(item.element.point) }
-                ForEach(Array(markers(awayPlayers, formation: awayFormation, isHome: false, size: size).enumerated()), id: \\.offset) { item in marker(item.element.player, home: false).position(item.element.point) }
+                ForEach(Array(markers(homePlayers, formation: homeFormation, isHome: true, size: size).enumerated()), id: \.offset) { item in marker(item.element.player, home: true).position(item.element.point) }
+                ForEach(Array(markers(awayPlayers, formation: awayFormation, isHome: false, size: size).enumerated()), id: \.offset) { item in marker(item.element.player, home: false).position(item.element.point) }
                 VStack { HStack { teamLabel(homeTeam, formation: homeFormation); Spacer(); teamLabel(awayTeam, formation: awayFormation) }; Spacer() }.padding(10)
             }.clipShape(RoundedRectangle(cornerRadius: 16))
         }
     }
     private func teamLabel(_ team: FootballLiveTeam, formation: String) -> some View {
-        Text("\\(team.shortName ?? team.name)  \\(formation)").font(.system(size: 9, weight: .bold)).foregroundStyle(.white).lineLimit(1).padding(5).background(.black.opacity(0.32), in: Capsule())
+        Text("\(team.shortName ?? team.name)  \(formation)").font(.system(size: 9, weight: .bold)).foregroundStyle(.white).lineLimit(1).padding(5).background(.black.opacity(0.32), in: Capsule())
     }
     private func marker(_ player: FootballLivePlayerDetail, home: Bool) -> some View {
         VStack(spacing: 1) {
