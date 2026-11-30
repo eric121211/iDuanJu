@@ -283,7 +283,13 @@ enum ESPNFootballDetailMapper {
             } else if play.penaltyKick == true || normalized.contains("penalty") {
                 // 命中与未命中的点球都属于比赛事件，不能只记录点球进球。
                 kind = .penalty
-            } else if play.scoringPlay == true || normalized.contains("goal") {
+            } else if play.scoringPlay == true ||
+                        play.type?.name?.lowercased() == "goal" ||
+                        normalized == "goal" ||
+                        normalized.hasPrefix("goal -") ||
+                        normalized.hasPrefix("goal:") ||
+                        (normalized.hasPrefix("goal ") && !normalized.hasPrefix("goal kick")) {
+                // Do not classify set pieces such as "Goal Kick" as a scored goal.
                 kind = .goal
             } else {
                 // 犯规、角球、越位等非目标事件不进入详情页时间轴。
