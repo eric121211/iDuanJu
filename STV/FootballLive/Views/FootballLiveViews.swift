@@ -1739,55 +1739,55 @@ struct FootballMatchDetailView: View {
     }
 
     private var expandedScoreHeader: some View {
-        VStack(spacing: 15) {
+        VStack(spacing: 16) {
             HStack(spacing: 7) {
                 if let url = currentMatch.competition.logoURL {
                     AsyncImage(url: url) { image in
                         image.resizable().scaledToFit()
                     } placeholder: {
-                        Image(systemName: "trophy").foregroundStyle(.tertiary)
+                        Image(systemName: "trophy").foregroundStyle(.white.opacity(0.7))
                     }
-                    .frame(width: 18, height: 18)
+                    .frame(width: 19, height: 19)
                 } else {
-                    Image(systemName: "trophy").foregroundStyle(.tertiary)
+                    Image(systemName: "trophy").foregroundStyle(.white.opacity(0.7))
                 }
                 Text(FootballLeagueOption.localizedName(for: currentMatch.leagueSlug, fallback: currentMatch.competition.name))
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.white.opacity(0.88))
                     .lineLimit(1)
                 Spacer(minLength: 6)
                 HStack(spacing: 5) {
-                    if [.live, .extraTime, .penalties].contains(currentMatch.state) {
-                        Circle().fill(Color.red).frame(width: 6, height: 6)
+                    if isScoreLive {
+                        Circle().fill(Color.green).frame(width: 6, height: 6)
                     }
-                    Text(statusName(currentMatch.state))
+                    Text(isScoreLive ? "LIVE \(currentMatch.displayClock ?? "")" : statusName(currentMatch.state))
                         .font(.caption.weight(.bold))
+                        .monospacedDigit()
                 }
-                .foregroundStyle([.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.red : Color.secondary)
+                .foregroundStyle(isScoreLive ? Color.green : Color.white.opacity(0.88))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(
-                    ([.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.red : Color.secondary).opacity(0.10),
-                    in: Capsule()
-                )
+                .background((isScoreLive ? Color.green : Color.white).opacity(0.14), in: Capsule())
+                .overlay(Capsule().strokeBorder((isScoreLive ? Color.green : Color.white).opacity(0.22), lineWidth: 0.8))
             }
 
             HStack(alignment: .center, spacing: 8) {
                 teamHeader(currentMatch.homeTeam)
-                VStack(spacing: 7) {
+                VStack(spacing: 8) {
                     if currentMatch.state == .scheduled {
                         Text("VS")
-                            .font(.system(size: 23, weight: .bold, design: .rounded))
-                            .foregroundStyle(.tertiary)
+                            .font(.system(size: 25, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.75))
                     } else {
                         Text("\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
-                            .font(.system(size: 36, weight: .bold, design: .rounded).monospacedDigit())
+                            .font(.system(size: 39, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.white)
                             .minimumScaleFactor(0.8)
                             .lineLimit(1)
                     }
                     Text(currentMatch.displayClock ?? statusName(currentMatch.state))
                         .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle([.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.red : Color.secondary)
+                        .foregroundStyle(isScoreLive ? Color.green : Color.white.opacity(0.82))
                     if let kickoff = FootballLiveDateFormatter.string(
                         from: currentMatch.kickoffAt,
                         pattern: "yyyy-MM-dd HH:mm",
@@ -1795,7 +1795,7 @@ struct FootballMatchDetailView: View {
                     ) {
                         Text(kickoff)
                             .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.white.opacity(0.68))
                             .multilineTextAlignment(.center)
                     }
                 }
@@ -1811,44 +1811,91 @@ struct FootballMatchDetailView: View {
                     Spacer(minLength: 0)
                 }
                 .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.white.opacity(0.62))
             }
         }
-        .padding(20)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
         .background {
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(Color(uiColor: .secondarySystemGroupedBackground))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.accentColor.opacity(0.085),
-                                    Color.accentColor.opacity(0.025),
-                                    Color.clear
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                }
-                .overlay(alignment: .top) {
-                    RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.42))
-                        .frame(height: 2)
-                        .padding(.horizontal, 22)
-                }
+            stadiumScoreBackdrop
         }
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .strokeBorder(
-                    [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state)
-                        ? Color.red.opacity(0.20)
-                        : Color.primary.opacity(0.055),
-                    lineWidth: 1
-                )
+                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
         }
+        .shadow(color: Color.black.opacity(0.13), radius: 16, x: 0, y: 8)
         .accessibilityIdentifier("football.scoreHeader")
+    }
+
+    private var isScoreLive: Bool {
+        [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state)
+    }
+
+    /// A lightweight native stadium atmosphere: roof arcs, floodlights and a pitch glow.
+    /// It keeps the score hero visually rich without shipping a large decorative image asset.
+    private var stadiumScoreBackdrop: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.025, green: 0.075, blue: 0.16),
+                        Color(red: 0.045, green: 0.13, blue: 0.23),
+                        Color(red: 0.025, green: 0.085, blue: 0.15)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+
+                RadialGradient(
+                    colors: [Color.blue.opacity(0.28), .clear],
+                    center: .center,
+                    startRadius: 8,
+                    endRadius: max(width * 0.58, 180)
+                )
+                .frame(width: width * 1.25, height: height * 1.2)
+                .position(x: width * 0.5, y: height * 0.18)
+
+                Ellipse()
+                    .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                    .frame(width: width * 1.42, height: height * 0.86)
+                    .position(x: width * 0.5, y: height * 0.17)
+                Ellipse()
+                    .stroke(Color.white.opacity(0.07), lineWidth: 1)
+                    .frame(width: width * 1.12, height: height * 0.68)
+                    .position(x: width * 0.5, y: height * 0.2)
+
+                HStack(spacing: 18) {
+                    ForEach(0..<9, id: \.self) { _ in
+                        Circle()
+                            .fill(Color.white.opacity(0.8))
+                            .frame(width: 2.5, height: 2.5)
+                            .shadow(color: .white.opacity(0.85), radius: 5)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, 9)
+
+                VStack {
+                    Spacer()
+                    LinearGradient(
+                        colors: [.clear, Color.green.opacity(0.13), Color.green.opacity(0.24)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: height * 0.34)
+                }
+
+                Rectangle()
+                    .fill(Color.white.opacity(0.10))
+                    .frame(height: 0.7)
+                    .position(x: width * 0.5, y: height * 0.83)
+            }
+            .frame(width: width, height: height)
+            .clipped()
+        }
     }
 
     private func teamHeader(_ team: FootballLiveTeam) -> some View {
@@ -1863,6 +1910,7 @@ struct FootballMatchDetailView: View {
             }
             Text(team.name)
                 .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
         }
