@@ -1189,7 +1189,11 @@ private struct FootballLiveLineSelectionView: View {
                                             .font(.system(size: 25, weight: .medium))
                                             .foregroundStyle(selectedLineID == line.id ? Color.accentColor : Color.secondary)
                                         VStack(alignment: .leading, spacing: 3) {
-                                            Text(line.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                                            Text(line.name)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                                .truncationMode(.tail)
                                         }
                                         Spacer()
                                         if selectedLineID == line.id {
@@ -1261,7 +1265,11 @@ private struct FootballLiveLineSelectionView: View {
             .padding(.horizontal, 16)
             .padding(.top, 10)
             .padding(.bottom, 12)
-            .background(.ultraThinMaterial.ignoresSafeArea(edges: .bottom))
+            .background {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .ignoresSafeArea(edges: .bottom)
+            }
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .toolbar(.hidden, for: .navigationBar)
