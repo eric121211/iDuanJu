@@ -870,11 +870,13 @@ struct PlayerScreen: View {
                     .accessibilityIdentifier("player.football.playPause")
                 }
                 HStack(spacing: 8) {
-                    PlayerLiveBadge(replay: co.replay != nil)
-                    Text(mainTitle(co.current ?? 0))
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.7))
-                        .lineLimit(1)
+                    if let index = co.current, co.episodes.indices.contains(index) {
+                        PlayerLiveBadge(replay: co.replay != nil)
+                        Text(mainTitle(index))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.7))
+                            .lineLimit(1)
+                    }
                     Spacer(minLength: 4)
                     Button { OrientationGate.enterLandscape(); flashChrome() } label: {
                         Label("全屏", systemImage: "arrow.up.left.and.arrow.down.right")
