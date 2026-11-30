@@ -97,7 +97,9 @@ final class PlayerUITests: XCTestCase {
         let before = seconds(bar.value as? String ?? "")
         let forward = before < 30
         let side = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: forward ? 0.88 : 0.12, dy: 0.64))
-        side.doubleTap(); side.tap()
+        // Exercise the app's own two-tap recognizer with distinct touch events,
+        // then a third tap to verify the side-seek streak accumulates.
+        side.tap(); side.tap(); side.tap()
         XCTAssertTrue(el("player.seekRun").waitForExistence(timeout: 1), "seek bubble did not show")
         shot("pl_06_double_tap_seek")
         showChrome("player.progress")
@@ -140,7 +142,7 @@ final class PlayerUITests: XCTestCase {
         shot("pl_07_pinch_fill")
         // Bound the inward gesture away from iOS's edge strips; Window.pinch starts a finger at an edge on iOS 27.
         showChrome("player.playPause")
-        el("player.playPause").pinch(withScale: 0.45, velocity: -3)
+        el("player.playPause").pinch(withScale: 0.91, velocity: -3)
         XCTAssertTrue(waitValue(video, "fit"), "pinch in did not fit: \(video.value ?? "-")")
     }
 
@@ -322,12 +324,14 @@ final class PlayerUITests: XCTestCase {
         launch(["STV_FX_EPISODES": "4", "STV_PLAYER_LOAD_DELAY": "1.5"])
         XCTAssertTrue(el("player.progress").waitForExistence(timeout: 20), "player did not become ready")
         assertEpisode(1)
-        assertOnlyTitleAndProgressRemain()
-        shot("ux_title_progress_always_on")
+        XCTAssertTrue(el("player.playPause").isHittable, "横片竖持时播放控制应常驻")
+        XCTAssertTrue(el("player.episodes").isHittable, "横片竖持时选集控制应常驻")
+        XCTAssertFalse(el("player.centerPlay").exists, "播放中不应显示中央播放按钮")
+        shot("ux_portrait_landscape_video_controls_persistent")
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(waitOrientation(landscape: true))
         swipeEpisode(next: true)
-        assertCenterStaysHidden(for: 5, "episode swipe must not pop the centre controls")
+        assertOnlyTitleAndProgressRemain()
         assertEpisode(2)
         XCTAssertTrue(el("player.title").exists, "title must stay visible after a switch")
         // An explicit tap still brings the full controls back.
@@ -339,19 +343,22 @@ final class PlayerUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 4)
         XCTAssertTrue(el("player.title").exists && el("player.progress").exists)
         XCTAssertFalse(el("player.playPause").exists)
+        XCTAssertFalse(el("player.centerPlay").exists)
         shot("ux_landscape_locked_title_progress")
     }
 
-    func testEpisodePanelPickKeepsCenterHidden() {
+    func testEpisodePanelPickKeepsPortraitLandscapeChromeVisible() {
         launch(["STV_FX_EPISODES": "4"])
         XCTAssertTrue(el("player.progress").waitForExistence(timeout: 20), "player did not become ready")
         showChrome("player.episodes"); el("player.episodes").tap()
         let pick = el("player.ep.3")
         XCTAssertTrue(pick.waitForExistence(timeout: 5), "episode panel did not list episode 3")
         pick.tap()
-        assertCenterStaysHidden(for: 5, "picking from the episode panel must not pop the centre controls")
         assertEpisode(3)
-        shot("ux_switched_episode_3_no_center_local_color_bars")
+        XCTAssertTrue(el("player.playPause").waitForExistence(timeout: 5), "横片竖持时底部播放控制应保持显示")
+        XCTAssertTrue(el("player.episodes").isHittable, "横片竖持时选集入口应保持可用")
+        XCTAssertFalse(el("player.centerPlay").exists, "播放中不应出现中央暂停按钮")
+        shot("ux_switched_episode_3_portrait_chrome_visible")
     }
 
     func testAutoplayAdvanceKeepsCenterHidden() {
@@ -386,15 +393,16 @@ final class PlayerUITests: XCTestCase {
         shot("ux_short_grid_local_color_bars")
         el("player.ep.37").tap()
         assertEpisode(37)
-        assertCenterStaysHidden(for:4,"episode grid switch must keep centre hidden")
+        XCTAssertTrue(el("player.playPause").isHittable, "显式保持控制栏时选集后播放控制仍应可见")
+        XCTAssertFalse(el("player.centerPlay").exists, "播放中不应出现中央播放按钮")
     }
 
     func testV3IconsAndPopoversPortrait() {
         launchV3()
         XCTAssertTrue(waitOrientation(landscape: false))
-        // Five equally spaced labelled actions in one row; 全屏 closes the progress row.
+        // In portrait the fullscreen action belongs to the bottom dock, below the progress row.
         XCTAssertTrue(el("player.fullscreen").waitForExistence(timeout: 4))
-        XCTAssertLessThan(abs(el("player.fullscreen").frame.midY - el("player.remaining").frame.midY), 4, "全屏 not on the progress row")
+        XCTAssertGreaterThan(el("player.fullscreen").frame.midY, el("player.remaining").frame.midY, "全屏入口应位于底部操作栏")
         let frames = Self.icons.map { id -> CGRect in XCTAssertTrue(el(id).waitForExistence(timeout: 4), id); return el(id).frame }
         let ys = frames.map(\.midY), xs = frames.map(\.midX)
         XCTAssertLessThan((ys.max()! - ys.min()!), 2, "icons not on one row")
@@ -480,17 +488,16 @@ final class PlayerUITests: XCTestCase {
         XCTAssertTrue(el("player.fullscreen").waitForExistence(timeout: 4))
     }
 
-    func testV3CenterControlsSkip() {
+    func testV3PausedVideoShowsCenterPlayButton() {
         launch(["STV_FX_EPISODES": "4", "STV_KEEP_CHROME": "1", "STV_SEEK": "10", "STV_PAUSE": "1"])
         XCTAssertTrue(el("player.progress").waitForExistence(timeout: 20))
-        Thread.sleep(forTimeInterval: 2)
-        XCTAssertTrue(el("player.playPause").waitForExistence(timeout: 6))
-        XCTAssertTrue(el("player.back10").exists && el("player.fwd10").exists)
+        let centerPlay = el("player.centerPlay")
+        XCTAssertTrue(centerPlay.waitForExistence(timeout: 8), "暂停后应显示中央玻璃播放按钮")
+        XCTAssertFalse(el("player.back10").exists || el("player.fwd10").exists, "当前播放器设计不在中央叠加快退/快进按钮")
         let before = seconds(el("player.progress").value as? String ?? "")
-        el("player.fwd10").tap()
-        let after = seconds(el("player.progress").value as? String ?? "")
-        XCTAssertGreaterThanOrEqual(after - before, 8, "⟳10 failed: \(before) → \(after)")
-        el("player.back10").tap()
-        XCTAssertLessThanOrEqual(seconds(el("player.progress").value as? String ?? ""), after - 7, "⟲10 failed")
+        centerPlay.tap()
+        let advanced = NSPredicate { [self] _, _ in seconds(el("player.progress").value as? String ?? "") >= before + 2 }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: advanced, evaluatedWith: el("player.progress"))], timeout: 5), .completed,
+                       "中央播放按钮未恢复播放")
     }
 }
