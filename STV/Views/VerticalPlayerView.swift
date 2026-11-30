@@ -120,7 +120,7 @@ struct PlayerScreen: View {
             }
             .frame(maxWidth: 180, alignment: .center)
             .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("player.football.context")
+            .accessibilityIdentifier("player.football.scoreboard")
         }
     }
     private var canShowPadSplit: Bool {
@@ -908,11 +908,6 @@ struct PlayerScreen: View {
                 .allowsHitTesting(false)
         }
         .modifier(ChromeFade(on: chrome))
-    }
-
-    private var footballScorelineScore: String {
-        guard let match = footballMatch, let home = match.homeScore, let away = match.awayScore else { return "— : —" }
-        return "\(home) : \(away)"
     }
 
     private var footballClockLabel: String {
