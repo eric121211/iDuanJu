@@ -62,14 +62,14 @@ struct RootTabView: View {
                     // 导航栏可见性由模块内的页面自己声明，不在 NavigationStack 外层覆盖。
                     Stack(path: $paths[4]) {
                         FootballLiveModuleView()
+                            .environment(\.setTabBarHiddenFromScroll, { hidden in
+                                guard tabBarHidden != hidden else { return }
+                                withAnimation(DS.select) { tabBarHidden = hidden }
+                            })
                     }.tag(4)
                 }
                 .tint(STVTheme.accent)
                 .environment(\.homeScrollChromeHidden, tabBarHidden)
-                .environment(\.setTabBarHiddenFromScroll, { hidden in
-                    guard tabBarHidden != hidden else { return }
-                    withAnimation(DS.select) { tabBarHidden = hidden }
-                })
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 8)
                         .onChanged { value in
