@@ -416,7 +416,7 @@ final class FootballLiveMapperTests: XCTestCase {
         let detail = ESPNFootballDetailMapper.map(dto, eventID: "event-filter")
         XCTAssertEqual(
             detail.events.map(\.kind),
-            [.goal, .redCard, .yellowCard, .substitution, .stoppageTime, .penalty]
+            [.goal, .redCard, .yellowCard, .substitution, .penalty, .stoppageTime]
         )
         XCTAssertEqual(detail.events.first?.id, "goal-1", "keyEvents and plays must be deduplicated")
         XCTAssertEqual(detail.events.last?.displayClock, "90'+4'")
