@@ -1,6 +1,6 @@
 name: release on tag
 
-# Pushing a release tag (e.g. v1.5b15-novel-ui or v1.5.15) builds both iOS unsigned IPA and signed
+# Pushing a release tag (e.g. v1.6b49) builds both iOS unsigned IPA and signed
 # Android APK in parallel, verifies signatures/manifests/checksums, and publishes both GitHub Releases
 # (iOS on the pushed tag + companion *-android tag for the Android in-app AppUpdater).
 on:
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag already pushed to the repository (e.g. v1.5b15-novel-ui)
+        description: Release tag already pushed to the repository (e.g. v1.6b49)
         required: true
 
 permissions:
