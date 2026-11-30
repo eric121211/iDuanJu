@@ -302,7 +302,7 @@ struct FootballLiveHomeView: View {
                                             selectedDate = Calendar.current.startOfDay(for: day)
                                         } label: {
                                             VStack(spacing: 4) {
-                                                Text(Calendar.current.isDateInToday(day) ? "今天" : day.formatted(.dateTime.weekday(.wide)))
+                                                Text(Calendar.current.isDateInToday(day) ? "今天" : day.formatted(.dateTime.weekday(.abbreviated)))
                                                     .font(.caption2.weight(.medium))
                                                 Text(day.formatted(.dateTime.month(.twoDigits).day(.twoDigits)))
                                                     .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
