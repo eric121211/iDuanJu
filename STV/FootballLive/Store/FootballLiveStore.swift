@@ -162,6 +162,21 @@ final class FootballLiveStore: ObservableObject {
             if let index = matches.firstIndex(where: { $0.id == updated.id }) { matches[index] = updated }
             else { matches.append(updated) }
             if updated.state == .finished, let finishedAt = updated.finishedAt { finishObservations[updated.id] = finishedAt }
+
+            // Keep every subscriber (home cards, match detail and player) on the same freshness
+            // boundary after a single-fixture refresh. Persist the merged snapshot for the active query.
+            let now = Date()
+            lastReceivedAt = now
+            isStale = false
+            if let activeCacheKey {
+                await cache.write(
+                    matches: matches,
+                    providerID: providerID,
+                    cacheKey: activeCacheKey,
+                    ttl: Self.cacheTTL(for: matches),
+                    now: now
+                )
+            }
         } catch is CancellationError {
             // Leave the last confirmed ESPN snapshot visible.
         } catch {
