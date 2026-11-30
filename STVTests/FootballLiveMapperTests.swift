@@ -321,6 +321,21 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertEqual(detail.officials, ["Referee"])
     }
 
+    func testDetailEventOrderingPreservesProviderOrderForSameMinute() throws {
+        let json = #"""
+        {
+          "plays": [
+            {"id":"first","text":"Goal - Header","clock":{"value":2400,"displayValue":"40'"},"scoringPlay":true},
+            {"id":"second","text":"Yellow Card","clock":{"value":2400,"displayValue":"40'"},"yellowCard":true},
+            {"id":"third","text":"Substitution","clock":{"value":2700,"displayValue":"45'"}}
+          ]
+        }
+        """#
+        let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data(json.utf8))
+        let detail = ESPNFootballDetailMapper.map(dto, eventID: "same-minute-order")
+        XCTAssertEqual(detail.events.map(\.id), ["first", "second", "third"])
+    }
+
     func testEventTimelineFallsBackToDisplayClockIncludingStoppageTime() throws {
         let json = #"""
         {

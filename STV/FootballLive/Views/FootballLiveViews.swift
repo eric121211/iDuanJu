@@ -1976,14 +1976,19 @@ struct FootballMatchDetailView: View {
     }
 
     private func eventsSection(_ events: [FootballLiveEvent]) -> some View {
-        let sortedEvents = events.filter { $0.kind != .other }.sorted {
-            switch ($0.elapsedSeconds, $1.elapsedSeconds) {
-            case let (left?, right?): return left < right
-            case (_?, nil): return true
-            case (nil, _?): return false
-            default: return $0.id < $1.id
+        // 保留数据层对同一分钟事件的原始顺序；仅按可用比赛秒数排序，
+        // 缺少时间的事件排在末尾并维持原顺序，避免同分钟事件按 ID 被重新洗牌。
+        let sortedEvents = events.enumerated()
+            .filter { $0.element.kind != .other }
+            .sorted { lhs, rhs in
+                switch (lhs.element.elapsedSeconds, rhs.element.elapsedSeconds) {
+                case let (left?, right?) where left != right: return left < right
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: return lhs.offset < rhs.offset
+                }
             }
-        }
+            .map(\.element)
 
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -2026,10 +2031,14 @@ struct FootballMatchDetailView: View {
                     }
                     .padding(.vertical, 6)
                     .background(alignment: .center) {
-                        // 轴线绘制在整行背景中，包含上下留白；相邻行零间距时自然连续。
-                        Rectangle()
-                            .fill(Color.secondary.opacity(0.28))
-                            .frame(width: 2)
+                        // 仅在可归属主客队的侧向事件行绘制连接线。
+                        // 中立事件的卡片位于时间节点下方，若继续贯穿整行会把轴线画进卡片。
+                        if event.teamID == currentMatch.homeTeam.id ||
+                            event.teamID == currentMatch.awayTeam.id {
+                            Rectangle()
+                                .fill(Color.secondary.opacity(0.28))
+                                .frame(width: 2)
+                        }
                     }
                 }
             }
@@ -2083,6 +2092,15 @@ struct FootballMatchDetailView: View {
                 }
             }
 
+            if let detail = eventSubtitle(event) {
+                Text(detail)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(textAlignment)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if !event.playerNames.isEmpty {
                 Text(event.playerNames.joined(separator: " · "))
                     .font(.caption)
@@ -2097,6 +2115,42 @@ struct FootballMatchDetailView: View {
         .overlay {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(eventColor(event.kind).opacity(0.13), lineWidth: 1)
+        }
+    }
+
+    private func eventSubtitle(_ event: FootballLiveEvent) -> String? {
+        guard var value = event.description?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty else { return nil }
+
+        let normalized = value.lowercased()
+        let prefixes = [
+            "goal - ", "goal: ", "yellow card - ", "red card - ",
+            "substitution - ", "penalty - "
+        ]
+        for prefix in prefixes where normalized.hasPrefix(prefix) {
+            value = String(value.dropFirst(prefix.count))
+            break
+        }
+
+        let detail = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !detail.isEmpty else { return nil }
+        let key = detail.lowercased()
+        let genericLabels: Set<String> = [
+            "goal", "yellow card", "red card", "substitution",
+            "added time", "stoppage time", "penalty", "penalty kick"
+        ]
+        guard !genericLabels.contains(key) else { return nil }
+
+        switch key {
+        case "header": return "头球"
+        case "own goal": return "乌龙球"
+        case "penalty missed", "missed penalty": return "点球未进"
+        case "penalty scored", "penalty goal": return "点球命中"
+        case "free kick": return "任意球"
+        case "left-footed shot": return "左脚射门"
+        case "right-footed shot": return "右脚射门"
+        default: return detail
         }
     }
 
