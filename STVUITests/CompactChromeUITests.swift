@@ -18,7 +18,7 @@ final class CompactChromeUITests: XCTestCase {
             XCTAssertEqual(app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height, landscape)
             let frame = video.value as? String
             XCTAssertNotEqual(frame, "unmounted")
-            XCTAssertTrue(frame?.contains("renderLayer") == true, "Must measure the engine render layer")
+            XCTAssertTrue(frame?.contains("surfaceBounds") == true, "Must measure the mounted engine surface bounds")
             print("RENDER_\(landscape ? "LANDSCAPE" : "PORTRAIT")_EXPANDED \(frame ?? "nil")")
             print(landscape ? "RAW_LANDSCAPE_EXPANDED" : "RAW_PORTRAIT_EXPANDED"); sleep(5)
             app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.45)).tap()
