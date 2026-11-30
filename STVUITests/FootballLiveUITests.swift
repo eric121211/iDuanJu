@@ -18,6 +18,16 @@ final class FootballLiveUITests: XCTestCase {
         XCTAssertFalse(app.buttons["刷新赛事"].exists,
                        "赛事中心首页不应显示独立刷新按钮；保留下拉刷新")
 
+        // The title/filter area and match cards now share one vertical scroll view.
+        // Verify that a real upward gesture moves the header out of the viewport.
+        let homeScroll = app.scrollViews["football.home.scrollView"]
+        XCTAssertTrue(homeScroll.waitForExistence(timeout: 8))
+        let homeTitle = app.staticTexts["football.home.title"]
+        XCTAssertTrue(homeTitle.waitForExistence(timeout: 5))
+        homeScroll.swipeUp()
+        XCTAssertFalse(homeTitle.isHittable,
+                       "首页上滑后标题区应随内容滚出视口，而不是挤压/重置列表")
+
         // Existing root tabs remain present and retain their original indices.
         XCTAssertTrue(app.buttons["tab.0"].exists)
         XCTAssertTrue(app.buttons["tab.1"].exists)
@@ -38,12 +48,15 @@ final class FootballLiveUITests: XCTestCase {
                            "比赛详情页不应显示底部根导航栏")
 
             // The compact scoreboard is pinned below the custom detail header after scrolling.
-            let detailScroll = app.scrollViews.firstMatch
-            if detailScroll.waitForExistence(timeout: 3) {
-                detailScroll.swipeUp()
-                XCTAssertTrue(app.otherElements["football.scoreHeader.compact"].waitForExistence(timeout: 5),
-                              "上滑后比分卡片应固定在顶部")
-            }
+            let detailScroll = app.scrollViews["football.detail.scrollView"]
+            XCTAssertTrue(detailScroll.waitForExistence(timeout: 5))
+            detailScroll.swipeUp()
+            let compactScore = app.descendants(matching: .any)["football.scoreHeader.compact"].firstMatch
+            XCTAssertTrue(compactScore.waitForExistence(timeout: 5),
+                          "上滑后比分卡片应固定在详情页顶部")
+            detailScroll.swipeDown()
+            XCTAssertFalse(compactScore.waitForExistence(timeout: 2),
+                           "下滑回到顶部后应恢复完整比分卡片并隐藏精简卡片")
 
             app.buttons["football.detail.back"].tap()
             XCTAssertTrue(app.buttons["tab.4"].waitForExistence(timeout: 5),
