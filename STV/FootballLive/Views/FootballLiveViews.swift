@@ -1274,7 +1274,12 @@ private struct FootballLiveLineSelectionView: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
-            if selectedLineID == nil { selectedLineID = source.detail.lines.first?.id }
+            if selectedLineID == nil {
+                let preferred = PlayLinePrefs.preferred(source.series)
+                selectedLineID = source.detail.lines.first {
+                    $0.id == preferred || $0.name == preferred
+                }?.id ?? source.detail.lines.first?.id
+            }
         }
         .accessibilityIdentifier("football.lineSelection")
     }

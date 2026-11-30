@@ -436,3 +436,10 @@
 - 现有 `PlayerUITests` 覆盖播放器通用旋转/全屏、打断恢复、拖动进度、双击快进、自然切集及两种播放内核；当前未发现专门覆盖「赛事详情 → 线路选择 → 选中线路 → 赛事播放器 → 返回详情」的端到端 UI 测试。
 - GitHub Actions 检查：当前分支最新提交未返回 workflow runs 或 combined status。仓库 `feature-baseline-xctest.yml` 配置为 card 分支 push 触发全量 XCTest/XCUITest，但本轮未观察到运行记录；`player-validation.yml` 只监听 `codex/player-pip-recovery` 的 push，另支持手动 dispatch。当前连接没有可用的 workflow-dispatch 操作，因此本轮没有启动 CI、模拟器测试或 IPA 构建。
 - **回归结论：静态导航/数据/播放器复用审查完成；自动化回归、真实线路起播、线路切换、播放器返回、横竖屏及 PiP 真机验证仍未执行。不得标记播放器完整回归通过。**
+
+
+#### 线路选择默认项补充修正（2026-11-30）
+
+- 静态回归发现线路页虽然在进入播放后会保存稳定线路 ID，但重新打开线路页时仍固定预选第一条，没有按设计恢复上次选择。
+- 现已改为优先读取 `PlayLinePrefs.preferred(source.series)`，按线路 ID 或名称匹配当前线路；历史线路不存在时再回退第一条。仍需用户点击「进入播放」才会播放。
+- 不改线路请求、排序、线路 ID、播放器和自动起播行为；本修正已提交，自动化与真机验证仍待执行。
