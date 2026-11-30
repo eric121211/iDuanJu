@@ -60,14 +60,6 @@ private enum FootballLeagueCatalog {
     ]
 }
 
-private struct FootballMatchScrollOffsetKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
 @MainActor
 struct FootballLiveHomeView: View {
     @StateObject private var store: FootballLiveStore
@@ -80,7 +72,6 @@ struct FootballLiveHomeView: View {
     @State private var datePickerDraft = Calendar.current.startOfDay(for: Date())
     @State private var isDatePickerPresented = false
     @State private var isLeagueManagerPresented = false
-    @State private var isMatchHeaderCollapsed = false
     @State private var leagueOptions = FootballLeagueCatalog.fallback
     @State private var hasLoadedLeagueCatalog = false
     @AppStorage("football.live.enabledLeagueSlugs")
@@ -184,123 +175,85 @@ struct FootballLiveHomeView: View {
         // scroll view's height mid-gesture (which previously reset/clamped offset).
         ScrollView {
             VStack(spacing: 0) {
-            if isMatchHeaderCollapsed {
-                // 收起筛选区后保留轻量状态条，提示当前筛选与实时比赛数量。
-                HStack(spacing: 10) {
-                    Image(systemName: "sportscourt.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
-                    Text("赛事中心")
-                        .font(.subheadline.weight(.bold))
-                    Text(selectedLeague == "all"
-                         ? "全部赛事"
-                         : (leagues.first(where: { $0.slug == selectedLeague })?.localizedName ?? "当前联赛"))
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    let liveCount = visibleMatches.filter {
-                        [.live, .halftime, .extraTime, .penalties].contains($0.state)
-                    }.count
-                    if liveCount > 0 {
-                        HStack(spacing: 4) {
-                            Circle().fill(Color.red).frame(width: 6, height: 6)
-                            Text("\(liveCount) 场进行中")
-                                .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(.red)
-                        }
-                    } else {
-                        Text(selectedDate.formatted(.dateTime.month().day()))
-                            .font(.caption.monospacedDigit())
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("MATCH CENTER")
+                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .tracking(1.6)
+                            .foregroundStyle(Color.accentColor)
+                        Text("赛事中心")
+                            .font(.system(size: 29, weight: .bold, design: .rounded))
+                            .accessibilityIdentifier("football.home.title")
+                        Text("实时比分 · 全球赛程 · 赛事数据")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 11)
-                .background(Color(uiColor: .systemGroupedBackground))
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .accessibilityIdentifier("football.home.compactHeader")
-            } else {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .center, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("MATCH CENTER")
-                                .font(.system(size: 10, weight: .bold, design: .rounded))
-                                .tracking(1.6)
-                                .foregroundStyle(Color.accentColor)
-                            Text("赛事中心")
-                                .font(.system(size: 29, weight: .bold, design: .rounded))
-                                .accessibilityIdentifier("football.home.title")
-                            Text("实时比分 · 全球赛程 · 赛事数据")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 8)
-                        Button { isLeagueManagerPresented = true } label: {
-                            Image(systemName: "slider.horizontal.3")
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 30, height: 30)
-                                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("联赛管理")
-                    }
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            leagueChip("全部", value: "all")
-                            ForEach(leagues) { league in
-                                leagueChip(league.localizedName, value: league.slug)
-                            }
-                        }
-                    }
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            matchFilterChip(.all, count: dayMatches.count)
-                            matchFilterChip(.live, count: dayMatches.filter {
-                                [.live, .halftime, .extraTime, .penalties].contains($0.state)
-                            }.count)
-                            matchFilterChip(.upcoming, count: dayMatches.filter { $0.state == .scheduled }.count)
-                            matchFilterChip(.finished, count: dayMatches.filter { $0.state == .finished }.count)
-                        }
-                    }
-
-                    HStack {
-                        Button { shiftDate(-1) } label: { Image(systemName: "chevron.left") }
-                            .accessibilityLabel("前一天")
-                        Spacer()
-                        Button {
-                            datePickerDraft = selectedDate
-                            isDatePickerPresented = true
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text(selectedDate.formatted(.dateTime.year().month().day().weekday(.wide)))
-                                    .font(.subheadline.weight(.semibold))
-                                Image(systemName: "calendar")
-                                    .font(.caption.weight(.semibold))
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("选择比赛日期")
-                        .accessibilityHint("打开日历选择其他比赛日期")
-                        Spacer()
-                        Button { shiftDate(1) } label: { Image(systemName: "chevron.right") }
-                            .disabled(Calendar.current.isDateInToday(selectedDate))
-                            .accessibilityLabel("后一天")
+                    Spacer(minLength: 8)
+                    Button { isLeagueManagerPresented = true } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 30, height: 30)
+                            .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("联赛管理")
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 12)
-                .background(Color(uiColor: .systemGroupedBackground))
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .accessibilityIdentifier("football.home.filterHeader")
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        leagueChip("全部", value: "all")
+                        ForEach(leagues) { league in
+                            leagueChip(league.localizedName, value: league.slug)
+                        }
+                    }
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        matchFilterChip(.all, count: dayMatches.count)
+                        matchFilterChip(.live, count: dayMatches.filter {
+                            [.live, .halftime, .extraTime, .penalties].contains($0.state)
+                        }.count)
+                        matchFilterChip(.upcoming, count: dayMatches.filter { $0.state == .scheduled }.count)
+                        matchFilterChip(.finished, count: dayMatches.filter { $0.state == .finished }.count)
+                    }
+                }
+
+                HStack {
+                    Button { shiftDate(-1) } label: { Image(systemName: "chevron.left") }
+                        .accessibilityLabel("前一天")
+                    Spacer()
+                    Button {
+                        datePickerDraft = selectedDate
+                        isDatePickerPresented = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(selectedDate.formatted(.dateTime.year().month().day().weekday(.wide)))
+                                .font(.subheadline.weight(.semibold))
+                            Image(systemName: "calendar")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("选择比赛日期")
+                    .accessibilityHint("打开日历选择其他比赛日期")
+                    Spacer()
+                    Button { shiftDate(1) } label: { Image(systemName: "chevron.right") }
+                        .disabled(Calendar.current.isDateInToday(selectedDate))
+                        .accessibilityLabel("后一天")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+            .background(Color(uiColor: .systemGroupedBackground))
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .accessibilityIdentifier("football.home.filterHeader")
 
             Divider()
 
