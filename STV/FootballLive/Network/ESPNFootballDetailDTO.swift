@@ -212,7 +212,7 @@ enum ESPNFootballDetailMapper {
                     if playerMap[playerID] == nil { playerOrder.append(playerID) }
                     playerMap[playerID] = FootballLivePlayerDetail(
                         id: playerID, name: name, teamID: group.team?.id,
-                        position: athlete.position?.displayName ?? athlete.position?.name ?? athlete.position?.abbreviation,
+                        position: Self.positionName(athlete.position),
                         jersey: athlete.jersey, statistics: values
                     )
                 }
@@ -237,8 +237,7 @@ enum ESPNFootballDetailMapper {
                     existing.teamID = existing.teamID ?? teamID
                     if let starter = row.starter { existing.isStarter = starter }
                     if existing.position == nil {
-                        existing.position = row.position?.displayName ?? row.position?.name ?? row.position?.abbreviation
-                            ?? athlete.position?.displayName ?? athlete.position?.abbreviation
+                        existing.position = Self.positionName(row.position) ?? Self.positionName(athlete.position)
                     }
                     if existing.jersey == nil { existing.jersey = row.jersey ?? athlete.jersey }
                     existing.formationPlace = row.formationPlace ?? existing.formationPlace
@@ -249,8 +248,7 @@ enum ESPNFootballDetailMapper {
                     playerOrder.append(playerID)
                     playerMap[playerID] = FootballLivePlayerDetail(
                         id: playerID, name: name, teamID: teamID,
-                        position: row.position?.displayName ?? row.position?.abbreviation
-                            ?? athlete.position?.displayName ?? athlete.position?.abbreviation,
+                        position: Self.positionName(row.position) ?? Self.positionName(athlete.position),
                         jersey: row.jersey ?? athlete.jersey, statistics: [], isStarter: row.starter,
                         formationPlace: row.formationPlace, subbedIn: row.subbedIn, subbedOut: row.subbedOut
                     )
@@ -314,14 +312,37 @@ enum ESPNFootballDetailMapper {
         }
         let officials = (dto.gameInfo?.officials ?? []).compactMap { $0.fullName ?? $0.displayName }
 
+        let orderedEvents = events.enumerated().sorted { lhs, rhs in
+            let left = lhs.element.elapsedSeconds
+            let right = rhs.element.elapsedSeconds
+            if let left, let right, left != right { return left < right }
+            if left != nil, right == nil { return true }
+            if left == nil, right != nil { return false }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+
         return FootballLiveMatchDetail(
             id: "espn:\(eventID)", providerID: ESPNFootballProvider.providerID, providerEventID: eventID,
             summary: commentary.first?.text, venueName: venue, attendance: attendance, officials: officials,
             teamStatistics: teamMap.values.sorted { $0.teamID < $1.teamID },
-            players: playerOrder.compactMap { playerMap[$0] }, events: events,
+            players: playerOrder.compactMap { playerMap[$0] }, events: orderedEvents,
             commentary: commentary, receivedAt: receivedAt
         )
     }
+    private static func positionName(_ position: ESPNFootballDetailDTO.Position?) -> String? {
+        guard let position else { return nil }
+        if let displayName = position.displayName, !displayName.isEmpty { return displayName }
+        if let name = position.name, !name.isEmpty { return name }
+        guard let abbreviation = position.abbreviation, !abbreviation.isEmpty else { return nil }
+        switch abbreviation.uppercased() {
+        case "G", "GK": return "Goalkeeper"
+        case "D", "DF": return "Defender"
+        case "M", "MF": return "Midfielder"
+        case "F", "FW": return "Forward"
+        default: return abbreviation
+        }
+    }
+
     /// ESPN may provide only a display clock; parse it so stoppage-time events remain ordered.
     private static func elapsedSeconds(from displayClock: String?) -> Int? {
         guard let displayClock, displayClock.contains("'") || displayClock.contains("+") else { return nil }
