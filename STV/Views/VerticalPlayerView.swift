@@ -207,24 +207,12 @@ struct PlayerScreen: View {
     }
 
     var body: some View {
-        Group {
-            if isFootballLive && !landscape, let match = footballMatchData {
-                VStack(spacing: 0) {
-                    playerViewport
-                    FootballLivePlayerInfoView(match: match, detail: footballMatchDetail)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityIdentifier("player.football.livePage")
-            } else {
-                HStack(spacing: 0) {
-                    playerViewport
-                    if canShowPadSplit && padDrawerOpen {
-                        padSplitDrawer
-                            .frame(width: 340)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
-                    }
-                }
+        HStack(spacing: 0) {
+            playerViewport
+            if canShowPadSplit && padDrawerOpen {
+                padSplitDrawer
+                    .frame(width: 340)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         // Scope dark appearance to football playback in both portrait and landscape.
@@ -535,9 +523,8 @@ struct PlayerScreen: View {
             // GeometryReader can receive an unspecified width from the iPad drawer HStack.
             // Keep the player viewport at the available width when the drawer is absent.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ignoresSafeArea(.all, edges: isFootballLive && !landscape ? Edge.Set() : .all)
+            .ignoresSafeArea(.all)
         }
-        .frame(height: isFootballLive && !landscape && footballMatchData != nil ? min(280, max(210, layoutMetrics.width * 0.5625)) : nil)
     }
 
     // MARK: Layers
@@ -846,13 +833,8 @@ struct PlayerScreen: View {
     /// `interactive`: the expanded scrubber accepts scrubbing; compact progress never intercepts gestures.
     @ViewBuilder private func controls(_ full: CGSize, ins: EdgeInsets, chrome: Bool, interactive: Bool) -> some View {
         ZStack(alignment: .topLeading) {
-            if isFootballLive {
-                if landscape { footballLandscapeControls(full, ins: ins, chrome: chrome) }
-                else { footballPortraitControls(full, ins: ins, chrome: chrome) }
-            } else {
-                if landscape { landscapeControls(full, ins: ins, chrome: chrome, interactive: interactive) }
-                else { portraitControls(full, ins: ins, chrome: chrome, interactive: interactive) }
-            }
+            if landscape { landscapeControls(full, ins: ins, chrome: chrome, interactive: interactive) }
+            else { portraitControls(full, ins: ins, chrome: chrome, interactive: interactive) }
             if !chrome { compactChrome(full, ins: ins) }
         }
     }
@@ -900,41 +882,53 @@ struct PlayerScreen: View {
             // Keep the video unobstructed instead of placing a second oversized scoreboard in its center.
             Spacer(minLength: 0)
 
-            VStack(spacing: 12) {
-                HStack(spacing: 10) {
-                    Button { toggle(.quality); flashChrome() } label: {
-                        Label(co.lines.count > 1 ? "切换线路" : "线路与画质", systemImage: "antenna.radiowaves.left.and.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("player.football.quality")
-                    Button { co.togglePause(); flashChrome() } label: {
-                        Label(co.paused ? "继续播放" : "暂停直播", systemImage: co.paused ? "play.fill" : "pause.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("player.football.playPause")
+            HStack(spacing: 12) {
+                Button { co.togglePause(); flashChrome() } label: {
+                    Image(systemName: co.paused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 38, height: 38)
+                        .background(.white.opacity(0.16), in: Circle())
+                        .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                        .contentShape(Circle())
                 }
-                HStack(spacing: 8) {
-                    if let index = co.current, co.episodes.indices.contains(index) {
-                        PlayerLiveBadge(replay: co.replay != nil)
-                        Text(mainTitle(index))
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.7))
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 4)
-                    Button { OrientationGate.enterLandscape(); flashChrome() } label: {
-                        Label("全屏", systemImage: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 12, weight: .semibold))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("player.football.fullscreen")
+                .buttonStyle(.plain)
+                .accessibilityLabel(co.paused ? "继续播放" : "暂停直播")
+                .accessibilityIdentifier("player.football.playPause")
+
+                if let index = co.current, co.episodes.indices.contains(index) {
+                    PlayerLiveBadge(replay: co.replay != nil)
+                    Text(mainTitle(index))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.78))
+                        .lineLimit(1)
                 }
+
+                Spacer(minLength: 6)
+
+                Button { toggle(.quality); flashChrome() } label: {
+                    Image(systemName: "antenna.radiowaves.left.and.right")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 38, height: 38)
+                        .background(.white.opacity(0.16), in: Circle())
+                        .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(co.lines.count > 1 ? "切换线路" : "线路与画质")
+                .accessibilityIdentifier("player.football.quality")
+
+                Button { OrientationGate.enterLandscape(); flashChrome() } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 38, height: 38)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("全屏")
+                .accessibilityIdentifier("player.football.fullscreen")
             }
             .padding(.horizontal, 18)
             .padding(.bottom, max(ins.bottom, 14) + 8)
@@ -2361,39 +2355,48 @@ private struct FootballLivePlayerInfoView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(availableTabs, id: \.self) { tab in
-                            Button { selectedTab = tab } label: {
-                                Text(tab.rawValue)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(activeTab == tab ? Color.white : Color.primary)
-                                    .padding(.horizontal, 15)
-                                    .frame(height: 36)
-                                    .background(activeTab == tab ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
-                            }
-                            .buttonStyle(.plain)
+        VStack(spacing: 0) {
+            // Tabs stay pinned under the player so the content never loses its structure.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(availableTabs, id: \.self) { tab in
+                        Button { selectedTab = tab } label: {
+                            Text(tab.rawValue)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(activeTab == tab ? Color.white : Color.primary)
+                                .padding(.horizontal, 15)
+                                .frame(height: 36)
+                                .background(activeTab == tab ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .padding(.vertical, 10)
+            .background(Color(uiColor: .systemGroupedBackground))
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Group {
+                        switch activeTab {
+                        case .overview: matchInfoSection
+                        case .lineup: lineupSection
+                        case .events: eventsSection
+                        case .statistics: statisticsSection
+                        case .commentary: commentarySection
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Group {
-                    switch activeTab {
-                    case .overview: matchInfoSection
-                    case .lineup: lineupSection
-                    case .events: eventsSection
-                    case .statistics: statisticsSection
-                    case .commentary: commentarySection
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .padding(.bottom, 28)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-            .padding(.bottom, 28)
+            .scrollIndicators(.hidden)
         }
-        .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
         .accessibilityIdentifier("player.football.info")
         .modifier(PlayerColorSchemeScope(forceDark: true))
@@ -2693,10 +2696,13 @@ private struct FootballLiveFormationPitch: View {
         Text("\(team.shortName ?? team.name)  \(formation)").font(.system(size: 9, weight: .bold)).foregroundStyle(.white).lineLimit(1).padding(5).background(.black.opacity(0.32), in: Capsule())
     }
     private func marker(_ player: FootballLivePlayerDetail, home: Bool) -> some View {
-        VStack(spacing: 1) {
-            Text(player.jersey ?? "•").font(.system(size: 9, weight: .bold, design: .rounded)).foregroundStyle(.white).frame(width: 21, height: 21).background(home ? Color.blue : Color.red, in: Circle()).overlay(Circle().strokeBorder(.white.opacity(0.9), lineWidth: 0.8))
-            Text(player.name).font(.system(size: 7, weight: .semibold)).foregroundStyle(.white).lineLimit(1).frame(width: 48).shadow(color: .black, radius: 2)
-        }
+        // 竖屏球场宽度有限，只显示号码，避免 22 名球员姓名互相重叠；完整名单在下方阵列表格中展示。
+        Text(player.jersey ?? "•")
+            .font(.system(size: 9, weight: .bold, design: .rounded))
+            .foregroundStyle(.white)
+            .frame(width: 22, height: 22)
+            .background(home ? Color.blue : Color.red, in: Circle())
+            .overlay(Circle().strokeBorder(.white.opacity(0.9), lineWidth: 0.8))
     }
     private func markers(_ players: [FootballLivePlayerDetail], formation: String, isHome: Bool, size: CGSize) -> [(player: FootballLivePlayerDetail, point: CGPoint)] {
         guard let counts = FootballLiveFormation.lineCounts(formation) else { return [] }
