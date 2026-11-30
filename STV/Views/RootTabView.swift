@@ -124,14 +124,14 @@ struct RootTabView: View {
                 .compatOnChange(of: gate.showMusicTab) { on in
                     if !on && tab == Self.musicTabId { tab = 0 }
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if metrics.useRail && musicPlayer.shouldShowGlobalMiniBar {
+                        MusicMiniPlayerBar().frame(maxWidth: 360).padding(.trailing, 20).padding(.bottom, 16)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
             }
             .environment(\.layoutMetrics, metrics)
-        }
-        .overlay(alignment: .bottomTrailing) {
-            if metrics.useRail && musicPlayer.shouldShowGlobalMiniBar {
-                MusicMiniPlayerBar().frame(maxWidth: 360).padding(.trailing, 20).padding(.bottom, 16)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
         }
         .onAppear {
             if !gate.showMusicTab && tab == Self.musicTabId { tab = 0 }
