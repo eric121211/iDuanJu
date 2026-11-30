@@ -210,6 +210,7 @@ struct FootballLiveHomeView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 12)
                 .background(Color(uiColor: .systemGroupedBackground))
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("football.home.header")
 
                 Section {
@@ -342,6 +343,7 @@ struct FootballLiveHomeView: View {
                         Divider()
                     }
                     .background(Color(uiColor: .systemGroupedBackground))
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("football.home.stickyHeader")
                 }
             }
