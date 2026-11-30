@@ -560,8 +560,8 @@ final class FootballLiveMapperTests: XCTestCase {
         let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data(json.utf8))
         let detail = ESPNFootballDetailMapper.map(dto, eventID: "401879227")
 
-        XCTAssertEqual(detail.events.map(\\.id), ["scored-goal", "plain-goal"])
-        XCTAssertEqual(detail.events.map(\\.kind), [.goal, .goal])
+        XCTAssertEqual(detail.events.map(\.id), ["scored-goal", "plain-goal"])
+        XCTAssertEqual(detail.events.map(\.kind), [.goal, .goal])
     }
 
 }
