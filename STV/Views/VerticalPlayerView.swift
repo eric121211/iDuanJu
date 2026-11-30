@@ -70,6 +70,56 @@ struct PlayerScreen: View {
     @ObservedObject private var library = LibraryStore.shared
 
     private var landscape: Bool { vClass == .compact || (layoutMetrics.isPad && layoutMetrics.isLandscape) }
+
+    /// Football streams reuse the native player, but retain match context in its glass HUD.
+    private var footballMatch: LiveMatchInfo? { series.liveMatch }
+
+    private var footballScoreline: String {
+        guard let match = footballMatch else { return series.title }
+        let score: String
+        if let home = match.homeScore, let away = match.awayScore {
+            score = "\(home) : \(away)"
+        } else {
+            score = "VS"
+        }
+        return "\(match.home.name)  \(score)  \(match.away.name)"
+    }
+
+    @ViewBuilder
+    private var footballPlayerContext: some View {
+        if let match = footballMatch {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(match.league ?? "赛事直播")
+                    .font(.system(size: 9, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(.white.opacity(0.62))
+                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(footballScoreline)
+                        .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                    if match.status == "live" {
+                        Circle().fill(Color.red).frame(width: 5, height: 5)
+                    }
+                }
+                if let clock = match.elapsedTime, !clock.isEmpty, match.status == "live" {
+                    Text(clock.hasSuffix("'") ? clock : "\(clock)'")
+                        .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Color.red.opacity(0.95))
+                } else if let status = match.statusText, !status.isEmpty {
+                    Text(status)
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.58))
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: 220, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("player.football.context")
+        }
+    }
     private var canShowPadSplit: Bool {
         layoutMetrics.isPad && layoutMetrics.isLandscape && layoutMetrics.width >= 840 && aspect < 1.0 && !co.pipActive && !co.episodes.isEmpty
     }
@@ -727,7 +777,8 @@ struct PlayerScreen: View {
                 HStack(spacing: 12) {
                     PlayerIconButton(symbol: "chevron.left", label: "返回") { exitPlayer() }
                         .accessibilityIdentifier("player.back")
-                    Spacer()
+                    footballPlayerContext
+                    Spacer(minLength: 4)
                     PlayerIconCluster {
                         PlayerClusterIcon(symbol: "pip.enter", label: "画中画") { co.togglePiP() }
                             .disabled(!co.pipPossible).opacity(co.pipPossible ? 1 : 0.5)
@@ -878,8 +929,9 @@ struct PlayerScreen: View {
                         .opacity(dim).modifier(ChromeFade(on: chrome))
                     if let i = co.current, co.episodes.indices.contains(i) {
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(mainTitle(i))
+                            Text(co.isLive && footballMatch != nil ? footballScoreline : mainTitle(i))
                                 .font(.system(size: 16, weight: .bold)).lineLimit(1)
+                                .minimumScaleFactor(0.78)
                                 .accessibilityIdentifier("player.title")
                                 .accessibilityValue("第\(co.episodes[i].ep)集")
                             Group {
