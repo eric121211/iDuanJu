@@ -172,11 +172,15 @@ struct FootballLiveHomeView: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .center, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("MATCH CENTER")
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .tracking(1.6)
+                                .foregroundStyle(Color.accentColor)
                             Text("赛事中心")
-                                .font(.system(size: 25, weight: .bold, design: .rounded))
+                                .font(.system(size: 29, weight: .bold, design: .rounded))
                                 .accessibilityIdentifier("football.home.title")
-                            Text("实时比分 · 赛程")
+                            Text("实时比分 · 全球赛程 · 赛事数据")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -706,10 +710,10 @@ private struct FootballMatchCard: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
             competitionHeader
 
-            HStack(alignment: .center, spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
                 teamColumn(match.homeTeam)
 
                 VStack(spacing: 6) {
@@ -731,7 +735,7 @@ private struct FootballMatchCard: View {
                             Text(":").foregroundStyle(.tertiary)
                             Text(match.awayScore.map(String.init) ?? "–")
                         }
-                        .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
+                        .font(.system(size: 38, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(.primary)
                         Text(statusText(match))
                             .font(.caption.weight(.bold))
@@ -759,13 +763,13 @@ private struct FootballMatchCard: View {
             .font(.caption2)
             .foregroundStyle(.tertiary)
         }
-        .padding(.horizontal, 15)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 16)
         .background {
-            RoundedRectangle(cornerRadius: 19, style: .continuous)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(Color(uiColor: .secondarySystemGroupedBackground))
                 .overlay(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
                         .fill(
                             LinearGradient(
                                 colors: [statusColor.opacity(isLive ? 0.10 : 0.045), .clear],
@@ -776,10 +780,10 @@ private struct FootballMatchCard: View {
                 }
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 19, style: .continuous)
-                .strokeBorder(isLive ? Color.red.opacity(0.24) : Color.primary.opacity(0.06), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(isLive ? Color.red.opacity(0.28) : Color.primary.opacity(0.07), lineWidth: 1)
         }
-        .contentShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("football.matchCard.\(match.id)")
         .onAppear {
@@ -1696,10 +1700,18 @@ struct FootballMatchDetailView: View {
                 .foregroundStyle(.tertiary)
             }
         }
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(18)
+        .background {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                .overlay(alignment: .top) {
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.045))
+                        .frame(height: 3)
+                }
+        }
         .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(
                     [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state)
                         ? Color.red.opacity(0.20)
