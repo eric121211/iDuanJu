@@ -272,8 +272,18 @@ struct SourceStoreView: View {
                     // Catalog metadata remains a fallback, never the sole source of truth.
                     remoteVersion = entry.version
                 }
-                if let remoteVersion,
-                   PluginManifest.compare(remoteVersion, installed.manifest.version) > 0 {
+                // Use the newer of the live manifest and catalog hint. This
+                // tolerates either GitHub Raw endpoint briefly serving an older revision;
+                // tapping Update still performs full manifest/script validation.
+                let catalogVersion = entry.version
+                let newestVersion: String?
+                if let live = remoteVersion, let hint = catalogVersion {
+                    newestVersion = PluginManifest.compare(live, hint) >= 0 ? live : hint
+                } else {
+                    newestVersion = remoteVersion ?? catalogVersion
+                }
+                if let newestVersion,
+                   PluginManifest.compare(newestVersion, installed.manifest.version) > 0 {
                     available.insert(entry.id)
                 }
             }
