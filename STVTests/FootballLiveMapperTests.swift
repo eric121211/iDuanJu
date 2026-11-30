@@ -321,6 +321,16 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertEqual(detail.officials, ["Referee"])
     }
 
+    func testFootballStatisticValueParsesZeroPercentAndThousandsWithoutInventingMissingValues() {
+        XCTAssertEqual(FootballLiveStatisticValue.number("0"), 0)
+        XCTAssertEqual(FootballLiveStatisticValue.number("53.7%"), 53.7)
+        XCTAssertEqual(FootballLiveStatisticValue.number("1,234"), 1234)
+        XCTAssertNil(FootballLiveStatisticValue.number("—"))
+        XCTAssertNil(FootballLiveStatisticValue.number("-"))
+        XCTAssertNil(FootballLiveStatisticValue.number("-1"))
+        XCTAssertNil(FootballLiveStatisticValue.number("NaN"))
+    }
+
     func testFootballFormationParserRejectsMalformedOrIncompleteFormations() {
         XCTAssertEqual(FootballLiveFormation.lineCounts("4-3-3"), [4, 3, 3])
         XCTAssertEqual(FootballLiveFormation.lineCounts(" 4-2-3-1 "), [4, 2, 3, 1])

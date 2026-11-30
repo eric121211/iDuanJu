@@ -64,3 +64,17 @@ enum FootballLiveFormation {
         return lines
     }
 }
+
+
+/// Parses only non-negative finite values for visual comparison bars.
+/// Raw display strings remain untouched in the UI; missing or non-numeric values never become zero.
+enum FootballLiveStatisticValue {
+    static func number(_ value: String) -> Double? {
+        let normalized = value
+            .replacingOccurrences(of: ",", with: "")
+            .replacingOccurrences(of: "%", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let number = Double(normalized), number.isFinite, number >= 0 else { return nil }
+        return number
+    }
+}

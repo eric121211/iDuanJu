@@ -2191,68 +2191,35 @@ struct FootballMatchDetailView: View {
     }
 
     private func statisticsSection(_ teams: [FootballLiveTeamDetail]) -> some View {
-        let home = teams.first { $0.teamID == currentMatch.homeTeam.id }
-        let away = teams.first { $0.teamID == currentMatch.awayTeam.id }
-        let paired = (home?.statistics ?? []).compactMap { homeStat -> (FootballLiveStatistic, FootballLiveStatistic)? in
-            guard let awayStat = away?.statistics.first(where: { $0.name == homeStat.name }) else { return nil }
-            return (homeStat, awayStat)
+        let homeStats = teams.first { $0.teamID == currentMatch.homeTeam.id }?.statistics ?? []
+        let awayStats = teams.first { $0.teamID == currentMatch.awayTeam.id }?.statistics ?? []
+        var seenNames = Set<String>()
+        let statNames = (homeStats + awayStats).compactMap { stat in
+            seenNames.insert(stat.name).inserted ? stat.name : nil
         }
+
         return VStack(alignment: .leading, spacing: 13) {
             Text("技术统计").font(.headline)
             HStack(spacing: 8) {
-                teamMiniHeader(currentMatch.homeTeam, formation: home?.formation)
+                teamStatHeader(currentMatch.homeTeam, isHome: true)
                 Spacer(minLength: 4)
-                teamMiniHeader(currentMatch.awayTeam, formation: away?.formation)
+                teamStatHeader(currentMatch.awayTeam, isHome: false)
             }
-            if !paired.isEmpty {
-                VStack(spacing: 15) {
-                    ForEach(paired.indices, id: \.self) { index in
-                        let homeStat = paired[index].0
-                        let awayStat = paired[index].1
-                        VStack(spacing: 7) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(homeStat.displayValue).font(.subheadline.weight(.bold).monospacedDigit()).frame(minWidth: 44, alignment: .leading)
-                                Spacer(minLength: 4)
-                                Text(homeStat.name).font(.caption.weight(.medium)).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                                Spacer(minLength: 4)
-                                Text(awayStat.displayValue).font(.subheadline.weight(.bold).monospacedDigit()).frame(minWidth: 44, alignment: .trailing)
-                            }
-                            if let left = statisticNumber(homeStat.displayValue),
-                               let right = statisticNumber(awayStat.displayValue),
-                               max(left, right) > 0 {
-                                GeometryReader { proxy in
-                                    let total = max(left, right)
-                                    HStack(spacing: 3) {
-                                        HStack {
-                                            Spacer(minLength: 0)
-                                            Capsule().fill(Color.accentColor.opacity(0.88))
-                                                .frame(width: max(2, (proxy.size.width - 3) * 0.5 * left / total))
-                                        }
-                                        .frame(width: (proxy.size.width - 3) * 0.5)
-                                        HStack {
-                                            Capsule().fill(Color.secondary.opacity(0.55))
-                                                .frame(width: max(2, (proxy.size.width - 3) * 0.5 * right / total))
-                                            Spacer(minLength: 0)
-                                        }
-                                        .frame(width: (proxy.size.width - 3) * 0.5)
-                                    }
-                                }
-                                .frame(height: 5)
-                            }
-                        }
-                    }
-                }
+
+            if statNames.isEmpty {
+                Text("暂无双方可展示的统计数据")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
             } else {
-                ForEach(teams) { team in
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(teamName(team.teamID)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        ForEach(team.statistics) { stat in
-                            HStack {
-                                Text(stat.name).foregroundStyle(.secondary)
-                                Spacer()
-                                Text(stat.displayValue).fontWeight(.semibold).monospacedDigit()
-                            }.font(.footnote)
-                        }
+                VStack(spacing: 15) {
+                    ForEach(statNames, id: \.self) { name in
+                        statisticComparisonRow(
+                            name,
+                            home: homeStats.first { $0.name == name },
+                            away: awayStats.first { $0.name == name }
+                        )
                     }
                 }
             }
@@ -2261,24 +2228,72 @@ struct FootballMatchDetailView: View {
         .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    private func teamMiniHeader(_ team: FootballLiveTeam, formation: String?) -> some View {
-        HStack(spacing: 5) {
+    private func teamStatHeader(_ team: FootballLiveTeam, isHome: Bool) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(isHome ? Color.blue : Color.red)
+                .frame(width: 7, height: 7)
             Text(team.shortName ?? team.name)
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)
-            if let formation, !formation.isEmpty {
-                Text(formation).font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
-            }
         }
     }
 
-    private func statisticNumber(_ value: String) -> Double? {
-        let normalized = value
-            .replacingOccurrences(of: ",", with: "")
-            .replacingOccurrences(of: "%", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let number = Double(normalized), number.isFinite, number >= 0 else { return nil }
-        return number
+    private func statisticComparisonRow(
+        _ name: String,
+        home: FootballLiveStatistic?,
+        away: FootballLiveStatistic?
+    ) -> some View {
+        let homeValue = home?.displayValue ?? "—"
+        let awayValue = away?.displayValue ?? "—"
+        return VStack(spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(homeValue)
+                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .foregroundStyle(home == nil ? Color.secondary : Color.blue)
+                    .frame(minWidth: 44, alignment: .leading)
+                Spacer(minLength: 3)
+                Text(name)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .frame(maxWidth: 116)
+                Spacer(minLength: 3)
+                Text(awayValue)
+                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .foregroundStyle(away == nil ? Color.secondary : Color.red)
+                    .frame(minWidth: 44, alignment: .trailing)
+            }
+
+            if let left = home.map({ FootballLiveStatisticValue.number($0.displayValue) }).flatMap({ $0 }),
+               let right = away.map({ FootballLiveStatisticValue.number($0.displayValue) }).flatMap({ $0 }),
+               max(left, right) > 0 {
+                GeometryReader { proxy in
+                    let halfWidth = max(0, (proxy.size.width - 3) * 0.5)
+                    let total = max(left, right)
+                    HStack(spacing: 3) {
+                        HStack {
+                            Spacer(minLength: 0)
+                            Capsule()
+                                .fill(Color.blue.opacity(0.9))
+                                .frame(width: halfWidth * left / total)
+                        }
+                        .frame(width: halfWidth)
+                        HStack {
+                            Capsule()
+                                .fill(Color.red.opacity(0.82))
+                                .frame(width: halfWidth * right / total)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(width: halfWidth)
+                    }
+                }
+                .frame(height: 5)
+                .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func playersSection(_ players: [FootballLivePlayerDetail], teams: [FootballLiveTeamDetail]) -> some View {
