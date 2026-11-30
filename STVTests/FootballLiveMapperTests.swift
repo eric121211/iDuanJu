@@ -47,6 +47,13 @@ final class FootballLiveMapperTests: XCTestCase {
     }
 
 
+    func testCompletedStatusFlagMapsToFinished() throws {
+        let payload = try decode(#"""
+        {"leagues":[{"id":"x","name":"League"}],"events":[{"id":"e1","competitions":[{"status":{"type":{"state":"in","name":"STATUS_FINAL","completed":true}},"competitors":[{"homeAway":"home","team":{"id":"h","displayName":"Home"}},{"homeAway":"away","team":{"id":"a","displayName":"Away"}}]}]}]}
+        """#)
+        XCTAssertEqual(ESPNFootballMapper.map(payload).first?.state, .finished)
+    }
+
     func testISO8601KickoffParsingPreservesAbsoluteInstantAcrossUTCAndOffsets() throws {
         let utc = try XCTUnwrap(FootballLiveDateParser.parse("2026-11-29T17:30:00Z"))
         let chinaOffset = try XCTUnwrap(FootballLiveDateParser.parse("2026-11-30T01:30:00+08:00"))
@@ -406,39 +413,52 @@ final class FootballLiveMapperTests: XCTestCase {
         )
     }
 
-    func testStreamRequestPolicyAllowsFinishedMatchForPostMatchStreams() {
+    func testStreamRequestPolicyAllowsFinishedMatchWithinOneHourOfApiCompletion() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let finished = makePolicyMatch(state: .finished, kickoff: now.addingTimeInterval(3 * 60 * 60))
+        // 加时/点球杯赛开球已超过 4 小时，但只要接口刚确认完场仍应允许赛后线路。
+        let finished = makePolicyMatch(
+            state: .finished,
+            kickoff: now.addingTimeInterval(-4 * 60 * 60),
+            finishedAt: now.addingTimeInterval(-30 * 60)
+        )
         XCTAssertEqual(
             FootballLiveSourceRequestPolicy.availability(for: finished, now: now),
             .allowed
         )
     }
 
-    func testStreamRequestPolicyAllowsFinishedMatchWithinOneHourOfEstimatedFullTime() {
+    func testStreamRequestPolicyBlocksFinishedMatchMoreThanOneHourAfterApiCompletion() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let finished = makePolicyMatch(state: .finished, kickoff: now.addingTimeInterval(-2.5 * 60 * 60))
-        XCTAssertEqual(
-            FootballLiveSourceRequestPolicy.availability(for: finished, now: now),
-            .allowed
+        let finished = makePolicyMatch(
+            state: .finished,
+            kickoff: now.addingTimeInterval(-3 * 60 * 60),
+            finishedAt: now.addingTimeInterval(-61 * 60)
         )
-    }
-
-    func testStreamRequestPolicyBlocksMatchesMoreThanOneHourAfterEstimatedFullTime() {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let finished = makePolicyMatch(state: .finished, kickoff: now.addingTimeInterval(-4 * 60 * 60))
         XCTAssertEqual(
             FootballLiveSourceRequestPolicy.availability(for: finished, now: now),
             .postMatchExpired
         )
     }
 
-    func testStreamRequestPolicyKeepsAllowingFinishedMatchWhenKickoffIsUnknown() {
+    func testStreamRequestPolicyFallsBackToReceivedAtWhenCompletionTimeIsMissing() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let finished = makePolicyMatch(state: .finished, kickoff: nil)
+        let recent = makePolicyMatch(
+            state: .finished,
+            kickoff: nil,
+            receivedAt: now.addingTimeInterval(-20 * 60)
+        )
         XCTAssertEqual(
-            FootballLiveSourceRequestPolicy.availability(for: finished, now: now),
+            FootballLiveSourceRequestPolicy.availability(for: recent, now: now),
             .allowed
+        )
+        let stale = makePolicyMatch(
+            state: .finished,
+            kickoff: nil,
+            receivedAt: now.addingTimeInterval(-2 * 60 * 60)
+        )
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: stale, now: now),
+            .postMatchExpired
         )
     }
 
@@ -453,7 +473,9 @@ final class FootballLiveMapperTests: XCTestCase {
 
     private func makePolicyMatch(
         state: FootballLiveMatchState,
-        kickoff: Date?
+        kickoff: Date?,
+        finishedAt: Date? = nil,
+        receivedAt: Date = Date(timeIntervalSince1970: 0)
     ) -> FootballLiveMatch {
         FootballLiveMatch(
             id: "espn:policy-test",
@@ -483,7 +505,8 @@ final class FootballLiveMapperTests: XCTestCase {
             venueCity: nil,
             rawStatus: nil,
             sourceUpdatedAt: nil,
-            receivedAt: Date(timeIntervalSince1970: 0)
+            receivedAt: receivedAt,
+            finishedAt: finishedAt
         )
     }
 

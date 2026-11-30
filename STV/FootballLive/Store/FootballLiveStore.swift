@@ -20,6 +20,8 @@ final class FootballLiveStore: ObservableObject {
     private var detailTasks: [String: Task<Void, Never>] = [:]
     private var detailTaskTokens: [String: UUID] = [:]
     private var activeCacheKey: String?
+    /// 跨查询、跨日期保留每场比赛首次确认完场的时间，避免切换赛事/日期后重新计时。
+    private var finishObservations: [String: Date] = [:]
 
     init(service: ESPNFootballService = ESPNFootballService(), cache: FootballLiveCache = FootballLiveCache()) {
         self.service = service
@@ -55,12 +57,24 @@ final class FootballLiveStore: ObservableObject {
                 let fetched = try await service.fetchScoreboards(leagueSlugs: slugs, date: date)
                 try Task.checkCancellation()
                 guard let self, self.generation == requestGeneration, self.activeCacheKey == key else { return }
-                self.matches = fetched.sorted {
+                let merged = Self.recordingFinishObservation(
+                    fetched,
+                    previous: self.matches,
+                    known: self.finishObservations
+                )
+                self.matches = merged.sorted {
                     switch ($0.kickoffAt, $1.kickoffAt) {
                     case let (a?, b?): return a < b
                     case (_?, nil): return true
                     case (nil, _?): return false
                     default: return $0.id < $1.id
+                    }
+                }
+                for match in merged {
+                    switch match.state {
+                    case .finished: self.finishObservations[match.id] = match.finishedAt
+                    case .unknown: break
+                    default: self.finishObservations[match.id] = nil
                     }
                 }
                 let now = Date()
@@ -151,6 +165,31 @@ final class FootballLiveStore: ObservableObject {
         matches.filter { match in
             guard let kickoff = match.kickoffAt else { return true }
             return calendar.isDate(kickoff, inSameDayAs: date)
+        }
+    }
+
+    /// 记录赛事接口首次确认完场的时间，后续刷新沿用该时间，供完场 1 小时后停止线路请求。
+    static func recordingFinishObservation(
+        _ fetched: [FootballLiveMatch],
+        previous: [FootballLiveMatch],
+        known: [String: Date] = [:]
+    ) -> [FootballLiveMatch] {
+        let previousByID = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return fetched.map { match in
+            var match = match
+            switch match.state {
+            case .finished:
+                let previousFinishedAt = previousByID[match.id].flatMap { previousMatch in
+                    previousMatch.finishedAt ?? (previousMatch.state == .finished ? previousMatch.receivedAt : nil)
+                }
+                match.finishedAt = known[match.id] ?? previousFinishedAt ?? match.receivedAt
+            case .unknown:
+                // 状态暂不可解析时沿用已知完场时间，避免短暂异常重置 1 小时窗口。
+                match.finishedAt = known[match.id] ?? previousByID[match.id]?.finishedAt
+            default:
+                match.finishedAt = nil
+            }
+            return match
         }
     }
 

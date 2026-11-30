@@ -126,6 +126,38 @@ final class FootballLiveStoreTests: XCTestCase {
         XCTAssertNil(FootballLiveScheduler.detailRefreshInterval(for: .scheduled))
     }
 
+    @MainActor
+    func testFinishObservationTimeStartsAtFirstConfirmedFinishedSnapshot() {
+        let firstSeen = Date(timeIntervalSince1970: 1_800_000_000)
+        var live = makeMatch("m1", state: .live)
+        live.receivedAt = firstSeen.addingTimeInterval(-600)
+        var finished = makeMatch("m1", state: .finished)
+        finished.receivedAt = firstSeen
+
+        let merged = FootballLiveStore.recordingFinishObservation([finished], previous: [live])
+        XCTAssertEqual(merged.first?.finishedAt, firstSeen)
+
+        var refreshed = makeMatch("m1", state: .finished)
+        refreshed.receivedAt = firstSeen.addingTimeInterval(600)
+        let mergedAgain = FootballLiveStore.recordingFinishObservation([refreshed], previous: merged)
+        XCTAssertEqual(mergedAgain.first?.finishedAt, firstSeen)
+
+        var resumed = makeMatch("m1", state: .live)
+        resumed.receivedAt = firstSeen.addingTimeInterval(1200)
+        let mergedBack = FootballLiveStore.recordingFinishObservation([resumed], previous: mergedAgain)
+        XCTAssertNil(mergedBack.first?.finishedAt)
+
+        // 切换日期/赛事会清空当前快照，但已知完场时间应继续沿用。
+        var afterQueryChange = makeMatch("m1", state: .finished)
+        afterQueryChange.receivedAt = firstSeen.addingTimeInterval(1800)
+        let mergedAcrossQueries = FootballLiveStore.recordingFinishObservation(
+            [afterQueryChange],
+            previous: [],
+            known: ["m1": firstSeen]
+        )
+        XCTAssertEqual(mergedAcrossQueries.first?.finishedAt, firstSeen)
+    }
+
     func testStorePublishesFetchedSnapshotAndCancelsOldQueryGeneration() async throws {
         struct Stub: FootballLiveScoreboardProviding {
             let result: [FootballLiveMatch]

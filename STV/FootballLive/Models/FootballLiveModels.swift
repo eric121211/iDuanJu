@@ -96,6 +96,8 @@ struct FootballLiveMatch: Codable, Hashable, Identifiable, Sendable {
     var rawStatus: String?
     var sourceUpdatedAt: Date?
     var receivedAt: Date
+    /// 首次从赛事接口确认完场的时间；用于完场后 1 小时停止直播线路请求。
+    var finishedAt: Date? = nil
 }
 
 enum FootballLiveDateParser {

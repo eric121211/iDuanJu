@@ -9,9 +9,7 @@ enum FootballLiveSourceRequestAvailability: Equatable {
 
 enum FootballLiveSourceRequestPolicy {
     static let leadTime: TimeInterval = 2 * 60 * 60
-    /// 常规比赛从开球到结束约 2 小时，用于在缺少结束时间时估算完场时刻。
-    static let estimatedMatchDuration: TimeInterval = 2 * 60 * 60
-    /// 比赛结束后保留 1 小时，覆盖颁奖、采访和赛后直播。
+    /// 赛事接口确认完场后保留 1 小时，覆盖颁奖、采访和赛后直播。
     static let postMatchGrace: TimeInterval = 60 * 60
 
     static func availability(
@@ -22,10 +20,9 @@ enum FootballLiveSourceRequestPolicy {
         case .live, .halftime, .extraTime, .penalties, .suspended:
             return .allowed
         case .finished:
-            // 缺少开球时间时无法估算完场时刻，保持原行为以免误伤赛后直播。
-            guard let kickoff = match.kickoffAt else { return .allowed }
-            let estimatedEnd = kickoff.addingTimeInterval(estimatedMatchDuration)
-            return now < estimatedEnd.addingTimeInterval(postMatchGrace) ? .allowed : .postMatchExpired
+            // 以接口确认完场的时间为准，避免用开球时间估算导致加时、点球比赛被提前关闭。
+            let finishedAt = match.finishedAt ?? match.receivedAt
+            return now < finishedAt.addingTimeInterval(postMatchGrace) ? .allowed : .postMatchExpired
         default:
             break
         }

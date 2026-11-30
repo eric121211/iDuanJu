@@ -161,7 +161,13 @@ enum ESPNFootballMapper {
             let rawState = competition.status?.type?.state
             let periodNumber = competition.status?.period
             let statusType = competition.status?.type
-            let state = matchState(rawState: rawState, name: statusType?.name, description: statusType?.description, period: periodNumber)
+            let state = matchState(
+                rawState: rawState,
+                name: statusType?.name,
+                description: statusType?.description,
+                period: periodNumber,
+                completed: statusType?.completed
+            )
             let period = matchPeriod(state: state, number: periodNumber)
             let eventModels = (competition.details ?? []).enumerated().map { index, detail in
                 mapEvent(detail, fallbackID: "\(event.id)-\(index)")
@@ -219,11 +225,13 @@ enum ESPNFootballMapper {
         )
     }
 
-    private static func matchState(rawState: String?, name: String?, description: String?, period: Int?) -> FootballLiveMatchState {
+    private static func matchState(rawState: String?, name: String?, description: String?, period: Int?, completed: Bool? = nil) -> FootballLiveMatchState {
         let text = "\(name ?? "") \(description ?? "")".lowercased()
         if text.contains("postpon") { return .postponed }
         if text.contains("cancel") { return .cancelled }
         if text.contains("suspend") || text.contains("abandon") { return .suspended }
+        // ESPN marks a completed fixture with status.type.completed; use it instead of guessing from kickoff time.
+        if completed == true { return .finished }
         switch rawState?.lowercased() {
         case "pre": return .scheduled
         case "post": return .finished
