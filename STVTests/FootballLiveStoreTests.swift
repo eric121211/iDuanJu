@@ -236,7 +236,7 @@ final class FootballLiveStoreTests: XCTestCase {
         await provider.releaseStaleResponse()
         await refresh.value
 
-        let snapshot = await MainActor.run { store.matches.map(\\.id) }
+        let snapshot = await MainActor.run { store.matches.map(\.id) }
         XCTAssertEqual(snapshot, ["spanish-match"],
                        "旧联赛的播放器刷新不得写入新联赛的活动快照")
         await store.cancelPendingRefresh()
