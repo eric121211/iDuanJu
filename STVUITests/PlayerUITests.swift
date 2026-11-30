@@ -361,18 +361,19 @@ final class PlayerUITests: XCTestCase {
         shot("ux_switched_episode_3_portrait_chrome_visible")
     }
 
-    func testAutoplayAdvanceKeepsCenterHidden() {
-        // STV_PANEL_DELAY pushes the screenshot hook's own flashChrome() past the end of the test.
+    func testAutoplayAdvanceKeepsPortraitLandscapeChromeVisible() {
+        // The landscape fixture stays in portrait initially, so its transport chrome is intentionally persistent.
         launch(["STV_FX_EPISODES": "4", "STV_SEEK": "52", "STV_PANEL_DELAY": "120"])
         XCTAssertTrue(el("player.progress").waitForExistence(timeout: 20), "player did not become ready")
-        assertOnlyTitleAndProgressRemain()
+        XCTAssertTrue(el("player.playPause").isHittable, "横片竖持时播放控制应常驻")
         let end = Date().addingTimeInterval(20)
         while Date() < end, el("player.title").value as? String != "第2集" {
-            XCTAssertFalse(el("player.playPause").exists, "autoplay advance must not pop the centre controls")
+            XCTAssertFalse(el("player.centerPlay").exists, "自动切集时不应弹出中央播放按钮")
             Thread.sleep(forTimeInterval: 0.15)
         }
         XCTAssertEqual(el("player.title").value as? String, "第2集")
-        assertCenterStaysHidden(for: 4, "the next episode becoming ready must not pop the centre controls")
+        XCTAssertTrue(el("player.playPause").isHittable, "自动切集后横片竖持控制栏仍应常驻")
+        XCTAssertFalse(el("player.centerPlay").exists, "自动切集后播放中不应显示中央播放按钮")
         XCTAssertTrue(el("player.title").exists && el("player.progress").exists)
     }
 
