@@ -315,6 +315,7 @@ struct FootballLiveHomeView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("选择比赛日期")
+                                .accessibilityIdentifier("football.home.dateButton")
                                 .accessibilityHint("打开日历选择其他比赛日期")
                                 Spacer()
                                 Button { shiftDate(1) } label: { Image(systemName: "chevron.right") }
