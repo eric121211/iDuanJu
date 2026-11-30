@@ -131,6 +131,53 @@ struct FootballLiveHomeView: View {
         }
     }
 
+    private var liveMatches: [FootballLiveMatch] {
+        visibleMatches.filter { [.live, .halftime, .extraTime, .penalties].contains($0.state) }
+    }
+
+    private var upcomingMatches: [FootballLiveMatch] {
+        visibleMatches.filter { $0.state == .scheduled }
+    }
+
+    private var finishedMatches: [FootballLiveMatch] {
+        visibleMatches.filter { $0.state == .finished }
+    }
+
+    private var otherMatches: [FootballLiveMatch] {
+        visibleMatches.filter {
+            ![.live, .halftime, .extraTime, .penalties, .scheduled, .finished].contains($0.state)
+        }
+    }
+
+    @ViewBuilder
+    private func matchSectionTitle(_ title: String, count: Int, live: Bool = false) -> some View {
+        HStack(spacing: 8) {
+            if live {
+                Circle().fill(Color.red).frame(width: 7, height: 7)
+            } else {
+                RoundedRectangle(cornerRadius: 2).fill(Color.accentColor).frame(width: 4, height: 15)
+            }
+            Text(title).font(.subheadline.weight(.bold))
+            Text(count.formatted())
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Capsule())
+            Spacer()
+        }
+        .padding(.top, 5)
+        .padding(.bottom, 1)
+    }
+
+    @ViewBuilder
+    private func matchLink(_ match: FootballLiveMatch) -> some View {
+        NavigationLink(value: match) {
+            FootballMatchCard(match: match)
+        }
+        .buttonStyle(.plain)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if isMatchHeaderCollapsed {
@@ -299,13 +346,21 @@ struct FootballLiveHomeView: View {
                         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
                     } else {
                         LazyVStack(spacing: 12) {
-                            ForEach(visibleMatches) { match in
-                                // 使用 value-based 导航，让外层 RootTabView 的 NavigationPath
-                                // 能感知详情页 push，从而同步隐藏自定义底部 TabBar。
-                                NavigationLink(value: match) {
-                                    FootballMatchCard(match: match)
-                                }
-                                .buttonStyle(.plain)
+                            if !liveMatches.isEmpty {
+                                matchSectionTitle("正在直播", count: liveMatches.count, live: true)
+                                ForEach(liveMatches) { match in matchLink(match) }
+                            }
+                            if !upcomingMatches.isEmpty {
+                                matchSectionTitle("即将开始", count: upcomingMatches.count)
+                                ForEach(upcomingMatches) { match in matchLink(match) }
+                            }
+                            if !finishedMatches.isEmpty {
+                                matchSectionTitle("已结束", count: finishedMatches.count)
+                                ForEach(finishedMatches) { match in matchLink(match) }
+                            }
+                            if !otherMatches.isEmpty {
+                                matchSectionTitle("其他赛事", count: otherMatches.count)
+                                ForEach(otherMatches) { match in matchLink(match) }
                             }
                         }
                     }
