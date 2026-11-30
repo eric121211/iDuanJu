@@ -2259,23 +2259,24 @@ private struct ChromeFade: ViewModifier {
 /// It consumes the existing ESPN detail payload and deliberately omits unavailable fields.
 private struct FootballLivePlayerInfoView: View {
     private enum Tab: String, CaseIterable {
-        case events = "事件"
+        case overview = "比赛信息"
         case lineup = "阵容"
+        case events = "事件"
         case statistics = "数据"
         case commentary = "文字直播"
     }
 
     let match: FootballLiveMatch
     let detail: FootballLiveMatchDetail?
-    @State private var selectedTab: Tab = .events
+    @State private var selectedTab: Tab = .overview
 
     private var availableTabs: [Tab] {
-        guard let detail else { return [] }
-        var tabs: [Tab] = []
-        if detail.events.contains(where: { $0.kind != .other }) { tabs.append(.events) }
+        var tabs: [Tab] = [.overview]
+        guard let detail else { return tabs }
         if !detail.players.isEmpty || detail.teamStatistics.contains(where: { !($0.formation?.isEmpty ?? true) }) {
             tabs.append(.lineup)
         }
+        if detail.events.contains(where: { $0.kind != .other }) { tabs.append(.events) }
         if detail.teamStatistics.contains(where: { !$0.statistics.isEmpty }) { tabs.append(.statistics) }
         if detail.commentary.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
             tabs.append(.commentary)
@@ -2312,40 +2313,31 @@ private struct FootballLivePlayerInfoView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                matchScoreCard
-                if let detail {
-                    if !availableTabs.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(availableTabs, id: \.self) { tab in
-                                    Button { selectedTab = tab } label: {
-                                        Text(tab.rawValue)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(activeTab == tab ? Color.white : Color.primary)
-                                            .padding(.horizontal, 15)
-                                            .frame(height: 36)
-                                            .background(activeTab == tab ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(availableTabs, id: \.self) { tab in
+                            Button { selectedTab = tab } label: {
+                                Text(tab.rawValue)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(activeTab == tab ? Color.white : Color.primary)
+                                    .padding(.horizontal, 15)
+                                    .frame(height: 36)
+                                    .background(activeTab == tab ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
                             }
+                            .buttonStyle(.plain)
                         }
-                        Group {
-                            switch activeTab {
-                            case .events: eventsSection
-                            case .lineup: lineupSection
-                            case .statistics: statisticsSection
-                            case .commentary: commentarySection
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        emptyState("暂无可展示的赛事事件、阵容或统计数据")
                     }
-                    venueSection(detail)
-                } else {
-                    emptyState("赛事详细数据暂不可用，比分信息仍可正常查看")
                 }
+                Group {
+                    switch activeTab {
+                    case .overview: matchInfoSection
+                    case .lineup: lineupSection
+                    case .events: eventsSection
+                    case .statistics: statisticsSection
+                    case .commentary: commentarySection
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 16)
             .padding(.top, 14)
@@ -2356,65 +2348,51 @@ private struct FootballLivePlayerInfoView: View {
         .accessibilityIdentifier("player.football.info")
     }
 
-    private var matchScoreCard: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 6) {
-                Image(systemName: "trophy.fill").font(.caption).foregroundStyle(.secondary)
-                Text(match.competition.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
-                Spacer()
-                Text(statusText)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(isLive ? Color.red : Color.secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background((isLive ? Color.red : Color.secondary).opacity(0.10), in: Capsule())
+    private var matchInfoSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(detail?.summary?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                 ? detail?.summary ?? "比赛信息"
+                 : "比赛信息")
+                .font(.headline.weight(.bold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            infoRow("赛事", value: match.competition.name, symbol: "trophy")
+            if let kickoff = FootballLiveDateFormatter.string(from: match.kickoffAt, dateStyle: .medium, timeStyle: .short) {
+                infoRow("开球时间", value: kickoff, symbol: "calendar")
             }
-            HStack(alignment: .center, spacing: 8) {
-                teamBadge(match.homeTeam)
-                Spacer(minLength: 0)
-                VStack(spacing: 4) {
-                    Text(match.state == .scheduled ? "VS" : "\(match.homeScore.map(String.init) ?? "–") : \(match.awayScore.map(String.init) ?? "–")")
-                        .font(.system(size: 27, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    Text(match.displayClock ?? statusText)
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(isLive ? Color.red : Color.secondary)
-                }
-                Spacer(minLength: 0)
-                teamBadge(match.awayTeam)
+            let venue = detail?.venueName ?? match.venueName
+            if let venue, !venue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                infoRow("球场", value: venue, symbol: "mappin.and.ellipse")
+            }
+            if let city = match.venueCity, !city.isEmpty {
+                infoRow("城市", value: city, symbol: "location")
+            }
+            if let attendance = detail?.attendance {
+                infoRow("观众", value: attendance.formatted(), symbol: "person.3")
+            }
+            if let detail, !detail.officials.isEmpty {
+                infoRow("裁判", value: detail.officials.joined(separator: "、"), symbol: "whistle")
+            }
+            if detail == nil {
+                Text("赛事详细数据暂不可用，当前仅显示已确认的比赛信息。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 4)
             }
         }
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.05)))
-        .accessibilityIdentifier("player.football.info.score")
+        .padding(15)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    private func teamBadge(_ team: FootballLiveTeam) -> some View {
-        VStack(spacing: 7) {
-            if let url = team.logoURL {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFit()
-                } placeholder: {
-                    Image(systemName: "shield.fill").foregroundStyle(.tertiary)
-                }
-                .frame(width: 42, height: 42)
-            } else {
-                Image(systemName: "shield.fill")
-                    .font(.system(size: 30))
-                    .foregroundStyle(.tertiary)
-                    .frame(width: 42, height: 42)
-            }
-            Text(team.shortName ?? team.name)
+    private func infoRow(_ title: String, value: String, symbol: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.primary)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .frame(maxWidth: 104)
+                .foregroundStyle(.secondary)
+                .frame(width: 20)
+            Text(title).font(.caption).foregroundStyle(.secondary).frame(width: 58, alignment: .leading)
+            Text(value).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+            Spacer(minLength: 0)
         }
-        .frame(width: 104)
     }
 
     private var eventsSection: some View {
