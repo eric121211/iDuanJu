@@ -103,14 +103,20 @@ struct PlayerScreen: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.62)
                     if match.status == "live" {
-                        Circle().fill(Color.red).frame(width: 5, height: 5)
+                        Text("LIVE")
+                            .font(.system(size: 8, weight: .heavy, design: .rounded))
+                            .tracking(0.4)
+                            .foregroundStyle(Color.green)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color.green.opacity(0.16), in: Capsule())
                     }
                 }
                 .frame(maxWidth: .infinity)
                 if let clock = match.elapsedTime, !clock.isEmpty, match.status == "live" {
                     Text(clock.hasSuffix("'") ? clock : "\(clock)'")
                         .font(.system(size: 9, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(Color.red.opacity(0.95))
+                        .foregroundStyle(Color.green.opacity(0.95))
                 } else if let status = match.statusText, !status.isEmpty {
                     Text(status)
                         .font(.system(size: 9, weight: .medium))
