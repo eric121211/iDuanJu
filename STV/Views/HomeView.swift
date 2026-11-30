@@ -1239,31 +1239,37 @@ struct HomeChannelBar<T: Hashable>: View {
     var ink: Color = .white
     @Namespace private var ns
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .lastTextBaseline, spacing: 22) {
-                    ForEach(items, id: \.self) { it in
-                        let on = it == selection
-                        // Do NOT wrap `selection = it` in `withAnimation`: `TabView(.page)` (`UIPageViewController`)
-                        // otherwise sweeps & synchronously instantiates every intermediate page on the main thread.
-                        Button { if !on { DS.tick(); selection = it } } label: {
-                            UnderlineTabLabel(title: label(it), on: on, ink: ink, inkOff: STVTheme.secondary, ns: ns)
-                                .frame(minHeight: 40, alignment: .bottom)
-                                .contentShape(Rectangle())
-                        }.buttonStyle(.plain).id(it).accessibilityIdentifier("home.channel.\(label(it))")
-                            .accessibilityAddTraits(on ? .isSelected : [])
+        GeometryReader { geometry in
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .lastTextBaseline, spacing: 22) {
+                        // Half-width end spacers let both the first and last source reach the true centre.
+                        Color.clear.frame(width: max(0, (geometry.size.width - 80) / 2))
+                            .accessibilityHidden(true)
+                        ForEach(items, id: \.self) { it in
+                            let on = it == selection
+                            // Do NOT wrap `selection = it` in `withAnimation`: `TabView(.page)` (`UIPageViewController`)
+                            // otherwise sweeps & synchronously instantiates every intermediate page on the main thread.
+                            Button { if !on { DS.tick(); selection = it } } label: {
+                                UnderlineTabLabel(title: label(it), on: on, ink: ink, inkOff: STVTheme.secondary, ns: ns)
+                                    .frame(minHeight: 40, alignment: .bottom)
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain).id(it).accessibilityIdentifier("home.channel.\\(label(it))")
+                                .accessibilityAddTraits(on ? .isSelected : [])
+                        }
+                        Color.clear.frame(width: max(0, (geometry.size.width - 80) / 2))
+                            .accessibilityHidden(true)
                     }
+                    .animation(DS.select, value: selection)
+                    .animation(DS.select, value: items)
                 }
-                .padding(.horizontal, 20)
-                .animation(DS.select, value: selection)
-                .animation(DS.select, value: items)
+                .accessibilityIdentifier("home.channels")
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.93),
+                                             .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
+                .compatOnChange(of: selection) { it in withAnimation(DS.select) { proxy.scrollTo(it, anchor: .center) } }
+                .compatOnChange(of: items) { _ in proxy.scrollTo(selection, anchor: .center) }
+                .onAppear { proxy.scrollTo(selection, anchor: .center) }
             }
-            .accessibilityIdentifier("home.channels")
-            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.93),
-                                         .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
-            .compatOnChange(of: selection) { it in withAnimation(DS.select) { proxy.scrollTo(it, anchor: .center) } }
-            .compatOnChange(of: items) { _ in proxy.scrollTo(selection, anchor: .center) }
-            .onAppear { proxy.scrollTo(selection, anchor: .center) }
         }
         .frame(height: 40)
     }
