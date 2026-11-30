@@ -424,3 +424,15 @@
 - 底部操作区材质背景延伸至底部安全区；按钮增加轻量按压反馈。没有修改线路请求、匹配、缓存、偏好存储和播放核心。
 - 本轮静态复核：详情与线路页调用同一比分摘要组件；无线路时按钮仍禁用；未选择/选择状态由原有稳定 ID 驱动。
 - XCTest / GitHub Actions / iPhone 真机多线路切换、底部安全区和真实起播验收尚未运行；标记为「代码已提交，待 CI 与设备验收」。
+
+
+### 12.17 统一播放器赛事接入静态回归审查（2026-11-30）
+
+- 线路确认仍通过赛事模块当前 `appNavigationPath`：从详情进入线路选择；确认后移除线路选择路由，再追加 `Route.play(source.series, 0)`。赛事仍在 `RootTabView` 的独立赛事 Stack 内，不新建 NavigationStack。
+- `Route.play` 继续解析为 `VerticalPlayerView`，内部承载既有 `PlayerScreen` / `PlaybackCoordinator`。没有新增赛事播放器、视频层或播放控制器。
+- 线路选择页调用 `PlayLinePrefs.set(line.id, for: source.series)`；播放器加载直播详情后调用 `co.adoptPreferredLine()`，按稳定线路 ID 还原用户选择，再选中该线路的频道。插件详情通过 `Catalog.primeDetail` 预热，播放器沿用现有 Catalog / JSVideoProvider 加载链路。
+- `series.liveMatch` 仅用于赛事直播元数据；`PlayerScreen.isFootballLive` 将赛事 HUD 与普通短剧/TVBox 直播隔离。赛事竖屏/横屏控制仍复用同一 `PlayerScreen`，返回调用 `exitPlayer()`，执行 teardown、恢复亮度与方向，再 dismiss 回赛事详情。
+- 静态核对了 AVPlayer / MPVKit 共用播放协调器、直播线路切换入口、播放器返回、画中画入口和赛事专属控制栏；本轮没有修改播放器核心、PiP 生命周期、方向锁或其他模块的播放行为。
+- 现有 `PlayerUITests` 覆盖播放器通用旋转/全屏、打断恢复、拖动进度、双击快进、自然切集及两种播放内核；当前未发现专门覆盖「赛事详情 → 线路选择 → 选中线路 → 赛事播放器 → 返回详情」的端到端 UI 测试。
+- GitHub Actions 检查：当前分支最新提交未返回 workflow runs 或 combined status。仓库 `feature-baseline-xctest.yml` 配置为 card 分支 push 触发全量 XCTest/XCUITest，但本轮未观察到运行记录；`player-validation.yml` 只监听 `codex/player-pip-recovery` 的 push，另支持手动 dispatch。当前连接没有可用的 workflow-dispatch 操作，因此本轮没有启动 CI、模拟器测试或 IPA 构建。
+- **回归结论：静态导航/数据/播放器复用审查完成；自动化回归、真实线路起播、线路切换、播放器返回、横竖屏及 PiP 真机验证仍未执行。不得标记播放器完整回归通过。**
