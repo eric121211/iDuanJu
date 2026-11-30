@@ -101,7 +101,10 @@ enum FootballLivePluginBridge {
            Date().timeIntervalSince(cached.savedAt) < cacheLifetime {
             return cached
         }
+        try Task.checkCancellation()
         let (series, detail) = try await resolveAndLoad(match)
+        // A cancelled detail task must not repopulate the shared cache after the view has left.
+        try Task.checkCancellation()
         let source = Source(series: series, detail: detail, savedAt: Date())
         cache[key] = source
         return source
