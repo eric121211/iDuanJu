@@ -403,3 +403,5 @@
 - 新增 XCTest 覆盖合法阵型、空值、非法字符、空段、人数不完整和非正整数。
 - 本轮静态检查：绘图判断与坐标计算统一使用严格解析器；未修改 ESPN roster 映射、formationPlace 语义、球员顺序或名单数据。
 - XCTest / GitHub Actions / iPhone 真机视觉验收尚未运行；本子项标记为「代码已提交，待 CI 与设备验收」。
+
+- 解析器实现补充提交：`702b88b`（`STV/FootballLive/Models/FootballLiveDetailModels.swift`）；此前视图与测试提交 `cde81aa` 已引用该类型，现已核对分支文件确认定义存在。
