@@ -14,7 +14,12 @@ final class DetailLayoutUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["40.3 万"].exists)
         XCTAssertFalse(app.staticTexts["观众评分"].exists)
         XCTAssertFalse(app.staticTexts["全网热度"].exists)
-        app.buttons["31-48"].firstMatch.tap()
+        // Range chips live in the native all-episodes sheet, not in the inline preview.
+        app.buttons["detail.episodes.all"].tap()
+        let range = app.buttons["detail.range.1"]
+        XCTAssertTrue(range.waitForExistence(timeout: 5), "episode range sheet did not open")
+        range.tap()
+        app.buttons["detail.sheet.close"].tap()
         app.swipeUp()
         sleep(2)
         let bar = app.descendants(matching: .any)["detail.playbar"].firstMatch
