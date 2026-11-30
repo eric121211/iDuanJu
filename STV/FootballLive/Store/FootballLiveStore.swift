@@ -3,6 +3,9 @@ import Foundation
 
 @MainActor
 final class FootballLiveStore: ObservableObject {
+    /// Shared ESPN snapshot for match center, detail and live playback.
+    static let shared = FootballLiveStore()
+
     @Published private(set) var matches: [FootballLiveMatch] = []
     @Published private(set) var matchDetails: [String: FootballLiveMatchDetail] = [:]
     @Published private(set) var detailLoadingIDs: Set<String> = []
@@ -146,6 +149,24 @@ final class FootballLiveStore: ObservableObject {
         detailTaskTokens[eventID] = token
         detailTasks[eventID] = task
         await task.value
+    }
+
+    /// Refresh only one fixture without replacing the match-center's selected league query.
+    func refreshMatch(leagueSlug: String, eventID: String, date: Date? = nil) async {
+        guard ESPNFootballProvider.isValidLeagueSlug(leagueSlug), ESPNFootballProvider.isValidEventID(eventID) else { return }
+        do {
+            let fetched = try await service.fetchScoreboards(leagueSlugs: [leagueSlug], date: date)
+            guard let incoming = fetched.first(where: { $0.providerEventID == eventID }) else { return }
+            let previous = match(id: incoming.id).map { [$0] } ?? []
+            let updated = Self.recordingFinishObservation([incoming], previous: previous, known: finishObservations).first ?? incoming
+            if let index = matches.firstIndex(where: { $0.id == updated.id }) { matches[index] = updated }
+            else { matches.append(updated) }
+            if updated.state == .finished, let finishedAt = updated.finishedAt { finishObservations[updated.id] = finishedAt }
+        } catch is CancellationError {
+            // Leave the last confirmed ESPN snapshot visible.
+        } catch {
+            // A transient refresh failure must not erase valid match data.
+        }
     }
 
     func cancelPendingRefresh() {
