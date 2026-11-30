@@ -62,6 +62,7 @@ private enum FootballLeagueCatalog {
 
 @MainActor
 struct FootballLiveHomeView: View {
+    @Environment(\.setTabBarHiddenFromScroll) private var setTabBarHiddenFromScroll
     @StateObject private var store: FootballLiveStore
     @State private var scheduler: FootballLiveScheduler
     @Environment(\.dismiss) private var dismiss
@@ -327,6 +328,16 @@ struct FootballLiveHomeView: View {
             }
         }
         .accessibilityIdentifier("football.home.scrollView")
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.contentOffset.y
+        } action: { oldOffset, newOffset in
+            let delta = newOffset - oldOffset
+            if delta > 2 {
+                setTabBarHiddenFromScroll(true)
+            } else if delta < -2 {
+                setTabBarHiddenFromScroll(false)
+            }
+        }
         .refreshable {
             await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
         }
