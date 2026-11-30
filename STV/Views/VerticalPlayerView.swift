@@ -90,7 +90,7 @@ struct PlayerScreen: View {
     @ViewBuilder
     private var footballPlayerContext: some View {
         if let match = footballMatch {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .center, spacing: 2) {
                 Text(match.league ?? "赛事直播")
                     .font(.system(size: 9, weight: .bold))
                     .tracking(0.8)
@@ -101,11 +101,12 @@ struct PlayerScreen: View {
                         .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.72)
+                        .minimumScaleFactor(0.62)
                     if match.status == "live" {
                         Circle().fill(Color.red).frame(width: 5, height: 5)
                     }
                 }
+                .frame(maxWidth: .infinity)
                 if let clock = match.elapsedTime, !clock.isEmpty, match.status == "live" {
                     Text(clock.hasSuffix("'") ? clock : "\(clock)'")
                         .font(.system(size: 9, weight: .semibold).monospacedDigit())
@@ -117,7 +118,7 @@ struct PlayerScreen: View {
                         .lineLimit(1)
                 }
             }
-            .frame(maxWidth: 220, alignment: .leading)
+            .frame(maxWidth: 180, alignment: .center)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("player.football.context")
         }
@@ -781,10 +782,12 @@ struct PlayerScreen: View {
     /// Football-only portrait chrome: score is the visual anchor; controls stay below the video.
     private func footballPortraitControls(_ full: CGSize, ins: EdgeInsets, chrome: Bool) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 PlayerIconButton(symbol: "chevron.left", label: "返回赛事详情") { exitPlayer() }
                     .accessibilityIdentifier("player.back")
-                Spacer(minLength: 8)
+                Spacer(minLength: 4)
+                footballPlayerContext
+                Spacer(minLength: 4)
                 PlayerIconCluster {
                     PlayerClusterIcon(symbol: "pip.enter", label: "画中画") { co.togglePiP() }
                         .disabled(!co.pipPossible).opacity(co.pipPossible ? 1 : 0.5)
@@ -797,58 +800,9 @@ struct PlayerScreen: View {
             .padding(.top, max(ins.top, 12) + 8)
             .modifier(ChromeFade(on: chrome))
 
-            Spacer(minLength: 12)
-            if let match = footballMatch {
-                VStack(spacing: 12) {
-                    Text(match.league ?? "赛事直播")
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
-                        .tracking(1.1)
-                        .foregroundStyle(.white.opacity(0.78))
-                        .lineLimit(1)
-                    HStack(alignment: .center, spacing: 12) {
-                        VStack(spacing: 7) {
-                            Text(match.home.name)
-                                .font(.system(size: 15, weight: .semibold))
-                                .multilineTextAlignment(.center)
-                                .lineLimit(2)
-                                .frame(maxWidth: .infinity)
-                            Text("主队").font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.55))
-                        }
-                        .frame(maxWidth: .infinity)
-                        VStack(spacing: 5) {
-                            Text(footballScorelineScore)
-                                .font(.system(size: 38, weight: .bold, design: .rounded).monospacedDigit())
-                                .foregroundStyle(.white)
-                                .minimumScaleFactor(0.75)
-                                .lineLimit(1)
-                            HStack(spacing: 6) {
-                                if match.status == "live" { Circle().fill(.red).frame(width: 6, height: 6) }
-                                Text(footballClockLabel)
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
-                                    .foregroundStyle(match.status == "live" ? Color.red : Color.white.opacity(0.72))
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        VStack(spacing: 7) {
-                            Text(match.away.name)
-                                .font(.system(size: 15, weight: .semibold))
-                                .multilineTextAlignment(.center)
-                                .lineLimit(2)
-                                .frame(maxWidth: .infinity)
-                            Text("客队").font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.55))
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 18)
-                .background(.black.opacity(0.38), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 1))
-                .padding(.horizontal, 18)
-                .accessibilityIdentifier("player.football.scoreboard")
-                .modifier(ChromeFade(on: chrome))
-            }
-            Spacer(minLength: 12)
+            // Match identity and score now live in the top HUD, matching the reference player header.
+            // Keep the video unobstructed instead of placing a second oversized scoreboard in its center.
+            Spacer(minLength: 0)
 
             VStack(spacing: 12) {
                 HStack(spacing: 10) {
