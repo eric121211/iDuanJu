@@ -238,7 +238,7 @@ struct PlayerScreen: View {
                         if locked {
                             if controlsVisible { lockOnly(full, ins: ins).transition(.opacity) }
                         } else if co.manuallyPaused, co.current != nil, co.readyIndex == co.current,
-                                  feedSettled, !centerSuppressed, panel == nil, !inPiP {
+                                  feedSettled, !centerSuppressed, panel == nil, !inPiP, (!isFootballLive || controlsVisible) {
                             Button {
                                 co.togglePause()
                                 flashChrome()
@@ -362,7 +362,7 @@ struct PlayerScreen: View {
         .task { await screenshotHooks() }
         .task(id: lastInteraction) {
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            guard !noAutoHide, !co.paused || locked else { return }
+            guard !noAutoHide, !co.paused || locked || isFootballLive else { return }
             withAnimation(.easeOut(duration: 0.2)) { showChrome = false }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
