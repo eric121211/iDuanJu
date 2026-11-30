@@ -1059,6 +1059,9 @@ private struct FootballLiveLineSelectionView: View {
                     guard let line = selectedLine, !isStartingPlayback else { return }
                     isStartingPlayback = true
                     PlayLinePrefs.set(line.id, for: source.series)
+                    // Replace the temporary line-picker route with the player route.
+                    // The shared player's back action then returns directly to match detail.
+                    appNavigationPath.wrappedValue.removeLast()
                     appNavigationPath.wrappedValue.append(Route.play(source.series, 0))
                 } label: {
                     HStack(spacing: 8) {
