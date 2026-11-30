@@ -292,33 +292,46 @@ struct FootballLiveHomeView: View {
                             }
                             .accessibilityIdentifier("football.home.statusFilters")
 
-                            HStack {
-                                Button { shiftDate(-1) } label: { Image(systemName: "chevron.left") }
-                                    .accessibilityLabel("前一天")
-                                Spacer()
+                            HStack(spacing: 6) {
+                                ForEach(-2...2, id: \.self) { offset in
+                                    if let day = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) {
+                                        let isSelected = Calendar.current.isDate(day, inSameDayAs: selectedDate)
+                                        Button {
+                                            selectedDate = Calendar.current.startOfDay(for: day)
+                                        } label: {
+                                            VStack(spacing: 4) {
+                                                Text(Calendar.current.isDateInToday(day) ? "今天" : day.formatted(.dateTime.weekday(.wide)))
+                                                    .font(.caption2.weight(.medium))
+                                                Text(day.formatted(.dateTime.month(.twoDigits).day(.twoDigits)))
+                                                    .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
+                                            }
+                                            .foregroundStyle(isSelected ? Color.white : Color.primary)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 8)
+                                            .background {
+                                                Capsule().fill(isSelected ? Color.accentColor : Color.clear)
+                                            }
+                                            .contentShape(Capsule())
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
                                 Button {
                                     datePickerDraft = selectedDate
                                     isDatePickerPresented = true
                                 } label: {
-                                    HStack(spacing: 6) {
-                                        Text(selectedDate.formatted(.dateTime.year().month().day().weekday(.wide)))
-                                            .font(.subheadline.weight(.semibold))
-                                        Image(systemName: "calendar")
-                                            .font(.caption.weight(.semibold))
-                                    }
-                                    .contentShape(Rectangle())
+                                    Image(systemName: "calendar")
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 36, height: 36)
+                                        .background(.ultraThinMaterial, in: Circle())
+                                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.06)))
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("选择比赛日期")
                                 .accessibilityIdentifier("football.home.dateButton")
                                 .accessibilityHint("打开日历选择其他比赛日期")
-                                Spacer()
-                                Button { shiftDate(1) } label: { Image(systemName: "chevron.right") }
-                                    .disabled(Calendar.current.isDateInToday(selectedDate))
-                                    .accessibilityLabel("后一天")
                             }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
                             .accessibilityIdentifier("football.home.dateSelector")
                         }
                         .padding(.horizontal, 16)
