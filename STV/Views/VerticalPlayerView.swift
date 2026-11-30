@@ -7,18 +7,39 @@ import UIKit
 struct VerticalPlayerView: View {
     let series: HGSeries
     let startIndex: Int?
+    let footballMatch: FootballLiveMatch?
+    let footballDetail: FootballLiveMatchDetail?
     @State private var switched: HGSeries?
+
+    init(
+        series: HGSeries,
+        startIndex: Int?,
+        footballMatch: FootballLiveMatch? = nil,
+        footballDetail: FootballLiveMatchDetail? = nil
+    ) {
+        self.series = series
+        self.startIndex = startIndex
+        self.footballMatch = footballMatch
+        self.footballDetail = footballDetail
+    }
 
     var body: some View {
         let s = switched ?? series
-        PlayerScreen(series: s, startIndex: switched == nil ? startIndex : nil) { next in switched = next }
-            .id(s.id)
+        PlayerScreen(
+            series: s,
+            startIndex: switched == nil ? startIndex : nil,
+            footballMatchData: switched == nil ? footballMatch : nil,
+            footballMatchDetail: switched == nil ? footballDetail : nil
+        ) { next in switched = next }
+        .id(s.id)
     }
 }
 
 struct PlayerScreen: View {
     let series: HGSeries
     let startIndex: Int?
+    let footballMatchData: FootballLiveMatch?
+    let footballMatchDetail: FootballLiveMatchDetail?
     private let suppliedDetail: HGSeriesDetail?
     var onSwitchSeries: (HGSeries) -> Void = { _ in }
     @StateObject private var co: PlaybackCoordinator
@@ -133,8 +154,20 @@ struct PlayerScreen: View {
         layoutMetrics.isPad && layoutMetrics.isLandscape && layoutMetrics.width >= 840 && aspect < 1.0 && !co.pipActive && !co.episodes.isEmpty
     }
 
-    init(series: HGSeries, startIndex: Int?, detail: HGSeriesDetail? = nil, resolve: ((Int) async throws -> PlaybackCoordinator.Source)? = nil, onSwitchSeries: @escaping (HGSeries) -> Void = { _ in }) {
-        self.series = series; self.startIndex = startIndex; self.onSwitchSeries = onSwitchSeries
+    init(
+        series: HGSeries,
+        startIndex: Int?,
+        detail: HGSeriesDetail? = nil,
+        footballMatchData: FootballLiveMatch? = nil,
+        footballMatchDetail: FootballLiveMatchDetail? = nil,
+        resolve: ((Int) async throws -> PlaybackCoordinator.Source)? = nil,
+        onSwitchSeries: @escaping (HGSeries) -> Void = { _ in }
+    ) {
+        self.series = series
+        self.startIndex = startIndex
+        self.footballMatchData = footballMatchData
+        self.footballMatchDetail = footballMatchDetail
+        self.onSwitchSeries = onSwitchSeries
         suppliedDetail = detail
         _co = StateObject(wrappedValue: PlaybackCoordinator(series: series, resolve: resolve))
     }
@@ -161,7 +194,134 @@ struct PlayerScreen: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
+        Group {
+            if isFootballLive && !landscape, let match = footballMatchData {
+                VStack(spacing: 0) {
+                    playerViewport
+                    FootballLivePlayerInfoView(match: match, detail: footballMatchDetail)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityIdentifier("player.football.livePage")
+            } else {
+                HStack(spacing: 0) {
+                    playerViewport
+                    if canShowPadSplit && padDrawerOpen {
+                        padSplitDrawer
+                            .frame(width: 340)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                }
+            }
+        }
+        .background(Color.black.ignoresSafeArea())
+        .background(InteractivePopEnabler())
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .statusBarHidden(landscape || !controlsVisible || panel == .danmaku)
+        .persistentSystemOverlays(.hidden)
+        .task(id: co.current) {
+            guard !series.source.isLongVideo, suppliedDetail == nil, co.autoNextDrama,
+                  let cur = co.current, let d = co.detail, !co.episodes.isEmpty,
+                  cur >= co.episodes.count - 2, nextDramaPick == nil else { return }
+            let watched = Set(library.continueWatching.map(\.series.seriesId))
+            nextDramaPick = await NextDramaRecommender.shared.pickNextDrama(current: d, seasons: seasons, watched: watched)
+        }
+        .task {
+            // Portrait videos lock portrait. Landscape videos retain the current orientation until
+            // the user explicitly taps the fullscreen control.
+            OrientationGate.applyVideoOrientation(isPortrait: aspect < 1)
+            co.start()
+            if co.current == nil { await load() }
+        }
+        .compatOnChange(of: aspect < 1) { isPortrait in
+            OrientationGate.applyVideoOrientation(isPortrait: isPortrait)
+        }
+        .task { await screenshotHooks() }
+        .task(id: lastInteraction) {
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard !noAutoHide, !co.paused || locked || isFootballLive else { return }
+            withAnimation(.easeOut(duration: 0.2)) { showChrome = false }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            co.didEnterBackground()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            co.willEnterForeground()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            co.didBecomeActive()
+            flashChrome()
+        }
+        .dsDialog("画中画暂不可用", isPresented: Binding(get: { co.pipError != nil }, set: { if !$0 { co.pipError = nil } }), message: co.pipError) {
+            [.primary("好") { co.pipError = nil }]
+        }
+        .onAppear {
+            StatusBarGate.shared.setHidden(landscape || !controlsVisible || panel == .danmaku, animated: false)
+        }
+        .compatOnChange(of: landscape || !controlsVisible || panel == .danmaku) { hideBar in
+            StatusBarGate.shared.setHidden(hideBar)
+        }
+        .onDisappear {
+            StatusBarGate.shared.setHidden(false)
+            co.teardown()
+            adjuster.restoreBrightness()
+            OrientationGate.unlock()
+        }
+        .compatOnChange(of: co.notice) { text in
+            guard let text else { return }
+            showOSD(text)
+            co.notice = nil
+        }
+        .compatOnChange(of: co.current) { new in
+            scrubbing = false
+            if let new, co.channelList, co.episodes.indices.contains(new) {
+                LiveHooks.remember(co.episodes[new], in: series)
+                showOSD("\(new + 1)  \(co.episodes[new].title)")
+                return
+            }
+            if new != nil {
+                centerSuppressed = true
+                if co.lastAdvanceWasAuto {
+                    withAnimation(.easeOut(duration: 0.2)) { showChrome = false }
+                } else if showChrome {
+                    rearmAutoHide()
+                }
+            }
+        }
+        .compatOnChange(of: co.readyIndex) { index in
+            guard index != nil else { return }
+            showLoadingSpinner = false
+            if showChrome && !co.lastAdvanceWasAuto { rearmAutoHide() }
+        }
+        .task(id: co.readyIndex) {
+            guard let idx = co.readyIndex else {
+                revealedIndex = nil
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(90))
+            guard !Task.isCancelled, co.readyIndex == idx else { return }
+            revealedIndex = idx
+            releaseHeldIfSettled()
+        }
+        .task(id: "\(co.current ?? -1)|\(co.readyIndex ?? -1)|\(co.current.flatMap { co.errors[$0] } != nil)") {
+            guard let cur = co.current, co.readyIndex != cur, co.errors[cur] == nil else {
+                showLoadingSpinner = false
+                return
+            }
+            showLoadingSpinner = false
+            try? await Task.sleep(for: .milliseconds(280))
+            if !Task.isCancelled, co.current == cur, co.readyIndex != cur, co.errors[cur] == nil {
+                showLoadingSpinner = true
+            }
+        }
+        
+        .compatOnChange(of: landscape) { l in if !l { locked = false }; panel = nil }
+        .sheet(item: $verifyTarget) { t in SiteVerifySheet(target: t) { if let c = co.current { co.activate(c) } } }
+        .stvLocalColorScheme(.dark)
+    }
+
+    private var playerViewport: some View {
         GeometryReader { outer in
             let ins = outer.safeAreaInsets
             GeometryReader { geo in
@@ -335,119 +495,9 @@ struct PlayerScreen: View {
             // GeometryReader can receive an unspecified width from the iPad drawer HStack.
             // Keep the player viewport at the available width when the drawer is absent.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ignoresSafeArea()
+            .ignoresSafeArea(.all, edges: isFootballLive && !landscape ? Edge.Set() : .all)
         }
-        if canShowPadSplit && padDrawerOpen {
-            padSplitDrawer
-                .frame(width: 340)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-        }
-        }
-        .background(Color.black.ignoresSafeArea())
-        .background(InteractivePopEnabler())
-        .toolbar(.hidden, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
-        .statusBarHidden(landscape || !controlsVisible || panel == .danmaku)
-        .persistentSystemOverlays(.hidden)
-        .task(id: co.current) {
-            guard !series.source.isLongVideo, suppliedDetail == nil, co.autoNextDrama,
-                  let cur = co.current, let d = co.detail, !co.episodes.isEmpty,
-                  cur >= co.episodes.count - 2, nextDramaPick == nil else { return }
-            let watched = Set(library.continueWatching.map(\.series.seriesId))
-            nextDramaPick = await NextDramaRecommender.shared.pickNextDrama(current: d, seasons: seasons, watched: watched)
-        }
-        .task {
-            // Portrait videos lock portrait. Landscape videos retain the current orientation until
-            // the user explicitly taps the fullscreen control.
-            OrientationGate.applyVideoOrientation(isPortrait: aspect < 1)
-            co.start()
-            if co.current == nil { await load() }
-        }
-        .compatOnChange(of: aspect < 1) { isPortrait in
-            OrientationGate.applyVideoOrientation(isPortrait: isPortrait)
-        }
-        .task { await screenshotHooks() }
-        .task(id: lastInteraction) {
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            guard !noAutoHide, !co.paused || locked || isFootballLive else { return }
-            withAnimation(.easeOut(duration: 0.2)) { showChrome = false }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-            co.didEnterBackground()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-            co.willEnterForeground()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            co.didBecomeActive()
-            flashChrome()
-        }
-        .dsDialog("画中画暂不可用", isPresented: Binding(get: { co.pipError != nil }, set: { if !$0 { co.pipError = nil } }), message: co.pipError) {
-            [.primary("好") { co.pipError = nil }]
-        }
-        .onAppear {
-            StatusBarGate.shared.setHidden(landscape || !controlsVisible || panel == .danmaku, animated: false)
-        }
-        .compatOnChange(of: landscape || !controlsVisible || panel == .danmaku) { hideBar in
-            StatusBarGate.shared.setHidden(hideBar)
-        }
-        .onDisappear {
-            StatusBarGate.shared.setHidden(false)
-            co.teardown()
-            adjuster.restoreBrightness()
-            OrientationGate.unlock()
-        }
-        .compatOnChange(of: co.notice) { text in
-            guard let text else { return }
-            showOSD(text)
-            co.notice = nil
-        }
-        .compatOnChange(of: co.current) { new in
-            scrubbing = false
-            if let new, co.channelList, co.episodes.indices.contains(new) {
-                LiveHooks.remember(co.episodes[new], in: series)
-                showOSD("\(new + 1)  \(co.episodes[new].title)")
-                return
-            }
-            if new != nil {
-                centerSuppressed = true
-                if co.lastAdvanceWasAuto {
-                    withAnimation(.easeOut(duration: 0.2)) { showChrome = false }
-                } else if showChrome {
-                    rearmAutoHide()
-                }
-            }
-        }
-        .compatOnChange(of: co.readyIndex) { index in
-            guard index != nil else { return }
-            showLoadingSpinner = false
-            if showChrome && !co.lastAdvanceWasAuto { rearmAutoHide() }
-        }
-        .task(id: co.readyIndex) {
-            guard let idx = co.readyIndex else {
-                revealedIndex = nil
-                return
-            }
-            try? await Task.sleep(for: .milliseconds(90))
-            guard !Task.isCancelled, co.readyIndex == idx else { return }
-            revealedIndex = idx
-            releaseHeldIfSettled()
-        }
-        .task(id: "\(co.current ?? -1)|\(co.readyIndex ?? -1)|\(co.current.flatMap { co.errors[$0] } != nil)") {
-            guard let cur = co.current, co.readyIndex != cur, co.errors[cur] == nil else {
-                showLoadingSpinner = false
-                return
-            }
-            showLoadingSpinner = false
-            try? await Task.sleep(for: .milliseconds(280))
-            if !Task.isCancelled, co.current == cur, co.readyIndex != cur, co.errors[cur] == nil {
-                showLoadingSpinner = true
-            }
-        }
-        
-        .compatOnChange(of: landscape) { l in if !l { locked = false }; panel = nil }
-        .sheet(item: $verifyTarget) { t in SiteVerifySheet(target: t) { if let c = co.current { co.activate(c) } } }
-        .stvLocalColorScheme(.dark)
+        .frame(height: isFootballLive && !landscape && footballMatchData != nil ? min(280, max(210, layoutMetrics.width * 0.5625)) : nil)
     }
 
     // MARK: Layers
@@ -2201,5 +2251,418 @@ private struct ChromeFade: ViewModifier {
     var keepAccessible = false
     func body(content: Content) -> some View {
         content.opacity(on ? 1 : 0).allowsHitTesting(on).accessibilityHidden(!on && !keepAccessible)
+    }
+}
+
+
+/// Football-only information panel rendered below the shared video viewport in portrait.
+/// It consumes the existing ESPN detail payload and deliberately omits unavailable fields.
+private struct FootballLivePlayerInfoView: View {
+    private enum Tab: String, CaseIterable {
+        case events = "事件"
+        case lineup = "阵容"
+        case statistics = "数据"
+        case commentary = "文字直播"
+    }
+
+    let match: FootballLiveMatch
+    let detail: FootballLiveMatchDetail?
+    @State private var selectedTab: Tab = .events
+
+    private var availableTabs: [Tab] {
+        guard let detail else { return [] }
+        var tabs: [Tab] = []
+        if detail.events.contains(where: { $0.kind != .other }) { tabs.append(.events) }
+        if !detail.players.isEmpty || detail.teamStatistics.contains(where: { !($0.formation?.isEmpty ?? true) }) {
+            tabs.append(.lineup)
+        }
+        if detail.teamStatistics.contains(where: { !$0.statistics.isEmpty }) { tabs.append(.statistics) }
+        if detail.commentary.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            tabs.append(.commentary)
+        }
+        return tabs
+    }
+
+    private var activeTab: Tab {
+        availableTabs.contains(selectedTab) ? selectedTab : (availableTabs.first ?? .events)
+    }
+
+    private var homeTeamDetail: FootballLiveTeamDetail? {
+        detail?.teamStatistics.first { $0.teamID == match.homeTeam.id }
+    }
+
+    private var awayTeamDetail: FootballLiveTeamDetail? {
+        detail?.teamStatistics.first { $0.teamID == match.awayTeam.id }
+    }
+
+    private var sortedEvents: [FootballLiveEvent] {
+        (detail?.events ?? []).enumerated()
+            .filter { $0.element.kind != .other }
+            .sorted { lhs, rhs in
+                switch (lhs.element.elapsedSeconds, rhs.element.elapsedSeconds) {
+                case let (a?, b?) where a != b: return a < b
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: return lhs.offset < rhs.offset
+                }
+            }
+            .map(\.element)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                matchScoreCard
+                if let detail {
+                    if !availableTabs.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(availableTabs, id: \.self) { tab in
+                                    Button { selectedTab = tab } label: {
+                                        Text(tab.rawValue)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(activeTab == tab ? Color.white : Color.primary)
+                                            .padding(.horizontal, 15)
+                                            .frame(height: 36)
+                                            .background(activeTab == tab ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                        Group {
+                            switch activeTab {
+                            case .events: eventsSection
+                            case .lineup: lineupSection
+                            case .statistics: statisticsSection
+                            case .commentary: commentarySection
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        emptyState("暂无可展示的赛事事件、阵容或统计数据")
+                    }
+                    venueSection(detail)
+                } else {
+                    emptyState("赛事详细数据暂不可用，比分信息仍可正常查看")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 28)
+        }
+        .scrollIndicators(.hidden)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .accessibilityIdentifier("player.football.info")
+    }
+
+    private var matchScoreCard: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 6) {
+                Image(systemName: "trophy.fill").font(.caption).foregroundStyle(.secondary)
+                Text(match.competition.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+                Text(statusText)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(isLive ? Color.red : Color.secondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background((isLive ? Color.red : Color.secondary).opacity(0.10), in: Capsule())
+            }
+            HStack(alignment: .center, spacing: 8) {
+                teamBadge(match.homeTeam)
+                Spacer(minLength: 0)
+                VStack(spacing: 4) {
+                    Text(match.state == .scheduled ? "VS" : "\(match.homeScore.map(String.init) ?? "–") : \(match.awayScore.map(String.init) ?? "–")")
+                        .font(.system(size: 27, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Text(match.displayClock ?? statusText)
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(isLive ? Color.red : Color.secondary)
+                }
+                Spacer(minLength: 0)
+                teamBadge(match.awayTeam)
+            }
+        }
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.05)))
+        .accessibilityIdentifier("player.football.info.score")
+    }
+
+    private func teamBadge(_ team: FootballLiveTeam) -> some View {
+        VStack(spacing: 7) {
+            if let url = team.logoURL {
+                AsyncImage(url: url) { image in
+                    image.resizable().scaledToFit()
+                } placeholder: {
+                    Image(systemName: "shield.fill").foregroundStyle(.tertiary)
+                }
+                .frame(width: 42, height: 42)
+            } else {
+                Image(systemName: "shield.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 42, height: 42)
+            }
+            Text(team.shortName ?? team.name)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .frame(maxWidth: 104)
+        }
+        .frame(width: 104)
+    }
+
+    private var eventsSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeading("比赛事件", subtitle: "按比赛时间排列")
+            if sortedEvents.isEmpty {
+                emptyState("暂无赛事事件")
+            } else {
+                ForEach(sortedEvents) { event in
+                    HStack(spacing: 10) {
+                        Text(event.displayClock ?? "—")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 48, alignment: .leading)
+                        Image(systemName: eventSymbol(event.kind))
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(eventColor(event.kind))
+                            .frame(width: 22)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(eventTitle(event))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            if let description = event.description, !description.isEmpty {
+                                Text(description).font(.caption).foregroundStyle(.secondary)
+                            } else if !event.playerNames.isEmpty {
+                                Text(event.playerNames.joined(separator: "、"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        if event.teamID == match.homeTeam.id {
+                            Text(match.homeTeam.shortName ?? match.homeTeam.name)
+                                .font(.caption2.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+                        } else if event.teamID == match.awayTeam.id {
+                            Text(match.awayTeam.shortName ?? match.awayTeam.name)
+                                .font(.caption2.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    .padding(.vertical, 11)
+                    if event.id != sortedEvents.last?.id { Divider() }
+                }
+            }
+        }
+        .padding(15)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var lineupSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeading("球队阵容", subtitle: "仅展示 ESPN 返回的球员与阵型")
+            HStack(alignment: .top, spacing: 10) {
+                lineupColumn(match.homeTeam, teamDetail: homeTeamDetail)
+                lineupColumn(match.awayTeam, teamDetail: awayTeamDetail)
+            }
+        }
+        .padding(15)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func lineupColumn(_ team: FootballLiveTeam, teamDetail: FootballLiveTeamDetail?) -> some View {
+        let players = (detail?.players ?? []).filter { $0.teamID == team.id }.sorted {
+            if $0.isStarter != $1.isStarter { return $0.isStarter == true }
+            return ($0.formationPlace ?? Int.max) < ($1.formationPlace ?? Int.max)
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(team.shortName ?? team.name)
+                .font(.subheadline.weight(.bold))
+                .lineLimit(1)
+            if let formation = teamDetail?.formation, !formation.isEmpty {
+                Text(formation).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            if players.isEmpty {
+                Text("暂无名单").font(.caption).foregroundStyle(.tertiary)
+            } else {
+                ForEach(players) { player in
+                    HStack(spacing: 5) {
+                        Text(player.jersey ?? "–")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, alignment: .trailing)
+                        Text(player.name)
+                            .font(.caption)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var statisticsSection: some View {
+        let home = homeTeamDetail?.statistics ?? []
+        let away = awayTeamDetail?.statistics ?? []
+        let names = Array(NSOrderedSet(array: home.map(\.name) + away.map(\.name))) as? [String] ?? []
+        return VStack(alignment: .leading, spacing: 12) {
+            sectionHeading("技术统计", subtitle: "主客队数据对比")
+            if names.isEmpty {
+                emptyState("暂无技术统计")
+            } else {
+                ForEach(names, id: \.self) { name in
+                    let h = home.first { $0.name == name }?.displayValue
+                    let a = away.first { $0.name == name }?.displayValue
+                    VStack(spacing: 6) {
+                        HStack {
+                            Text(h ?? "—").font(.caption.weight(.bold).monospacedDigit()).frame(width: 56, alignment: .leading)
+                            Spacer()
+                            Text(name).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            Spacer()
+                            Text(a ?? "—").font(.caption.weight(.bold).monospacedDigit()).frame(width: 56, alignment: .trailing)
+                        }
+                        if let hn = h.flatMap(FootballLiveStatisticValue.number),
+                           let an = a.flatMap(FootballLiveStatisticValue.number), hn + an > 0 {
+                            GeometryReader { geometry in
+                                HStack(spacing: 3) {
+                                    Capsule().fill(Color.accentColor).frame(width: max(2, (geometry.size.width - 3) * hn / (hn + an)))
+                                    Capsule().fill(Color.red.opacity(0.78)).frame(width: max(2, (geometry.size.width - 3) * an / (hn + an)))
+                                }
+                            }
+                            .frame(height: 5)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(15)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var commentarySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeading("文字直播", subtitle: "赛事接口提供的文字记录")
+            let items = (detail?.commentary ?? []).filter {
+                !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            if items.isEmpty {
+                emptyState("暂无文字直播")
+            } else {
+                ForEach(items) { item in
+                    HStack(alignment: .top, spacing: 10) {
+                        Text(item.clock ?? "—")
+                            .font(.caption2.weight(.bold).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, alignment: .leading)
+                        Text(item.text).font(.subheadline).foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 7)
+                }
+            }
+        }
+        .padding(15)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func venueSection(_ detail: FootballLiveMatchDetail) -> some View {
+        let venue = detail.venueName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (venue?.isEmpty == false) || detail.attendance != nil || !detail.officials.isEmpty else {
+            return AnyView(EmptyView())
+        }
+        return AnyView(VStack(alignment: .leading, spacing: 6) {
+            if let venue, !venue.isEmpty {
+                Label(venue, systemImage: "mappin.and.ellipse")
+            }
+            if let attendance = detail.attendance {
+                Label("观众 \(attendance.formatted())", systemImage: "person.3")
+            }
+            if !detail.officials.isEmpty {
+                Label("裁判 \(detail.officials.joined(separator: "、"))", systemImage: "whistle")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(13)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14)))
+    }
+
+    private func sectionHeading(_ title: String, subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.headline.weight(.bold))
+            Text(subtitle).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 10)
+    }
+
+    private func emptyState(_ message: String) -> some View {
+        Text(message)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 22)
+    }
+
+    private var isLive: Bool {
+        [.live, .halftime, .extraTime, .penalties].contains(match.state)
+    }
+
+    private var statusText: String {
+        switch match.state {
+        case .scheduled: "未开始"
+        case .live: "LIVE"
+        case .halftime: "中场"
+        case .extraTime: "加时"
+        case .penalties: "点球"
+        case .suspended: "中断"
+        case .postponed: "延期"
+        case .cancelled: "取消"
+        case .finished: "完场"
+        case .unknown: match.rawStatus ?? "状态未知"
+        }
+    }
+
+    private func eventTitle(_ event: FootballLiveEvent) -> String {
+        switch event.kind {
+        case .goal: "进球"
+        case .yellowCard: "黄牌"
+        case .redCard: "红牌"
+        case .substitution: "换人"
+        case .penalty: "点球"
+        case .ownGoal: "乌龙球"
+        case .stoppageTime: "补时"
+        case .other: "比赛事件"
+        }
+    }
+
+    private func eventSymbol(_ kind: FootballLiveEventKind) -> String {
+        switch kind {
+        case .goal, .penalty, .ownGoal: "soccerball"
+        case .yellowCard: "rectangle.fill"
+        case .redCard: "rectangle.fill"
+        case .substitution: "arrow.left.arrow.right"
+        case .stoppageTime: "clock"
+        case .other: "circle"
+        }
+    }
+
+    private func eventColor(_ kind: FootballLiveEventKind) -> Color {
+        switch kind {
+        case .yellowCard: .yellow
+        case .redCard: .red
+        case .goal, .penalty, .ownGoal: .green
+        case .substitution, .stoppageTime, .other: .secondary
+        }
     }
 }
