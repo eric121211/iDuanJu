@@ -961,6 +961,21 @@ private struct FootballLiveLineSelectionView: View {
                             Text("\(source.detail.lines.count) 条")
                                 .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         }
+                        if source.detail.lines.isEmpty {
+                            VStack(spacing: 9) {
+                                Image(systemName: "antenna.radiowaves.left.and.right.slash")
+                                    .font(.system(size: 30))
+                                    .foregroundStyle(.tertiary)
+                                Text("暂无可用直播线路")
+                                    .font(.subheadline.weight(.semibold))
+                                Text("返回比赛详情刷新线路，或稍后重试")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 30)
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                        } else {
                         ForEach(source.detail.lines, id: \.id) { line in
                             Button {
                                 selectedLineID = line.id
@@ -1003,6 +1018,7 @@ private struct FootballLiveLineSelectionView: View {
                             }
                             .buttonStyle(PressScale(scale: 0.985))
                             .accessibilityIdentifier("football.selectLine.\(line.id)")
+                        }
                         }
                     }
                 }
@@ -1080,7 +1096,7 @@ private struct FootballLiveLineSelectionView: View {
                         .font(.system(size: 29, weight: .bold, design: .rounded).monospacedDigit())
                         .minimumScaleFactor(0.8)
                         .lineLimit(1)
-                    Text(match.displayClock ?? statusLabel)
+                    Text(summaryClockText)
                         .font(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle([.live, .halftime, .extraTime, .penalties].contains(match.state) ? Color.red : Color.secondary)
                 }
@@ -1107,6 +1123,17 @@ private struct FootballLiveLineSelectionView: View {
             RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.055), lineWidth: 1)
         }
+    }
+
+    private var summaryClockText: String {
+        guard match.state == .scheduled else {
+            return match.displayClock ?? statusLabel
+        }
+        return FootballLiveDateFormatter.string(
+            from: match.kickoffAt,
+            pattern: "MM-dd HH:mm",
+            timeZone: .autoupdatingCurrent
+        ) ?? "开赛时间待定"
     }
 
     private var statusLabel: String {
