@@ -22,10 +22,10 @@ final class PlayerAdjuster: ObservableObject {
     /// Outer 20% strips on both sides in portrait and landscape; the middle 60% remains for episode swiping.
     static func zone(x: CGFloat, width: CGFloat, landscape: Bool, edge: CGFloat) -> AdjustSide? {
         guard width > 0, x >= edge, x <= width - 8 else { return nil }
-        // Keep the centre strip for episode paging. Landscape has a wider usable
-        // horizontal gesture area, so its adjustment zones begin at 40% / 60%.
-        let leftLimit = width * (landscape ? 0.40 : 0.25)
-        let rightLimit = width * (landscape ? 0.60 : 0.75)
+        // Keep the middle 60% for episode paging in both orientations.
+        // The outer fifths are reserved for brightness and volume adjustments.
+        let leftLimit = width * 0.20
+        let rightLimit = width * 0.80
         if x < leftLimit { return .brightness }
         if x > rightLimit { return .volume }
         return nil
