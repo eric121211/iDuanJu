@@ -1272,13 +1272,26 @@ struct FootballMatchDetailView: View {
                 .accessibilityLabel("返回赛事首页")
                 .accessibilityIdentifier("football.detail.back")
                 Spacer(minLength: 8)
-                compactScoreHeader
-                    .frame(maxWidth: .infinity)
-                    // Keep the inset's geometry constant. Inserting/removing the
-                    // score view must not resize the scroll viewport and feed back
-                    // into the offset observer that controls this same view.
-                    .opacity(isScoreHeaderCompact ? 1 : 0)
-                    .accessibilityHidden(!isScoreHeaderCompact)
+                ZStack {
+                    Text(FootballLeagueOption.localizedName(
+                        for: currentMatch.leagueSlug,
+                        fallback: currentMatch.competition.name
+                    ))
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .opacity(isScoreHeaderCompact ? 0 : 1)
+                    .accessibilityIdentifier("football.detail.navigationTitle")
+                    .accessibilityHidden(isScoreHeaderCompact)
+
+                    compactScoreHeader
+                        .opacity(isScoreHeaderCompact ? 1 : 0)
+                        .accessibilityHidden(!isScoreHeaderCompact)
+                }
+                .frame(maxWidth: .infinity)
+                // Keep the inset's geometry constant. Switching between the league
+                // title and compact score must not resize the scroll viewport or
+                // feed back into the offset observer that controls this same view.
             }
             .padding(.horizontal, 16)
             .frame(height: 60)
