@@ -2291,8 +2291,8 @@ struct FootballMatchDetailView: View {
         let awayFormation = teams.first { $0.teamID == currentMatch.awayTeam.id }?.formation
         let homeStarters = homePlayers.filter { $0.isStarter == true }
         let awayStarters = awayPlayers.filter { $0.isStarter == true }
-        let homeUnmapped = homeStarters.filter { formationRole($0.position) == nil }.count
-        let awayUnmapped = awayStarters.filter { formationRole($0.position) == nil }.count
+        let homeUnmapped = homeStarters.filter { !canLocateInFormation($0) }.count
+        let awayUnmapped = awayStarters.filter { !canLocateInFormation($0) }.count
         let hasFormation = !(homeFormation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ||
             !(awayFormation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
 
@@ -2371,10 +2371,12 @@ struct FootballMatchDetailView: View {
     }
 
     private func isValidFormation(_ formation: String?) -> Bool {
-        let lines = (formation ?? "")
-            .split(separator: "-")
-            .compactMap { Int($0) }
-        return !lines.isEmpty && lines.allSatisfy { $0 > 0 } && lines.reduce(1, +) == 11
+        FootballLiveFormation.lineCounts(formation) != nil
+    }
+
+    private func canLocateInFormation(_ player: FootballLivePlayerDetail) -> Bool {
+        if let place = player.formationPlace, (1...11).contains(place) { return true }
+        return formationRole(player.position) != nil
     }
 
     private func formationInfoColumn(_ team: FootballLiveTeam, formation: String?) -> some View {
@@ -2469,18 +2471,34 @@ struct FootballMatchDetailView: View {
     }
 
     private func formationTeamLabel(_ team: FootballLiveTeam, formation: String?) -> some View {
-        VStack(alignment: team.id == currentMatch.homeTeam.id ? .leading : .trailing, spacing: 2) {
-            Text(team.shortName ?? team.name)
-                .font(.caption.weight(.bold))
-                .lineLimit(1)
-            Text((formation ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                 ? "阵型未提供"
-                 : (formation ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.white.opacity(0.8))
+        let isHome = team.id == currentMatch.homeTeam.id
+        return HStack(spacing: 6) {
+            if !isHome {
+                teamFormationColorDot(isHome: false)
+            }
+            VStack(alignment: isHome ? .leading : .trailing, spacing: 2) {
+                Text(team.shortName ?? team.name)
+                    .font(.caption.weight(.bold))
+                    .lineLimit(1)
+                Text((formation ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                     ? "阵型未提供"
+                     : (formation ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            if isHome {
+                teamFormationColorDot(isHome: true)
+            }
         }
         .foregroundStyle(.white)
-        .frame(maxWidth: 130, alignment: team.id == currentMatch.homeTeam.id ? .leading : .trailing)
+        .frame(maxWidth: 130, alignment: isHome ? .leading : .trailing)
+    }
+
+    private func teamFormationColorDot(isHome: Bool) -> some View {
+        Circle()
+            .fill(isHome ? Color.blue : Color.red)
+            .frame(width: 7, height: 7)
+            .overlay(Circle().strokeBorder(Color.white.opacity(0.9), lineWidth: 0.8))
     }
 
     private func formationCoordinates(
@@ -2491,16 +2509,9 @@ struct FootballMatchDetailView: View {
     ) -> [(player: FootballLivePlayerDetail, point: CGPoint)] {
         // ESPN formationPlace 是 Opta 的阵型槽位编号：1 为门将，
         // 后续编号按 formation 中各条线的球员数量连续分配。
-        let parsedLines = (formation ?? "")
-            .split(separator: "-")
-            .compactMap { Int($0) }
-            .filter { $0 > 0 }
-        guard !parsedLines.isEmpty,
-              parsedLines.allSatisfy({ $0 > 0 }),
-              parsedLines.reduce(1, +) == 11 else {
+        guard let counts = FootballLiveFormation.lineCounts(formation) else {
             return []
         }
-        let counts = parsedLines
 
         func lineIndex(for player: FootballLivePlayerDetail) -> Int? {
             guard let place = player.formationPlace, (1...11).contains(place) else {

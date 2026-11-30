@@ -321,6 +321,17 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertEqual(detail.officials, ["Referee"])
     }
 
+    func testFootballFormationParserRejectsMalformedOrIncompleteFormations() {
+        XCTAssertEqual(FootballLiveFormation.lineCounts("4-3-3"), [4, 3, 3])
+        XCTAssertEqual(FootballLiveFormation.lineCounts(" 4-2-3-1 "), [4, 2, 3, 1])
+        XCTAssertNil(FootballLiveFormation.lineCounts(nil))
+        XCTAssertNil(FootballLiveFormation.lineCounts(""))
+        XCTAssertNil(FootballLiveFormation.lineCounts("4-x-3-3"))
+        XCTAssertNil(FootballLiveFormation.lineCounts("4--3-3"))
+        XCTAssertNil(FootballLiveFormation.lineCounts("4-3-2"))
+        XCTAssertNil(FootballLiveFormation.lineCounts("0-4-3-3"))
+    }
+
     func testDetailEventOrderingPreservesProviderOrderForSameMinute() throws {
         let json = #"""
         {
