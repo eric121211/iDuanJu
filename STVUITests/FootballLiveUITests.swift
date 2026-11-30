@@ -62,6 +62,8 @@ final class FootballLiveUITests: XCTestCase {
         if hasMatch {
             firstMatch.tap()
             XCTAssertTrue(app.buttons["football.detail.back"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["football.detail.navigationTitle"].waitForExistence(timeout: 5),
+                          "详情页顶部应显示当前联赛标题")
             XCTAssertFalse(app.buttons["tab.4"].exists,
                            "比赛详情页不应显示底部根导航栏")
 
