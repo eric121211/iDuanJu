@@ -2169,7 +2169,7 @@ struct PlayerTouchCatcher: UIViewRepresentable {
             if g.state == .began { pinchDecided = false }
             // Decide once, but never disable/re-enable the recognizer mid-stream: that can lose the
             // following inward gesture while UIKit is still ending the cancelled previous gesture.
-            guard g.state == .changed, !pinchDecided, abs(g.scale - 1) > 0.12 else { return }
+            guard g.state == .changed, !pinchDecided, abs(g.scale - 1) > 0.08 else { return }
             pinchDecided = true
             onPinchFill(g.scale > 1)
         }
