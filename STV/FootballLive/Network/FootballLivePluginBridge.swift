@@ -102,12 +102,21 @@ enum FootballLivePluginBridge {
             return cached
         }
         try Task.checkCancellation()
-        let (series, detail) = try await resolveAndLoad(match)
-        // A cancelled detail task must not repopulate the shared cache after the view has left.
-        try Task.checkCancellation()
-        let source = Source(series: series, detail: detail, savedAt: Date())
-        cache[key] = source
-        return source
+        let requestID = UUID()
+        requestTokens[key] = requestID
+        do {
+            let (series, detail) = try await resolveAndLoad(match)
+            // A cancelled or superseded request must not repopulate the shared cache.
+            try Task.checkCancellation()
+            guard requestTokens[key] == requestID else { throw CancellationError() }
+            let source = Source(series: series, detail: detail, savedAt: Date())
+            cache[key] = source
+            requestTokens[key] = nil
+            return source
+        } catch {
+            if requestTokens[key] == requestID { requestTokens[key] = nil }
+            throw error
+        }
     }
 
     struct Source {
@@ -120,6 +129,7 @@ enum FootballLivePluginBridge {
     static let cacheLifetime: TimeInterval = 5 * 60
 
     @MainActor private static var cache: [String: Source] = [:]
+    @MainActor private static var requestTokens: [String: UUID] = [:]
 
     static func cacheKey(for match: FootballLiveMatch) -> String { match.id }
 
