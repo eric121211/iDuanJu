@@ -1178,7 +1178,8 @@ private struct FootballLiveLineSelectionUnavailableView: View {
 }
 
 private enum FootballDetailTab: String, CaseIterable {
-    case matchData = "比赛数据"
+    case events = "事件"
+    case statistics = "数据"
     case commentary = "文字直播"
     case lineup = "阵容"
 }
@@ -1202,7 +1203,7 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceLoading = false
     @State private var liveSourceRequestID: UUID?
     @State private var liveSourceError: String?
-    @State private var selectedDetailTab: FootballDetailTab = .matchData
+    @State private var selectedDetailTab: FootballDetailTab = .events
     @State private var isScoreHeaderCompact = false
     @Environment(\.appNavigationPath) private var appNavigationPath
 
@@ -1488,9 +1489,12 @@ struct FootballMatchDetailView: View {
 
     private func availableDetailTabs(for detail: FootballLiveMatchDetail) -> [FootballDetailTab] {
         var tabs: [FootballDetailTab] = []
-        let hasMatchData = detail.events.contains { $0.kind != .other } ||
-            detail.teamStatistics.contains { !$0.statistics.isEmpty }
-        if hasMatchData { tabs.append(.matchData) }
+        if detail.events.contains(where: { $0.kind != .other }) {
+            tabs.append(.events)
+        }
+        if detail.teamStatistics.contains(where: { !$0.statistics.isEmpty }) {
+            tabs.append(.statistics)
+        }
         if detail.commentary.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
             tabs.append(.commentary)
         }
@@ -1535,10 +1539,10 @@ struct FootballMatchDetailView: View {
                     VStack(alignment: .leading, spacing: 20) {
                         let activeTab = tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]
                         switch activeTab {
-                        case .matchData:
-                            let visibleEvents = detail.events.filter { $0.kind != .other }
-                            if !visibleEvents.isEmpty { eventsSection(visibleEvents) }
-                            if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
+                        case .events:
+                            eventsSection(detail.events.filter { $0.kind != .other })
+                        case .statistics:
+                            statisticsSection(detail.teamStatistics)
                         case .commentary:
                             commentarySection(detail.commentary.filter {
                                 !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
