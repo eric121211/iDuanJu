@@ -175,26 +175,21 @@ struct FootballLiveHomeView: View {
         ScrollView {
             LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .center, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("MATCH CENTER")
-                                .font(.system(size: 10, weight: .bold, design: .rounded))
-                                .tracking(1.6)
-                                .foregroundStyle(Color.accentColor)
-                            Text("赛事中心")
-                                .font(.system(size: 29, weight: .bold, design: .rounded))
-                                .accessibilityIdentifier("football.home.title")
-                            Text("实时比分 · 全球赛程 · 赛事数据")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                    HStack(alignment: .center, spacing: 10) {
+                        Image(systemName: "soccerball")
+                            .font(.system(size: 23, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                        Text("赛事中心")
+                            .font(.system(size: 25, weight: .bold, design: .rounded))
+                            .accessibilityIdentifier("football.home.title")
                         Spacer(minLength: 8)
                         Button { isLeagueManagerPresented = true } label: {
                             Image(systemName: "slider.horizontal.3")
-                                .font(.system(size: 14, weight: .medium))
+                                .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(.secondary)
-                                .frame(width: 30, height: 30)
-                                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
+                                .frame(width: 38, height: 38)
+                                .background(.ultraThinMaterial, in: Circle())
+                                .overlay(Circle().strokeBorder(Color.primary.opacity(0.06)))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("联赛管理")
@@ -718,10 +713,10 @@ private struct FootballMatchCard: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 10) {
             competitionHeader
 
-            HStack(alignment: .center, spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
                 teamColumn(match.homeTeam)
 
                 VStack(spacing: 6) {
@@ -743,7 +738,7 @@ private struct FootballMatchCard: View {
                             Text(":").foregroundStyle(.tertiary)
                             Text(match.awayScore.map(String.init) ?? "–")
                         }
-                        .font(.system(size: 38, weight: .bold, design: .rounded).monospacedDigit())
+                        .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(.primary)
                         Text(statusText(match))
                             .font(.caption.weight(.bold))
@@ -771,10 +766,10 @@ private struct FootballMatchCard: View {
             .font(.caption2)
             .foregroundStyle(.tertiary)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 16)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
         .background {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .fill(Color(uiColor: .secondarySystemGroupedBackground))
                 .overlay(alignment: .topLeading) {
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -788,10 +783,10 @@ private struct FootballMatchCard: View {
                 }
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(isLive ? Color.red.opacity(0.28) : Color.primary.opacity(0.07), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(isLive ? Color.red.opacity(0.24) : Color.primary.opacity(0.055), lineWidth: 1)
         }
-        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("football.matchCard.\(match.id)")
         .onAppear {
@@ -854,12 +849,12 @@ private struct FootballMatchCard: View {
                 } placeholder: {
                     Image(systemName: "shield.fill").foregroundStyle(.tertiary)
                 }
-                .frame(width: 42, height: 42)
+                .frame(width: 38, height: 38)
             } else {
                 Image(systemName: "shield.fill")
-                    .font(.system(size: 31))
+                    .font(.system(size: 28))
                     .foregroundStyle(.tertiary)
-                    .frame(width: 42, height: 42)
+                    .frame(width: 38, height: 38)
             }
             HStack(spacing: 4) {
                 Text(team.shortName ?? team.name)
@@ -969,8 +964,8 @@ private struct FootballLiveLineSelectionView: View {
                                 selectedLineID = line.id
                             } label: {
                                 HStack(spacing: 12) {
-                                    Image(systemName: selectedLineID == line.id ? "largecircle.fill.circle" : "circle")
-                                        .font(.system(size: 19, weight: .medium))
+                                    Image(systemName: selectedLineID == line.id ? "play.circle.fill" : "play.circle")
+                                        .font(.system(size: 25, weight: .medium))
                                         .foregroundStyle(selectedLineID == line.id ? Color.accentColor : Color.secondary)
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(line.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
@@ -984,15 +979,22 @@ private struct FootballLiveLineSelectionView: View {
                                             .foregroundStyle(Color.accentColor)
                                     }
                                 }
-                                .padding(14)
-                                .background(
-                                    Color(uiColor: .secondarySystemGroupedBackground),
-                                    in: RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                )
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 15)
+                                .background {
+                                    RoundedRectangle(cornerRadius: 17, style: .continuous)
+                                        .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                                        .overlay {
+                                            if selectedLineID == line.id {
+                                                RoundedRectangle(cornerRadius: 17, style: .continuous)
+                                                    .fill(Color.accentColor.opacity(0.075))
+                                            }
+                                        }
+                                }
                                 .overlay {
-                                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                    RoundedRectangle(cornerRadius: 17, style: .continuous)
                                         .strokeBorder(
-                                            selectedLineID == line.id ? Color.accentColor.opacity(0.65) : Color.primary.opacity(0.06),
+                                            selectedLineID == line.id ? Color.accentColor : Color.primary.opacity(0.055),
                                             lineWidth: selectedLineID == line.id ? 1.5 : 1
                                         )
                                 }
@@ -1084,19 +1086,24 @@ private struct FootballLiveLineSelectionView: View {
                 teamSummary(match.awayTeam)
             }
         }
-        .padding(18)
+        .padding(20)
         .background {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .fill(Color(uiColor: .secondarySystemGroupedBackground))
-                .overlay(alignment: .top) {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.045))
-                        .frame(height: 3)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.accentColor.opacity(0.085), Color.accentColor.opacity(0.02), .clear],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
                 }
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.055), lineWidth: 1)
         }
     }
 
@@ -1777,22 +1784,37 @@ struct FootballMatchDetailView: View {
                 .foregroundStyle(.tertiary)
             }
         }
-        .padding(18)
+        .padding(20)
         .background {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.accentColor.opacity(0.085),
+                                    Color.accentColor.opacity(0.025),
+                                    Color.clear
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                }
                 .overlay(alignment: .top) {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.045))
-                        .frame(height: 3)
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.42))
+                        .frame(height: 2)
+                        .padding(.horizontal, 22)
                 }
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .strokeBorder(
                     [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state)
                         ? Color.red.opacity(0.20)
-                        : Color.primary.opacity(0.06),
+                        : Color.primary.opacity(0.055),
                     lineWidth: 1
                 )
         }
@@ -1805,9 +1827,9 @@ struct FootballMatchDetailView: View {
                 AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: {
                     Image(systemName: "shield.fill").foregroundStyle(.tertiary)
                 }
-                .frame(width: 54, height: 54)
+                .frame(width: 58, height: 58)
             } else {
-                Image(systemName: "shield.fill").font(.largeTitle).foregroundStyle(.tertiary).frame(width: 48, height: 48)
+                Image(systemName: "shield.fill").font(.system(size: 40)).foregroundStyle(.tertiary).frame(width: 54, height: 54)
             }
             Text(team.name)
                 .font(.subheadline.weight(.semibold))
