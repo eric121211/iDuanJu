@@ -112,14 +112,14 @@ struct PlayerScreen: View {
                 ZStack(alignment: .topLeading) {
                     Color.black
                     // A single in-window layer remains the PiP source across paging, rotation and buffering.
-                    FeedDrift(feed: feed, index: co.current ?? 0, page: full.height) {
+                    FeedDrift(feed: feed, index: co.current ?? 0, page: full.height, active: !feedSettled) {
                         videoLayer.frame(width: area.width, height: area.height)
                     }
                     .offset(x: area.minX, y: area.minY)
                     .allowsHitTesting(false)
                     if let held = co.heldFrame {
                         // Previous episode's last frame, riding with the swipe until the next one is on screen.
-                        FeedDrift(feed: feed, index: held.index, page: full.height) {
+                        FeedDrift(feed: feed, index: held.index, page: full.height, active: !feedSettled) {
                             Image(uiImage: held.image).resizable().frame(width: area.width, height: area.height)
                         }
                         .offset(x: area.minX, y: area.minY)
@@ -127,7 +127,7 @@ struct PlayerScreen: View {
                     }
                     Group {
                         if co.current != nil {
-                            episodeFeed
+                            episodeFeed(full)
                         } else if let loadError {
                             ErrorStateView(error: loadError) { Task { await load() } }
                         } else {
@@ -450,51 +450,22 @@ struct PlayerScreen: View {
     // MARK: Episode feed
 
     @ViewBuilder
-    private var episodeFeed: some View {
+    private func episodeFeed(_ full: CGSize) -> some View {
         let isScrollDisabled = locked || speedMode || scrubbing || co.pipActive || panel != nil || adjuster.hud != nil
         if #available(iOS 18.0, *) {
-            GeometryReader { _ in
-                ScrollViewReader { proxy in
-                    ScrollView(.vertical) {
-                        LazyVStack(spacing: 0) {
-                            ForEach(co.episodes.indices, id: \.self) { i in
-                                stage(i).containerRelativeFrame([.horizontal, .vertical]).id(i)
-                            }
-                        }.scrollTargetLayout()
-                    }
-                    .scrollTargetBehavior(.paging)
-                    .scrollIndicators(.hidden)
-                    .scrollPosition(id: Binding(get: { co.current }, set: { co.select($0) }), anchor: .center)
-                    .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, y in feed.y = y }
-                    .compatOnChange(of: co.readyIndex) { releaseHeldIfSettled() }
-                    .onScrollPhaseChange { _, phase in feedSettled = phase == .idle; releaseHeldIfSettled() }
-                    .accessibilityIdentifier("player.feed")
-                    .accessibilityValue(feedSettled ? "idle" : "scrolling")
-                    .scrollDisabled(isScrollDisabled)
-                    .onAppear {
-                        // Allow the lazy stack to establish page layout before positioning the viewport.
-                        guard let index = co.current else { return }
-                        Task { @MainActor in
-                            await Task.yield()
-                            guard co.current == index else { return }
-                            var transaction = Transaction()
-                            transaction.disablesAnimations = true
-                            withTransaction(transaction) {
-                                proxy.scrollTo(index, anchor: .center)
-                            }
-                        }
-                    }
-                    .compatOnChange(of: co.current) { index in
-                        // Picker selection should reposition an idle feed; during a swipe paging owns it.
-                        guard let index, feedSettled else { return }
-                        var transaction = Transaction()
-                        transaction.disablesAnimations = true
-                        withTransaction(transaction) {
-                            proxy.scrollTo(index, anchor: .center)
-                        }
-                    }
-                }
+            EpisodeFeed18(
+                count: co.episodes.count,
+                current: co.current,
+                pageSize: full,
+                feed: feed,
+                isScrollDisabled: isScrollDisabled,
+                feedSettled: $feedSettled,
+                onSelect: { co.select($0) },
+                onSettledCheck: { releaseHeldIfSettled() }
+            ) { i in
+                stage(i)
             }
+            .compatOnChange(of: co.readyIndex) { releaseHeldIfSettled() }
         } else {
             GeometryReader { geo in
                 let pageH = max(1, geo.size.height)
@@ -505,6 +476,12 @@ struct PlayerScreen: View {
                     }
                 }
                 .contentShape(Rectangle())
+                .onAppear {
+                    if let cur = co.current { feed.y = CGFloat(cur) * pageH }
+                }
+                .compatOnChange(of: pageH) { h in
+                    if let cur = co.current, feedSettled { feed.y = CGFloat(cur) * h }
+                }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 24)
                         .onChanged { val in
@@ -1959,21 +1936,144 @@ struct PlayerTouchCatcher: UIViewRepresentable {
     }
 }
 
+/// iOS 18+ paging episode feed using explicit `ScrollPosition` + exact y-offset synchronization.
+/// Avoids SwiftUI's `LazyVStack` initial `.scrollPosition(id:)` stall at page 0 when opening episode N > 0.
+@available(iOS 18.0, *)
+private struct EpisodeFeed18<Stage: View>: View {
+    let count: Int
+    let current: Int?
+    let pageSize: CGSize
+    let feed: FeedOffset
+    let isScrollDisabled: Bool
+    @Binding var feedSettled: Bool
+    let onSelect: (Int) -> Void
+    let onSettledCheck: () -> Void
+    @ViewBuilder let stage: (Int) -> Stage
+
+    @State private var position: ScrollPosition
+    @State private var lastOffsetY: CGFloat = 0
+    @State private var alignedOnce = false
+    @State private var programmaticScrollUntil: Date = .distantPast
+
+    init(
+        count: Int,
+        current: Int?,
+        pageSize: CGSize,
+        feed: FeedOffset,
+        isScrollDisabled: Bool,
+        feedSettled: Binding<Bool>,
+        onSelect: @escaping (Int) -> Void,
+        onSettledCheck: @escaping () -> Void,
+        @ViewBuilder stage: @escaping (Int) -> Stage
+    ) {
+        self.count = count
+        self.current = current
+        self.pageSize = pageSize
+        self.feed = feed
+        self.isScrollDisabled = isScrollDisabled
+        self._feedSettled = feedSettled
+        self.onSelect = onSelect
+        self.onSettledCheck = onSettledCheck
+        self.stage = stage
+        self._position = State(initialValue: ScrollPosition(id: current, anchor: .top))
+    }
+
+    private var syncKey: String {
+        "\(current ?? -1)|\(count)|\(Int(pageSize.height.rounded()))"
+    }
+
+    var body: some View {
+        let pageW = max(1, pageSize.width)
+        let pageH = max(1, pageSize.height)
+        ScrollView(.vertical) {
+            LazyVStack(spacing: 0) {
+                ForEach(0..<count, id: \.self) { i in
+                    stage(i)
+                        .frame(width: pageW, height: pageH)
+                        .id(i)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollIndicators(.hidden)
+        .scrollPosition($position, anchor: .top)
+        .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, y in
+            lastOffsetY = y
+            if alignedOnce || !feedSettled {
+                feed.y = y
+            }
+        }
+        .onScrollPhaseChange { _, phase in
+            let settled = phase == .idle
+            feedSettled = settled
+            if settled {
+                if alignedOnce, Date() >= programmaticScrollUntil, pageH > 1, count > 0 {
+                    let landed = max(0, min(count - 1, Int((lastOffsetY / pageH).rounded())))
+                    if landed != current { onSelect(landed) }
+                }
+                onSettledCheck()
+            }
+        }
+        .onChange(of: position.viewID(type: Int.self)) { _, newID in
+            guard alignedOnce, Date() >= programmaticScrollUntil, !feedSettled, let newID, newID != current else { return }
+            onSelect(newID)
+        }
+        .task(id: syncKey) {
+            guard let target = current, count > 0, pageSize.height > 1 else { return }
+            let expectedY = CGFloat(target) * pageH
+            feed.y = expectedY
+            if abs(lastOffsetY - expectedY) > 2 || position.viewID(type: Int.self) != target {
+                programmaticScrollUntil = Date().addingTimeInterval(0.30)
+                position.scrollTo(y: expectedY)
+                for delayMs in [16, 60, 140] {
+                    try? await Task.sleep(for: .milliseconds(delayMs))
+                    guard !Task.isCancelled else { return }
+                    if abs(lastOffsetY - expectedY) > 2 {
+                        programmaticScrollUntil = Date().addingTimeInterval(0.25)
+                        position.scrollTo(y: expectedY)
+                    } else {
+                        break
+                    }
+                }
+            }
+            if !Task.isCancelled {
+                feed.y = expectedY
+                alignedOnce = true
+            }
+        }
+        .accessibilityIdentifier("player.feed")
+        .accessibilityValue(feedSettled ? "idle" : "scrolling")
+        .scrollDisabled(isScrollDisabled)
+    }
+}
+
+/// Pure offset math for `FeedDrift`, exposed for unit testing.
+enum FeedDriftMath {
+    static func offset(feedY: CGFloat, index: Int, page: CGFloat, active: Bool) -> CGFloat {
+        guard active, page > 0 else { return 0 }
+        return -max(-page, min(page, feedY - CGFloat(index) * page))
+    }
+}
+
 /// Feed scroll position, shared by reference (see `PlayerScreen.feed`).
 @MainActor final class FeedOffset: ObservableObject {
     @Published var y: CGFloat = 0
 }
 
-/// Moves its content with the feed: offset of page `index` from rest, capped at one page either way.
+/// Moves its content with the feed while actively scrolling; snaps to 0 when settled so a stale scroll offset
+/// can never strand the video layer off-screen.
 private struct FeedDrift<Content: View>: View {
     @ObservedObject var feed: FeedOffset
     let index: Int
     let page: CGFloat
+    let active: Bool
     @ViewBuilder let content: Content
     var body: some View {
-        content.offset(y: page > 0 ? -max(-page, min(page, feed.y - CGFloat(index) * page)) : 0)
+        content.offset(y: FeedDriftMath.offset(feedY: feed.y, index: index, page: page, active: active))
     }
 }
+
 
 /// Auto-hiding player chrome: fades out, stops taking touches and (unless asked) leaves the
 /// accessibility tree, while keeping its layout so the always-on title / progress bar never jump.
