@@ -189,8 +189,8 @@ final class FootballLiveStoreTests: XCTestCase {
                 cache: FootballLiveCache(directory: directory)
             )
         }
-        await store.loadDetail(leagueSlug: "eng.1", eventID: "stale-123")
-        await store.loadDetail(leagueSlug: "eng.1", eventID: "stale-123")
+        await store.loadDetail(leagueSlug: "eng.1", eventID: "123456")
+        await store.loadDetail(leagueSlug: "eng.1", eventID: "123456")
         let requestCount = await counter.value
         XCTAssertEqual(requestCount, 2)
     }

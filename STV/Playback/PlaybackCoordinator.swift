@@ -642,8 +642,11 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
         save(force: true)
         LibraryStore.shared.flush()
         if !pipActive && !continuePiP && pip?.isPictureInPictureActive != true && !paused {
+            // Background suspension is not a user pause: preserve wantsPlayback so foreground
+            // recovery can resume, while the transport state still reports paused in the meantime.
             pausedByBackground = true
-            setPaused(true)
+            transportPaused = true
+            engine.pause()
         } else {
             pausedByBackground = false
         }
@@ -651,7 +654,6 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
 
     /// Fires before the foreground frame is composited so the inline player never flashes the PiP placeholder pill.
     func willEnterForeground() {
-        pausedByBackground = false
         if pip?.isPictureInPictureActive == true || pipActive {
             continuePiP = false
             restoringPiP = true
@@ -662,9 +664,13 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
 
     func didBecomeActive() {
         clockAnchor = nil
-        pausedByBackground = false
         guard backgrounded else { return }
         backgrounded = false
+        let resumeAfterBackground = pausedByBackground
+        pausedByBackground = false
+        if resumeAfterBackground, wantsPlayback, !interrupted {
+            transportPaused = false
+        }
         audioSessionActive = false
         continuePiP = false
         if !pipActive { engine.setPiPActive(false) }

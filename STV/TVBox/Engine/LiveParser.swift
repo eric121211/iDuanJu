@@ -160,6 +160,13 @@ enum LiveParser {
             if old.catchup == nil { groups[g].channels[i].catchup = ch.catchup }
         }
 
+        /// JSON channel arrays preserve repeated names as distinct channel identities.
+        /// Text/M3U lists still merge repeated names into alternate lines.
+        mutating func addDistinct(_ group: String, _ channel: LiveChannel) {
+            let g = slot(group)
+            groups[g].channels.append(channel)
+        }
+
         func build() -> [LiveGroup] { groups.filter { !$0.channels.isEmpty }.map { LiveGroup(name: $0.name, pass: $0.pass, channels: $0.channels) } }
     }
 
@@ -399,7 +406,7 @@ enum LiveParser {
                 c.format = mime(o.string("format"))
                 c.parse = J.int(o["parse"]) == 1
                 c.click = o.string("click")
-                b.add(name, c)
+                b.addDistinct(name, c)
             }
         }
         return b.build()

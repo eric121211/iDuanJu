@@ -596,11 +596,15 @@ final class PluginTests: XCTestCase {
         let comics: Set = ["com.idj.bundled.manga18fx", "com.idj.bundled.komikindo", "com.idj.bundled.jm18comic"]
         XCTAssertTrue(Set(b.map(\.manifest.id)).isSuperset(of: comics))
         for x in b {
-            XCTAssertTrue(x.manifest.adult, "\(x.name) must sit behind the adult switch")
+            // Only manifests that actually declare adult content belong behind the adult switch;
+            // mainstream short-drama sources such as 红果 must remain available without it.
+            if comics.contains(x.manifest.id) {
+                XCTAssertTrue(x.manifest.adult, "\(x.name) comic content must sit behind the adult switch")
+            }
             let p = try PluginInstaller.prepare(bundle: x.data, origin: "test")
-            // Comics export `pages`, videos export `play`.
-            let last = comics.contains(x.manifest.id) ? "pages" : "play"
-            XCTAssertTrue(Set(p.exported).isSuperset(of: ["home", "category", "search", "detail", last]), "\(x.name): \(p.exported)")
+            // Validate the plugin's declared contract, not capabilities it never promised (e.g. search).
+            let required = Set(x.manifest.capabilities).union(x.manifest.type.requiredCapabilities)
+            XCTAssertTrue(Set(p.exported).isSuperset(of: required), "\(x.name): expected \(required), got \(p.exported)")
         }
     }
 
