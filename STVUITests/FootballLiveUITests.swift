@@ -25,7 +25,7 @@ final class FootballLiveUITests: XCTestCase {
         XCTAssertTrue(homeTitle.waitForExistence(timeout: 5))
         let stickyHeader = app.otherElements["football.home.stickyHeader"]
         let statusFilters = app.scrollViews["football.home.statusFilters"]
-        let dateSelector = app.otherElements["football.home.dateSelector"]
+        let dateSelector = app.buttons["football.home.dateButton"]
         let firstMatch = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "football.matchCard.")
         ).firstMatch
