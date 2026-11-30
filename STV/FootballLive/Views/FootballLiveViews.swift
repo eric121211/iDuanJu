@@ -1178,10 +1178,11 @@ private struct FootballLiveLineSelectionUnavailableView: View {
 }
 
 private enum FootballDetailTab: String, CaseIterable {
+    case overview = "概览"
     case events = "事件"
+    case lineup = "阵容"
     case statistics = "数据"
     case commentary = "文字直播"
-    case lineup = "阵容"
 }
 
 private struct FootballDetailTopScrollOffsetKey: PreferenceKey {
@@ -1203,7 +1204,7 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceLoading = false
     @State private var liveSourceRequestID: UUID?
     @State private var liveSourceError: String?
-    @State private var selectedDetailTab: FootballDetailTab = .events
+    @State private var selectedDetailTab: FootballDetailTab = .overview
     @State private var isScoreHeaderCompact = false
     @Environment(\.appNavigationPath) private var appNavigationPath
 
@@ -1488,20 +1489,24 @@ struct FootballMatchDetailView: View {
 
 
     private func availableDetailTabs(for detail: FootballLiveMatchDetail) -> [FootballDetailTab] {
-        var tabs: [FootballDetailTab] = []
-        if detail.events.contains(where: { $0.kind != .other }) {
-            tabs.append(.events)
-        }
-        if detail.teamStatistics.contains(where: { !$0.statistics.isEmpty }) {
-            tabs.append(.statistics)
-        }
-        if detail.commentary.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
-            tabs.append(.commentary)
+        let hasEvents = detail.events.contains(where: { $0.kind != .other })
+        let hasStatistics = detail.teamStatistics.contains(where: { !$0.statistics.isEmpty })
+        let hasCommentary = detail.commentary.contains {
+            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         let hasFormation = detail.teamStatistics.contains {
             !($0.formation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         }
-        if !detail.players.isEmpty || hasFormation { tabs.append(.lineup) }
+        let hasLineup = !detail.players.isEmpty || hasFormation
+
+        var tabs: [FootballDetailTab] = []
+        if hasEvents || hasStatistics || hasCommentary || hasLineup {
+            tabs.append(.overview)
+        }
+        if hasEvents { tabs.append(.events) }
+        if hasLineup { tabs.append(.lineup) }
+        if hasStatistics { tabs.append(.statistics) }
+        if hasCommentary { tabs.append(.commentary) }
         return tabs
     }
 
@@ -1539,16 +1544,18 @@ struct FootballMatchDetailView: View {
                     VStack(alignment: .leading, spacing: 20) {
                         let activeTab = tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]
                         switch activeTab {
+                        case .overview:
+                            overviewSection(detail)
                         case .events:
                             eventsSection(detail.events.filter { $0.kind != .other })
+                        case .lineup:
+                            playersSection(detail.players, teams: detail.teamStatistics)
                         case .statistics:
                             statisticsSection(detail.teamStatistics)
                         case .commentary:
                             commentarySection(detail.commentary.filter {
                                 !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             })
-                        case .lineup:
-                            playersSection(detail.players, teams: detail.teamStatistics)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1915,6 +1922,31 @@ struct FootballMatchDetailView: View {
                 .lineLimit(2)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func overviewSection(_ detail: FootballLiveMatchDetail) -> some View {
+        let events = Array(detail.events.filter { $0.kind != .other }.prefix(4))
+        let hasStatistics = detail.teamStatistics.contains { !$0.statistics.isEmpty }
+        let hasLineup = !detail.players.isEmpty || detail.teamStatistics.contains {
+            !($0.formation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        }
+
+        return VStack(alignment: .leading, spacing: 14) {
+            if !events.isEmpty {
+                eventsSection(events)
+            }
+            if hasStatistics {
+                statisticsSection(detail.teamStatistics)
+            }
+            if events.isEmpty && !hasStatistics && hasLineup {
+                playersSection(detail.players, teams: detail.teamStatistics)
+            }
+            if events.isEmpty && !hasStatistics && !hasLineup {
+                commentarySection(detail.commentary.filter {
+                    !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }.prefix(6).map { $0 })
+            }
+        }
     }
 
     private func eventsSection(_ events: [FootballLiveEvent]) -> some View {
