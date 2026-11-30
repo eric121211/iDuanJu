@@ -2208,7 +2208,8 @@ struct FootballMatchDetailView: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text("阵容与球员").font(.headline)
 
-            if !homeStarters.isEmpty && !awayStarters.isEmpty {
+            if !homeStarters.isEmpty && !awayStarters.isEmpty &&
+                isValidFormation(homeFormation) && isValidFormation(awayFormation) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("首发阵型").font(.subheadline.weight(.semibold))
@@ -2237,14 +2238,18 @@ struct FootballMatchDetailView: View {
                         formationInfoColumn(currentMatch.homeTeam, formation: homeFormation)
                         formationInfoColumn(currentMatch.awayTeam, formation: awayFormation)
                     }
-                    if homeHasStarters != awayHasStarters {
+                    if homeHasStarters && awayHasStarters {
+                        Text("双方首发名单已返回，但至少一方阵型信息缺失或无效；暂不绘制球场站位，完整名单仍按位置展示。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if homeHasStarters != awayHasStarters {
                         Text(homeHasStarters
                              ? "目前仅收到主队首发名单，客队首发暂缺；完整名单请查看下方。"
                              : "目前仅收到客队首发名单，主队首发暂缺；完整名单请查看下方。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text("接口暂未返回首发球员名单，暂不绘制球场站位。")
+                        Text("已收到部分阵型信息，但首发名单不完整；暂不绘制球场站位。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -2272,6 +2277,13 @@ struct FootballMatchDetailView: View {
                 ForEach(unassigned) { playerRow($0) }
             }
         }
+    }
+
+    private func isValidFormation(_ formation: String?) -> Bool {
+        let lines = (formation ?? "")
+            .split(separator: "-")
+            .compactMap { Int($0) }
+        return !lines.isEmpty && lines.allSatisfy { $0 > 0 } && lines.reduce(1, +) == 11
     }
 
     private func formationInfoColumn(_ team: FootballLiveTeam, formation: String?) -> some View {
@@ -2367,9 +2379,12 @@ struct FootballMatchDetailView: View {
             .split(separator: "-")
             .compactMap { Int($0) }
             .filter { $0 > 0 }
-        let lineCounts = parsedLines.isEmpty ? [4, 3, 3] : parsedLines
-        let validFormation = lineCounts.reduce(1, +) == 11
-        let counts = validFormation ? lineCounts : [4, 3, 3]
+        guard !parsedLines.isEmpty,
+              parsedLines.allSatisfy({ $0 > 0 }),
+              parsedLines.reduce(1, +) == 11 else {
+            return []
+        }
+        let counts = parsedLines
 
         func lineIndex(for player: FootballLivePlayerDetail) -> Int? {
             guard let place = player.formationPlace, (1...11).contains(place) else {
