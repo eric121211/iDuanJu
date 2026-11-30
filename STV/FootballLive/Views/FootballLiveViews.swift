@@ -1756,7 +1756,7 @@ struct FootballMatchDetailView: View {
                     if isScoreLive {
                         Circle().fill(Color.green).frame(width: 6, height: 6)
                     }
-                    Text(isScoreLive ? "LIVE \(currentMatch.displayClock ?? "")" : statusName(currentMatch.state))
+                    Text(scoreHeaderTopStatus)
                         .font(.caption.weight(.bold))
                         .monospacedDigit()
                 }
@@ -1822,6 +1822,16 @@ struct FootballMatchDetailView: View {
         }
         .shadow(color: Color.black.opacity(0.13), radius: 16, x: 0, y: 8)
         .accessibilityIdentifier("football.scoreHeader")
+    }
+
+    private var scoreHeaderTopStatus: String {
+        switch currentMatch.state {
+        case .live: "LIVE"
+        case .halftime: "中场"
+        case .extraTime: "加时"
+        case .penalties: "点球"
+        default: statusName(currentMatch.state)
+        }
     }
 
     private var isScoreLive: Bool {
