@@ -939,18 +939,27 @@ private struct FootballMatchScoreHero: View {
     let leadingInset: CGFloat
     /// 详情页顶部使用无圆角、无描边的平铺样式，与下方选项卡直接相接。
     let isFullBleed: Bool
+    /// 详情页使用浅色表面：背景、文字和图标都按浅色风格绘制。
+    let isLightSurface: Bool
 
     init(
         match: FootballLiveMatch,
         accessibilityID: String = "football.scoreHeader",
         leadingInset: CGFloat = 0,
-        isFullBleed: Bool = false
+        isFullBleed: Bool = false,
+        isLightSurface: Bool = false
     ) {
         self.match = match
         self.accessibilityID = accessibilityID
         self.leadingInset = leadingInset
         self.isFullBleed = isFullBleed
+        self.isLightSurface = isLightSurface
     }
+
+    private var onSurfacePrimary: Color { isLightSurface ? .primary : .white }
+    private var onSurfaceSecondary: Color { isLightSurface ? .secondary : .white.opacity(0.82) }
+    private var onSurfaceTertiary: Color { isLightSurface ? .secondary.opacity(0.85) : .white.opacity(0.68) }
+    private var onSurfaceFaint: Color { isLightSurface ? .secondary.opacity(0.75) : .white.opacity(0.62) }
 
     private var isLive: Bool {
         [.live, .halftime, .extraTime, .penalties].contains(match.state)
@@ -988,15 +997,15 @@ private struct FootballMatchScoreHero: View {
                     AsyncImage(url: url) { image in
                         image.resizable().scaledToFit()
                     } placeholder: {
-                        Image(systemName: "trophy").foregroundStyle(.white.opacity(0.7))
+                        Image(systemName: "trophy").foregroundStyle(onSurfaceSecondary)
                     }
                     .frame(width: 19, height: 19)
                 } else {
-                    Image(systemName: "trophy").foregroundStyle(.white.opacity(0.7))
+                    Image(systemName: "trophy").foregroundStyle(onSurfaceSecondary)
                 }
                 Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name))
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.88))
+                    .foregroundStyle(onSurfacePrimary)
                     .lineLimit(1)
                     .accessibilityIdentifier("football.detail.navigationTitle")
                 Spacer(minLength: 6)
@@ -1004,11 +1013,21 @@ private struct FootballMatchScoreHero: View {
                     if isLive { Circle().fill(Color.green).frame(width: 6, height: 6) }
                     Text(topStatus).font(.caption.weight(.bold)).monospacedDigit()
                 }
-                .foregroundStyle(isLive ? Color.green : Color.white.opacity(0.88))
+                .foregroundStyle(isLive ? Color.green : onSurfaceSecondary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background((isLive ? Color.green : Color.white).opacity(0.14), in: Capsule())
-                .overlay(Capsule().strokeBorder((isLive ? Color.green : Color.white).opacity(0.22), lineWidth: 0.8))
+                .background(
+                    (isLive ? Color.green : (isLightSurface ? Color.primary : Color.white))
+                        .opacity(isLightSurface ? 0.07 : 0.14),
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule().strokeBorder(
+                        (isLive ? Color.green : (isLightSurface ? Color.primary : Color.white))
+                            .opacity(isLightSurface ? 0.12 : 0.22),
+                        lineWidth: 0.8
+                    )
+                )
             }
             .padding(.leading, leadingInset)
 
@@ -1018,17 +1037,17 @@ private struct FootballMatchScoreHero: View {
                     if match.state == .scheduled {
                         Text("VS")
                             .font(.system(size: 25, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.75))
+                            .foregroundStyle(onSurfaceSecondary)
                     } else {
                         Text("\(match.homeScore.map(String.init) ?? "–") : \(match.awayScore.map(String.init) ?? "–")")
                             .font(.system(size: 39, weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(.white)
+                            .foregroundStyle(onSurfacePrimary)
                             .minimumScaleFactor(0.8)
                             .lineLimit(1)
                     }
                     Text(match.displayClock ?? statusName)
                         .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(isLive ? Color.green : Color.white.opacity(0.82))
+                        .foregroundStyle(isLive ? Color.green : onSurfaceSecondary)
                     if let kickoff = FootballLiveDateFormatter.string(
                         from: match.kickoffAt,
                         pattern: "yyyy-MM-dd HH:mm",
@@ -1036,7 +1055,7 @@ private struct FootballMatchScoreHero: View {
                     ) {
                         Text(kickoff)
                             .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.68))
+                            .foregroundStyle(onSurfaceTertiary)
                             .multilineTextAlignment(.center)
                     }
                 }
@@ -1052,12 +1071,18 @@ private struct FootballMatchScoreHero: View {
                     Spacer(minLength: 0)
                 }
                 .font(.caption2)
-                .foregroundStyle(.white.opacity(0.62))
+                .foregroundStyle(onSurfaceFaint)
             }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 18)
-        .background { stadiumBackdrop }
+        .background {
+            if isLightSurface {
+                Color(uiColor: .systemBackground)
+            } else {
+                stadiumBackdrop
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: isFullBleed ? 0 : 26, style: .continuous))
         .overlay {
             if !isFullBleed {
@@ -1078,18 +1103,19 @@ private struct FootballMatchScoreHero: View {
         VStack(spacing: 8) {
             if let url = team.logoURL {
                 AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: {
-                    Image(systemName: "shield.fill").foregroundStyle(.white.opacity(0.55))
+                    Image(systemName: "shield.fill")
+                        .foregroundStyle(isLightSurface ? Color.primary.opacity(0.3) : Color.white.opacity(0.55))
                 }
                 .frame(width: 58, height: 58)
             } else {
                 Image(systemName: "shield.fill")
                     .font(.system(size: 40))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(isLightSurface ? Color.primary.opacity(0.3) : Color.white.opacity(0.55))
                     .frame(width: 54, height: 54)
             }
             Text(team.name)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(onSurfacePrimary)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
         }
@@ -1940,8 +1966,8 @@ struct FootballMatchDetailView: View {
             detailPinnedTabBar
         }
         .background(alignment: .top) {
-            // 状态栏底色与比分卡完全一致，避免顶部出现浅色断层。
-            Color(red: 0.025, green: 0.075, blue: 0.16)
+            // 状态栏与比分卡使用同一浅色底，保持当前浅色风格。
+            Color(uiColor: .systemBackground)
                 .ignoresSafeArea(edges: .top)
         }
         .animation(.snappy(duration: 0.24), value: isScoreHeaderCompact)
@@ -1955,6 +1981,11 @@ struct FootballMatchDetailView: View {
         detailTabBar(tabs: detailTabs, active: detailActiveTab)
             .frame(height: detailTabBarHeight)
             .background(Color(uiColor: .systemBackground))
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(Color.primary.opacity(0.05))
+                    .frame(height: 0.5)
+            }
             .overlay(alignment: .bottom) {
                 Rectangle()
                     .fill(Color.primary.opacity(0.08))
@@ -1965,7 +1996,7 @@ struct FootballMatchDetailView: View {
     /// 上滑后固定在顶部的紧凑比分条，随比分头部的滚动进度淡入。
     private var compactDetailBar: some View {
         HStack(spacing: 10) {
-            detailBackButton(iconColor: .white, accessibilityID: "football.detail.backCompact")
+            detailBackButton(iconColor: .primary, accessibilityID: "football.detail.backCompact")
             compactScoreHeader
                 .frame(maxWidth: .infinity)
         }
@@ -1986,8 +2017,8 @@ struct FootballMatchDetailView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(iconColor)
                 .frame(width: 34, height: 34)
-                .background(Color.white.opacity(0.16), in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.20), lineWidth: 1))
+                .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
                 .contentShape(Circle())
         }
         .buttonStyle(PressScale(scale: 0.94))
@@ -2000,11 +2031,11 @@ struct FootballMatchDetailView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(currentMatch.homeTeam.name)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                 Text(currentMatch.awayTeam.name)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.86))
+                    .foregroundStyle(.primary.opacity(0.8))
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
@@ -2013,7 +2044,7 @@ struct FootballMatchDetailView: View {
                      ? "VS"
                      : "\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
                     .font(.system(size: 21, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 HStack(spacing: 4) {
@@ -2022,7 +2053,7 @@ struct FootballMatchDetailView: View {
                     }
                     Text(currentMatch.displayClock ?? statusName(currentMatch.state))
                         .font(.caption2.weight(.semibold).monospacedDigit())
-                        .foregroundStyle([.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.green : Color.white.opacity(0.72))
+                        .foregroundStyle([.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.green : Color.secondary)
                         .lineLimit(1)
                 }
             }
@@ -2042,24 +2073,29 @@ struct FootballMatchDetailView: View {
             AsyncImage(url: url) { image in
                 image.resizable().scaledToFit()
             } placeholder: {
-                Image(systemName: "shield.fill").foregroundStyle(.white.opacity(0.55))
+                Image(systemName: "shield.fill").foregroundStyle(.tertiary)
             }
             .frame(width: 27, height: 27)
         } else {
             Image(systemName: "shield.fill")
                 .font(.system(size: 22))
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(.tertiary)
                 .frame(width: 27, height: 27)
         }
     }
 
     private var expandedScoreHeader: some View {
-        FootballMatchScoreHero(match: currentMatch, leadingInset: 38, isFullBleed: true)
-            .overlay(alignment: .topLeading) {
-                detailBackButton(iconColor: .white, accessibilityID: "football.detail.back")
-                    .padding(.leading, 16)
-                    .padding(.top, 14)
-            }
+        FootballMatchScoreHero(
+            match: currentMatch,
+            leadingInset: 38,
+            isFullBleed: true,
+            isLightSurface: true
+        )
+        .overlay(alignment: .topLeading) {
+            detailBackButton(iconColor: .primary, accessibilityID: "football.detail.back")
+                .padding(.leading, 16)
+                .padding(.top, 14)
+        }
     }
 
     private func overviewSection(_ detail: FootballLiveMatchDetail) -> some View {
