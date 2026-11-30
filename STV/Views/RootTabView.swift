@@ -18,7 +18,6 @@ struct RootTabView: View {
     @State private var tab = Int(ProcessInfo.processInfo.environment["STV_TAB"] ?? "") ?? 0
     @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
     @State private var tabBarHidden = false
-    @State private var restoreTask: Task<Void, Never>?
     @AppStorage("stv.home.showFootballLive") private var showFootballLive = true
 
     static let allItems: [(Int, String, String)] = [
@@ -65,20 +64,9 @@ struct RootTabView: View {
                             let dx = value.translation.width
                             guard abs(dy) > abs(dx) * 1.2 else { return }
                             if dy < -14 {
-                                restoreTask?.cancel()
                                 if !tabBarHidden { tabBarHidden = true }
                             } else if dy > 14 {
-                                restoreTask?.cancel()
                                 if tabBarHidden { tabBarHidden = false }
-                            }
-                        }
-                        .onEnded { _ in
-                            guard tabBarHidden else { return }
-                            restoreTask?.cancel()
-                            restoreTask = Task { @MainActor in
-                                try? await Task.sleep(nanoseconds: 450_000_000)
-                                guard !Task.isCancelled else { return }
-                                tabBarHidden = false
                             }
                         }
                 )
@@ -94,7 +82,6 @@ struct RootTabView: View {
                     .animation(DS.select, value: showBottomBar)
                 }
                 .compatOnChange(of: tab) { _ in
-                    restoreTask?.cancel()
                     tabBarHidden = false
                 }
                 .compatOnChange(of: showFootballLive) { enabled in
@@ -103,7 +90,6 @@ struct RootTabView: View {
                     }
                 }
                 .compatOnChange(of: showNav) { visible in
-                    restoreTask?.cancel()
                     if !visible {
                         tabBarHidden = false
                     }
