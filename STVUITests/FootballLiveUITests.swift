@@ -18,11 +18,14 @@ final class FootballLiveUITests: XCTestCase {
         XCTAssertFalse(app.buttons["刷新赛事"].exists,
                        "赛事中心首页不应显示独立刷新按钮；保留下拉刷新")
 
-        // The title/filter area and match cards now share one vertical scroll view.
+        // League/title content scrolls away; status and date controls stay pinned.
         let homeScroll = app.scrollViews["football.home.scrollView"]
         XCTAssertTrue(homeScroll.waitForExistence(timeout: 8))
         let homeTitle = app.staticTexts["football.home.title"]
         XCTAssertTrue(homeTitle.waitForExistence(timeout: 5))
+        let stickyHeader = app.otherElements["football.home.stickyHeader"]
+        let statusFilters = app.scrollViews["football.home.statusFilters"]
+        let dateSelector = app.otherElements["football.home.dateSelector"]
         let firstMatch = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "football.matchCard.")
         ).firstMatch
@@ -30,14 +33,20 @@ final class FootballLiveUITests: XCTestCase {
         if hasMatch {
             homeScroll.swipeUp()
             XCTAssertFalse(homeTitle.isHittable,
-                           "首页上滑后标题区应随内容滚出视口，而不是挤压/重置列表")
+                           "上滑后标题和联赛分类应自然滚出视口")
+            XCTAssertTrue(statusFilters.isHittable,
+                          "上滑后赛事状态筛选应固定在顶部")
+            XCTAssertTrue(dateSelector.isHittable,
+                          "上滑后日期选择栏应固定在状态筛选下方")
+            XCTAssertTrue(stickyHeader.isHittable,
+                          "吸顶筛选区域应保持可见")
             XCTAssertFalse(app.buttons["tab.4"].waitForExistence(timeout: 2),
                            "首页上滑时底部悬浮导航栏应同步隐藏")
             homeScroll.swipeDown()
             XCTAssertTrue(homeTitle.isHittable,
-                          "首页下滑回顶后标题区应重新出现")
+                          "只有向下滚动回顶部时标题和联赛分类才自然重新出现")
             XCTAssertTrue(app.buttons["tab.4"].waitForExistence(timeout: 3),
-                          "首页下滑时底部悬浮导航栏应同步恢复")
+                          "首页下滑时底部导航栏应恢复")
         }
 
         // Existing root tabs remain present and retain their original indices.
