@@ -21,22 +21,23 @@ final class FootballLiveStore: ObservableObject {
         func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
             guard leagueSlug == "eng.1" else { return [] }
             let now = Date()
-            return [
-                FootballLiveMatch(
-                    id: "espn:401879227", providerID: "espn", providerEventID: "401879227",
+            return (0..<8).map { index in
+                let eventID = String(401879227 + index)
+                return FootballLiveMatch(
+                    id: "espn:\\(eventID)", providerID: "espn", providerEventID: eventID,
                     leagueSlug: "eng.1",
                     competition: FootballLiveCompetition(
                         id: "eng.1", name: "Premier League", abbreviation: "EPL",
                         logoURL: nil, seasonYear: Calendar.current.component(.year, from: now)
                     ),
-                    kickoffAt: now,
+                    kickoffAt: now.addingTimeInterval(Double(index * 90)),
                     homeTeam: FootballLiveTeam(
-                        id: "fixture-home", name: "Northbridge FC", shortName: "Northbridge",
-                        abbreviation: "NBR", logoURL: nil
+                        id: "fixture-home-\\(index)", name: "Northbridge FC \\(index + 1)",
+                        shortName: "Northbridge", abbreviation: "NBR", logoURL: nil
                     ),
                     awayTeam: FootballLiveTeam(
-                        id: "fixture-away", name: "Riverside United", shortName: "Riverside",
-                        abbreviation: "RSU", logoURL: nil
+                        id: "fixture-away-\\(index)", name: "Riverside United \\(index + 1)",
+                        shortName: "Riverside", abbreviation: "RSU", logoURL: nil
                     ),
                     homeScore: 1, awayScore: 0, state: .live,
                     periodNumber: 2, period: .secondHalf, elapsedSeconds: 2_700,
@@ -44,7 +45,7 @@ final class FootballLiveStore: ObservableObject {
                     venueName: "Test Stadium", venueCity: "London", rawStatus: "In Progress",
                     sourceUpdatedAt: now, receivedAt: now
                 )
-            ]
+            }
         }
     }
 #endif
