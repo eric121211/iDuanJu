@@ -134,6 +134,12 @@ enum FootballLivePluginBridge {
     static func cacheKey(for match: FootballLiveMatch) -> String { match.id }
 
     /// 已缓存的线路（可能过期，用于先渲染再刷新，避免返回详情页时清空重载）。
+    /// Prevent an outstanding request from writing cache after its detail screen is gone.
+    @MainActor
+    static func invalidatePendingRequest(for match: FootballLiveMatch) {
+        requestTokens[cacheKey(for: match)] = nil
+    }
+
     @MainActor
     static func cachedSource(for match: FootballLiveMatch) -> Source? {
         cache[cacheKey(for: match)]
