@@ -356,7 +356,7 @@ struct PlayerScreen: View {
         
         .compatOnChange(of: landscape) { l in if !l { locked = false }; panel = nil }
         .sheet(item: $verifyTarget) { t in SiteVerifySheet(target: t) { if let c = co.current { co.activate(c) } } }
-        .modifier(PlayerColorSchemeScope(forceDark: !isFootballLive))
+        
     }
 
     private var playerViewport: some View {
@@ -2394,6 +2394,7 @@ private struct FootballLivePlayerInfoView: View {
         .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
         .accessibilityIdentifier("player.football.info")
+        .modifier(PlayerColorSchemeScope(forceDark: true))
     }
 
     private var matchInfoSection: some View {
@@ -2417,10 +2418,10 @@ private struct FootballLivePlayerInfoView: View {
             if let attendance = currentDetail?.attendance {
                 infoRow("观众", value: attendance.formatted(), symbol: "person.3")
             }
-            if let detail, !detail.officials.isEmpty {
-                infoRow("裁判", value: detail.officials.joined(separator: "、"), symbol: "whistle")
+            if let currentDetail, !currentDetail.officials.isEmpty {
+                infoRow("裁判", value: currentDetail.officials.joined(separator: "、"), symbol: "whistle")
             }
-            if detail == nil {
+            if currentDetail == nil {
                 Text("赛事详细数据暂不可用，当前仅显示已确认的比赛信息。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
