@@ -116,6 +116,8 @@ final class GlassShotsUITests: XCTestCase {
     func testSheetsAndDialogs() {
         bothAppearances {
             launch(["STV_ROUTE": "plugins", "STV_PLUGINS_RESET": "1", "STV_PLUGIN_DEMO": "1", "STV_CMS_FIXTURE": "1"])
+            // The add section is below the online store and installed-plugin sections.
+            for _ in 0..<5 where !el("plugins.add.url").isHittable { app.swipeUp() }
             tap("plugins.add.url")
             XCTAssertTrue(app.buttons["下一步"].waitForExistence(timeout: 5))
             shot("dialog-input")
