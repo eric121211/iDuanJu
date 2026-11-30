@@ -2553,29 +2553,6 @@ private struct FootballLivePlayerInfoView: View {
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    private func venueSection(_ detail: FootballLiveMatchDetail) -> some View {
-        let venue = detail.venueName?.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (venue?.isEmpty == false) || detail.attendance != nil || !detail.officials.isEmpty else {
-            return AnyView(EmptyView())
-        }
-        return AnyView(VStack(alignment: .leading, spacing: 6) {
-            if let venue, !venue.isEmpty {
-                Label(venue, systemImage: "mappin.and.ellipse")
-            }
-            if let attendance = detail.attendance {
-                Label("观众 \(attendance.formatted())", systemImage: "person.3")
-            }
-            if !detail.officials.isEmpty {
-                Label("裁判 \(detail.officials.joined(separator: "、"))", systemImage: "whistle")
-            }
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(13)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14)))
-    }
-
     private func sectionHeading(_ title: String, subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.headline.weight(.bold))
@@ -2591,25 +2568,6 @@ private struct FootballLivePlayerInfoView: View {
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 22)
-    }
-
-    private var isLive: Bool {
-        [.live, .halftime, .extraTime, .penalties].contains(match.state)
-    }
-
-    private var statusText: String {
-        switch match.state {
-        case .scheduled: "未开始"
-        case .live: "LIVE"
-        case .halftime: "中场"
-        case .extraTime: "加时"
-        case .penalties: "点球"
-        case .suspended: "中断"
-        case .postponed: "延期"
-        case .cancelled: "取消"
-        case .finished: "完场"
-        case .unknown: match.rawStatus ?? "状态未知"
-        }
     }
 
     private func eventTitle(_ event: FootballLiveEvent) -> String {
