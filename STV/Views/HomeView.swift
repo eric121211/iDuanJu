@@ -1254,7 +1254,7 @@ struct HomeChannelBar<T: Hashable>: View {
                                 UnderlineTabLabel(title: label(it), on: on, ink: ink, inkOff: STVTheme.secondary, ns: ns)
                                     .frame(minHeight: 40, alignment: .bottom)
                                     .contentShape(Rectangle())
-                            }.buttonStyle(.plain).id(it).accessibilityIdentifier("home.channel.\\(label(it))")
+                            }.buttonStyle(.plain).id(it).accessibilityIdentifier("home.channel.\(label(it))")
                                 .accessibilityAddTraits(on ? .isSelected : [])
                         }
                         Color.clear.frame(width: max(0, (geometry.size.width - 80) / 2))
