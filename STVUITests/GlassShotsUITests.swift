@@ -55,6 +55,7 @@ final class GlassShotsUITests: XCTestCase {
             need("detail.lines")
             shot("detail-lines-1-top")
             tap("detail.line.l2")
+            tap("detail.episodes.all")
             tap("detail.order")
             app.swipeUp(velocity: .slow)
             shot("detail-lines-2-named")
