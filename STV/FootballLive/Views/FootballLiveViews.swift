@@ -1191,19 +1191,17 @@ struct FootballMatchDetailView: View {
                 Button {
                     appNavigationPath.wrappedValue = NavigationPath()
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 15, weight: .semibold))
-                        Text("赛事")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .foregroundStyle(Color.accentColor)
-                    .frame(minHeight: 40)
-                    .contentShape(Rectangle())
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 40, height: 40)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.07), lineWidth: 1))
+                        .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScale(scale: 0.94))
                 .accessibilityLabel("返回赛事首页")
-                .accessibilityIdentifier("football.detail.backToHome")
+                .accessibilityIdentifier("football.detail.back")
                 Spacer(minLength: 8)
                 if isScoreHeaderCompact {
                     compactScoreHeader
