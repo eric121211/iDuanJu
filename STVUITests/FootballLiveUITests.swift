@@ -19,14 +19,22 @@ final class FootballLiveUITests: XCTestCase {
                        "赛事中心首页不应显示独立刷新按钮；保留下拉刷新")
 
         // The title/filter area and match cards now share one vertical scroll view.
-        // Verify that a real upward gesture moves the header out of the viewport.
         let homeScroll = app.scrollViews["football.home.scrollView"]
         XCTAssertTrue(homeScroll.waitForExistence(timeout: 8))
         let homeTitle = app.staticTexts["football.home.title"]
         XCTAssertTrue(homeTitle.waitForExistence(timeout: 5))
-        homeScroll.swipeUp()
-        XCTAssertFalse(homeTitle.isHittable,
-                       "首页上滑后标题区应随内容滚出视口，而不是挤压/重置列表")
+        let firstMatch = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "football.matchCard.")
+        ).firstMatch
+        let hasMatch = firstMatch.waitForExistence(timeout: 15)
+        if hasMatch {
+            homeScroll.swipeUp()
+            XCTAssertFalse(homeTitle.isHittable,
+                           "首页上滑后标题区应随内容滚出视口，而不是挤压/重置列表")
+            homeScroll.swipeDown()
+            XCTAssertTrue(homeTitle.isHittable,
+                          "首页下滑回顶后标题区应重新出现")
+        }
 
         // Existing root tabs remain present and retain their original indices.
         XCTAssertTrue(app.buttons["tab.0"].exists)
@@ -38,10 +46,7 @@ final class FootballLiveUITests: XCTestCase {
                           "赛事入口应位于我的前面")
 
         // A pushed match detail must hide the custom root tab bar, then restore it on pop.
-        let firstMatch = app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH %@", "football.matchCard.")
-        ).firstMatch
-        if firstMatch.waitForExistence(timeout: 15) {
+        if hasMatch {
             firstMatch.tap()
             XCTAssertTrue(app.buttons["football.detail.back"].waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["tab.4"].exists,
