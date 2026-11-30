@@ -546,4 +546,22 @@ final class FootballLiveMapperTests: XCTestCase {
         )
     }
 
+
+    func testGoalKickIsNotMappedAsAScoredGoal() throws {
+        let json = #"""
+        {
+          "plays": [
+            {"id":"goal-kick","text":"Goal Kick","type":{"name":"goal kick"},"clock":{"displayValue":"12'"}},
+            {"id":"scored-goal","text":"Goal! Header","scoringPlay":true,"clock":{"displayValue":"31'"}},
+            {"id":"plain-goal","text":"Goal","clock":{"displayValue":"45'"}}
+          ]
+        }
+        """#
+        let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data(json.utf8))
+        let detail = ESPNFootballDetailMapper.map(dto, eventID: "401879227")
+
+        XCTAssertEqual(detail.events.map(\\.id), ["scored-goal", "plain-goal"])
+        XCTAssertEqual(detail.events.map(\\.kind), [.goal, .goal])
+    }
+
 }
