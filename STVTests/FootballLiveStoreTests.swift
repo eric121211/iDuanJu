@@ -214,8 +214,10 @@ final class FootballLiveStoreTests: XCTestCase {
 
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let initial = makeMatch("english-match")
-        let replacement = makeMatch("spanish-match")
+        var initial = makeMatch("english-match")
+        initial.providerEventID = "401879227"
+        var replacement = makeMatch("spanish-match")
+        replacement.providerEventID = "401879228"
         let provider = ControlledProvider(initial: initial, replacement: replacement)
         let store = await MainActor.run {
             FootballLiveStore(
@@ -226,7 +228,7 @@ final class FootballLiveStoreTests: XCTestCase {
 
         await store.load(leagueSlugs: ["eng.1"])
         let refresh = Task {
-            await store.refreshMatch(leagueSlug: "eng.1", eventID: "english-match")
+            await store.refreshMatch(leagueSlug: "eng.1", eventID: "401879227")
         }
         await provider.waitForRefreshToStart()
 
