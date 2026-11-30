@@ -62,7 +62,6 @@ private enum FootballLeagueCatalog {
 
 @MainActor
 struct FootballLiveHomeView: View {
-    @Environment(\.setTabBarHiddenFromScroll) private var setTabBarHiddenFromScroll
     @StateObject private var store: FootballLiveStore
     @State private var scheduler: FootballLiveScheduler
     @Environment(\.dismiss) private var dismiss
@@ -171,173 +170,173 @@ struct FootballLiveHomeView: View {
     }
 
     var body: some View {
-        // Keep the module header and match list in one vertical scroll container.
-        // This lets the header leave the viewport naturally without changing the
-        // scroll view's height mid-gesture (which previously reset/clamped offset).
+        // The title and league selector scroll away naturally; match-state and date
+        // controls remain pinned while the match list scrolls beneath them.
         ScrollView {
-            VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("MATCH CENTER")
-                            .font(.system(size: 10, weight: .bold, design: .rounded))
-                            .tracking(1.6)
-                            .foregroundStyle(Color.accentColor)
-                        Text("赛事中心")
-                            .font(.system(size: 29, weight: .bold, design: .rounded))
-                            .accessibilityIdentifier("football.home.title")
-                        Text("实时比分 · 全球赛程 · 赛事数据")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 8)
-                    Button { isLeagueManagerPresented = true } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 30, height: 30)
-                            .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("联赛管理")
-                }
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        leagueChip("全部", value: "all")
-                        ForEach(leagues) { league in
-                            leagueChip(league.localizedName, value: league.slug)
+            LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("MATCH CENTER")
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .tracking(1.6)
+                                .foregroundStyle(Color.accentColor)
+                            Text("赛事中心")
+                                .font(.system(size: 29, weight: .bold, design: .rounded))
+                                .accessibilityIdentifier("football.home.title")
+                            Text("实时比分 · 全球赛程 · 赛事数据")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
-                    }
-                }
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        matchFilterChip(.all, count: dayMatches.count)
-                        matchFilterChip(.live, count: dayMatches.filter {
-                            [.live, .halftime, .extraTime, .penalties].contains($0.state)
-                        }.count)
-                        matchFilterChip(.upcoming, count: dayMatches.filter { $0.state == .scheduled }.count)
-                        matchFilterChip(.finished, count: dayMatches.filter { $0.state == .finished }.count)
-                    }
-                }
-
-                HStack {
-                    Button { shiftDate(-1) } label: { Image(systemName: "chevron.left") }
-                        .accessibilityLabel("前一天")
-                    Spacer()
-                    Button {
-                        datePickerDraft = selectedDate
-                        isDatePickerPresented = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(selectedDate.formatted(.dateTime.year().month().day().weekday(.wide)))
-                                .font(.subheadline.weight(.semibold))
-                            Image(systemName: "calendar")
-                                .font(.caption.weight(.semibold))
+                        Spacer(minLength: 8)
+                        Button { isLeagueManagerPresented = true } label: {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 30, height: 30)
+                                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
                         }
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("联赛管理")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("选择比赛日期")
-                    .accessibilityHint("打开日历选择其他比赛日期")
-                    Spacer()
-                    Button { shiftDate(1) } label: { Image(systemName: "chevron.right") }
-                        .disabled(Calendar.current.isDateInToday(selectedDate))
-                        .accessibilityLabel("后一天")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 12)
-            .background(Color(uiColor: .systemGroupedBackground))
-            .transition(.move(edge: .top).combined(with: .opacity))
-            .accessibilityIdentifier("football.home.filterHeader")
 
-            Divider()
-
-            // Match content follows the same scroll gesture as the header above.
-            VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("赛事列表").font(.headline.weight(.bold))
-                        Spacer()
-                        Text("当前筛选 \(visibleMatches.count) 场")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                        let liveCount = visibleMatches.filter {
-                            [.live, .halftime, .extraTime, .penalties].contains($0.state)
-                        }.count
-                        if liveCount > 0 {
-                            HStack(spacing: 4) {
-                                Circle().fill(Color.red).frame(width: 6, height: 6)
-                                Text("\(liveCount) 场进行中")
-                                    .font(.caption.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(.red)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            leagueChip("全部", value: "all")
+                            ForEach(leagues) { league in
+                                leagueChip(league.localizedName, value: league.slug)
                             }
                         }
                     }
-                    .padding(.top, 12)
-
-                    if store.isLoading && store.matches.isEmpty {
-                        ProgressView("正在加载赛事…").frame(maxWidth: .infinity).padding(.vertical, 48)
-                    } else if visibleMatches.isEmpty {
-                        VStack(spacing: 10) {
-                            Image(systemName: "sportscourt.fill").font(.system(size: 36)).foregroundStyle(.tertiary)
-                            Text(selectedMatchFilter == .all ? "当天暂无赛事数据" : "当前筛选下暂无比赛")
-                                .font(.headline)
-                            Text(selectedMatchFilter == .all ? "可以切换联赛或日期查看赛程" : "试试切换赛事状态或联赛筛选")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 44)
-                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
-                    } else {
-                        LazyVStack(spacing: 12) {
-                            if !liveMatches.isEmpty {
-                                matchSectionTitle("正在直播", count: liveMatches.count, live: true)
-                                ForEach(liveMatches) { match in matchLink(match) }
-                            }
-                            if !upcomingMatches.isEmpty {
-                                matchSectionTitle("即将开始", count: upcomingMatches.count)
-                                ForEach(upcomingMatches) { match in matchLink(match) }
-                            }
-                            if !finishedMatches.isEmpty {
-                                matchSectionTitle("已结束", count: finishedMatches.count)
-                                ForEach(finishedMatches) { match in matchLink(match) }
-                            }
-                            if !otherMatches.isEmpty {
-                                matchSectionTitle("其他赛事", count: otherMatches.count)
-                                ForEach(otherMatches) { match in matchLink(match) }
-                            }
-                        }
-                    }
-
-                    if let error = store.lastError {
-                        Text("部分赛事数据暂不可用：\(error)").font(.footnote).foregroundStyle(.secondary)
-                    }
-                    if store.isStale {
-                        Label("当前显示缓存数据，正在尝试更新", systemImage: "clock.arrow.circlepath")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
+                    .accessibilityIdentifier("football.home.leagueFilters")
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, 28)
-            }
+                .padding(.top, 8)
+                .padding(.bottom, 12)
+                .background(Color(uiColor: .systemGroupedBackground))
+                .accessibilityIdentifier("football.home.header")
+
+                Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("赛事列表").font(.headline.weight(.bold))
+                            Spacer()
+                            Text("当前筛选 \\(visibleMatches.count) 场")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            let liveCount = visibleMatches.filter {
+                                [.live, .halftime, .extraTime, .penalties].contains($0.state)
+                            }.count
+                            if liveCount > 0 {
+                                HStack(spacing: 4) {
+                                    Circle().fill(Color.red).frame(width: 6, height: 6)
+                                    Text("\\(liveCount) 场进行中")
+                                        .font(.caption.weight(.semibold).monospacedDigit())
+                                        .foregroundStyle(.red)
+                                }
+                            }
+                        }
+                        .padding(.top, 12)
+
+                        if store.isLoading && store.matches.isEmpty {
+                            ProgressView("正在加载赛事…").frame(maxWidth: .infinity).padding(.vertical, 48)
+                        } else if visibleMatches.isEmpty {
+                            VStack(spacing: 10) {
+                                Image(systemName: "sportscourt.fill").font(.system(size: 36)).foregroundStyle(.tertiary)
+                                Text(selectedMatchFilter == .all ? "当天暂无赛事数据" : "当前筛选下暂无比赛")
+                                    .font(.headline)
+                                Text(selectedMatchFilter == .all ? "可以切换联赛或日期查看赛程" : "试试切换赛事状态或联赛筛选")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 44)
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+                        } else {
+                            LazyVStack(spacing: 12) {
+                                if !liveMatches.isEmpty {
+                                    matchSectionTitle("正在直播", count: liveMatches.count, live: true)
+                                    ForEach(liveMatches) { match in matchLink(match) }
+                                }
+                                if !upcomingMatches.isEmpty {
+                                    matchSectionTitle("即将开始", count: upcomingMatches.count)
+                                    ForEach(upcomingMatches) { match in matchLink(match) }
+                                }
+                                if !finishedMatches.isEmpty {
+                                    matchSectionTitle("已结束", count: finishedMatches.count)
+                                    ForEach(finishedMatches) { match in matchLink(match) }
+                                }
+                                if !otherMatches.isEmpty {
+                                    matchSectionTitle("其他赛事", count: otherMatches.count)
+                                    ForEach(otherMatches) { match in matchLink(match) }
+                                }
+                            }
+                        }
+
+                        if let error = store.lastError {
+                            Text("部分赛事数据暂不可用：\\(error)").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if store.isStale {
+                            Label("当前显示缓存数据，正在尝试更新", systemImage: "clock.arrow.circlepath")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 28)
+                } header: {
+                    VStack(spacing: 0) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    matchFilterChip(.all, count: dayMatches.count)
+                                    matchFilterChip(.live, count: dayMatches.filter {
+                                        [.live, .halftime, .extraTime, .penalties].contains($0.state)
+                                    }.count)
+                                    matchFilterChip(.upcoming, count: dayMatches.filter { $0.state == .scheduled }.count)
+                                    matchFilterChip(.finished, count: dayMatches.filter { $0.state == .finished }.count)
+                                }
+                            }
+                            .accessibilityIdentifier("football.home.statusFilters")
+
+                            HStack {
+                                Button { shiftDate(-1) } label: { Image(systemName: "chevron.left") }
+                                    .accessibilityLabel("前一天")
+                                Spacer()
+                                Button {
+                                    datePickerDraft = selectedDate
+                                    isDatePickerPresented = true
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Text(selectedDate.formatted(.dateTime.year().month().day().weekday(.wide)))
+                                            .font(.subheadline.weight(.semibold))
+                                        Image(systemName: "calendar")
+                                            .font(.caption.weight(.semibold))
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("选择比赛日期")
+                                .accessibilityHint("打开日历选择其他比赛日期")
+                                Spacer()
+                                Button { shiftDate(1) } label: { Image(systemName: "chevron.right") }
+                                    .disabled(Calendar.current.isDateInToday(selectedDate))
+                                    .accessibilityLabel("后一天")
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("football.home.dateSelector")
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
+                        .padding(.bottom, 10)
+                        .background(Color(uiColor: .systemGroupedBackground))
+                        Divider()
+                    }
+                    .background(Color(uiColor: .systemGroupedBackground))
+                    .accessibilityIdentifier("football.home.stickyHeader")
+                }
             }
         }
         .accessibilityIdentifier("football.home.scrollView")
-        .onScrollGeometryChange(for: CGFloat.self) { geometry in
-            geometry.contentOffset.y
-        } action: { oldOffset, newOffset in
-            let delta = newOffset - oldOffset
-            if delta > 2 {
-                setTabBarHiddenFromScroll(true)
-            } else if delta < -2 {
-                setTabBarHiddenFromScroll(false)
-            }
-        }
         .refreshable {
             await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
         }
