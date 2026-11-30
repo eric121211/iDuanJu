@@ -1288,14 +1288,16 @@ struct FootballMatchDetailView: View {
                 .accessibilityLabel("返回赛事首页")
                 .accessibilityIdentifier("football.detail.back")
                 Spacer(minLength: 8)
-                if isScoreHeaderCompact {
-                    compactScoreHeader
-                        .frame(maxWidth: .infinity)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
+                compactScoreHeader
+                    .frame(maxWidth: .infinity)
+                    // Keep the inset's geometry constant. Inserting/removing the
+                    // score view must not resize the scroll viewport and feed back
+                    // into the offset observer that controls this same view.
+                    .opacity(isScoreHeaderCompact ? 1 : 0)
+                    .accessibilityHidden(!isScoreHeaderCompact)
             }
             .padding(.horizontal, 16)
-            .frame(minHeight: 44)
+            .frame(height: 60)
             .background(.ultraThinMaterial)
             .zIndex(2)
         }
@@ -1714,6 +1716,7 @@ struct FootballMatchDetailView: View {
             RoundedRectangle(cornerRadius: 15, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("football.scoreHeader.compact")
     }
 
