@@ -1227,6 +1227,7 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceSeries: HGSeries?
     @State private var liveSourceDetail: HGSeriesDetail?
     @State private var liveSourceLoading = false
+    @State private var liveSourceRequestID: UUID?
     @State private var liveSourceError: String?
     @State private var selectedDetailTab: FootballDetailTab = .matchData
     @State private var isScoreHeaderCompact = false
@@ -1323,9 +1324,13 @@ struct FootballMatchDetailView: View {
         }
         .onDisappear {
             scheduler.stop()
+            cancelLiveSourceRequest()
             store.cancelDetail(eventID: currentMatch.providerEventID)
         }
-        .onChange(of: scenePhase) { scheduler.setForeground($0 == .active) }
+        .onChange(of: scenePhase) {
+            scheduler.setForeground($0 == .active)
+            if $0 != .active { cancelLiveSourceRequest() }
+        }
         .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(scenePhase == .active)") {
             await loadDetail(force: false)
             while !Task.isCancelled, scenePhase == .active,
@@ -1642,12 +1647,20 @@ struct FootballMatchDetailView: View {
             liveSourceError = nil
             if Date().timeIntervalSince(cached.savedAt) < FootballLivePluginBridge.cacheLifetime { return }
         }
+        let requestID = UUID()
+        liveSourceRequestID = requestID
         liveSourceLoading = true
         liveSourceError = nil
-        defer { liveSourceLoading = false }
+        defer {
+            if liveSourceRequestID == requestID {
+                liveSourceRequestID = nil
+                liveSourceLoading = false
+            }
+        }
         do {
             let result = try await FootballLivePluginBridge.fetchDetail(for: currentMatch, forceRefresh: force)
             try Task.checkCancellation()
+            guard liveSourceRequestID == requestID else { return }
             liveSourceSeries = result.series
             liveSourceDetail = result.detail
             // 播放器会走 Catalog.detail，写入后点线路不再重复请求插件。
@@ -1655,8 +1668,14 @@ struct FootballMatchDetailView: View {
         } catch is CancellationError {
             return
         } catch {
+            guard liveSourceRequestID == requestID else { return }
             liveSourceError = error.localizedDescription
         }
+    }
+
+    private func cancelLiveSourceRequest() {
+        liveSourceRequestID = nil
+        liveSourceLoading = false
     }
 
     private var scoreHeader: some View {
