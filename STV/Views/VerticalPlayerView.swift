@@ -2513,7 +2513,8 @@ private struct FootballLivePlayerInfoView: View {
     private var statisticsSection: some View {
         let home = homeTeamDetail?.statistics ?? []
         let away = awayTeamDetail?.statistics ?? []
-        let names = Array(NSOrderedSet(array: home.map(\.name) + away.map(\.name))) as? [String] ?? []
+        var names = home.map(\.name)
+        for name in away.map(\.name) where !names.contains(name) { names.append(name) }
         return VStack(alignment: .leading, spacing: 12) {
             sectionHeading("技术统计", subtitle: "主客队数据对比")
             if names.isEmpty {
