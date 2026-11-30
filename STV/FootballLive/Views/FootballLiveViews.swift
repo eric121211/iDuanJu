@@ -718,14 +718,6 @@ private struct FootballMatchCard: View {
         match.events.filter { $0.kind == .redCard && $0.teamID == team.id }.count
     }
 
-    private var kickoffLabel: String {
-        FootballLiveDateFormatter.string(
-            from: match.kickoffAt,
-            pattern: "MM-dd HH:mm",
-            timeZone: .autoupdatingCurrent
-        ) ?? "开赛时间待定"
-    }
-
     var body: some View {
         VStack(spacing: 10) {
             competitionHeader
@@ -754,9 +746,8 @@ private struct FootballMatchCard: View {
                         }
                         .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(.primary)
-                        Text(statusText(match))
+                        Text(scoreStatusText(match))
                             .font(.caption.weight(.bold))
-                            .monospacedDigit()
                             .foregroundStyle(statusColor)
                     }
                 }
@@ -766,19 +757,6 @@ private struct FootballMatchCard: View {
             }
             .padding(.vertical, 2)
 
-            HStack(spacing: 5) {
-                Image(systemName: "clock")
-                Text(kickoffLabel)
-                if let venue = match.venueName, !venue.isEmpty {
-                    Text("·")
-                    Image(systemName: "mappin")
-                    Text([venue, match.venueCity].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            .font(.caption2)
-            .foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
@@ -896,10 +874,28 @@ private struct FootballMatchCard: View {
 
     private func competitionStatusText(_ match: FootballLiveMatch) -> String {
         switch match.state {
-        case .live: "进行中"
+        case .scheduled:
+            return FootballLiveDateFormatter.string(
+                from: match.kickoffAt,
+                pattern: "HH:mm",
+                timeZone: .autoupdatingCurrent
+            ) ?? "待定"
+        case .live, .extraTime, .penalties:
+            return match.displayClock ?? statusText(match)
+        case .halftime:
+            return "中场休息"
+        default:
+            return statusText(match)
+        }
+    }
+
+    private func scoreStatusText(_ match: FootballLiveMatch) -> String {
+        switch match.state {
+        case .live: "直播中"
         case .halftime: "中场休息"
         case .extraTime: "加时赛"
         case .penalties: "点球大战"
+        case .finished: "全场结束"
         default: statusText(match)
         }
     }
