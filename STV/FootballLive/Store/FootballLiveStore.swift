@@ -4,7 +4,50 @@ import Foundation
 @MainActor
 final class FootballLiveStore: ObservableObject {
     /// Shared ESPN snapshot for match center, detail and live playback.
-    static let shared = FootballLiveStore()
+    static let shared = FootballLiveStore(service: Self.makeSharedService())
+
+    private static func makeSharedService() -> ESPNFootballService {
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-football-ui-test-fixture") {
+            return ESPNFootballService(provider: FootballLiveUITestFixtureProvider())
+        }
+#endif
+        return ESPNFootballService()
+    }
+
+#if DEBUG
+    /// Deterministic scoreboard data for UI tests; never used in normal app launches.
+    private struct FootballLiveUITestFixtureProvider: FootballLiveScoreboardProviding {
+        func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
+            guard leagueSlug == "eng.1" else { return [] }
+            let now = Date()
+            return [
+                FootballLiveMatch(
+                    id: "espn:401879227", providerID: "espn", providerEventID: "401879227",
+                    leagueSlug: "eng.1",
+                    competition: FootballLiveCompetition(
+                        id: "eng.1", name: "Premier League", abbreviation: "EPL",
+                        logoURL: nil, seasonYear: Calendar.current.component(.year, from: now)
+                    ),
+                    kickoffAt: now,
+                    homeTeam: FootballLiveTeam(
+                        id: "fixture-home", name: "Northbridge FC", shortName: "Northbridge",
+                        abbreviation: "NBR", logoURL: nil
+                    ),
+                    awayTeam: FootballLiveTeam(
+                        id: "fixture-away", name: "Riverside United", shortName: "Riverside",
+                        abbreviation: "RSU", logoURL: nil
+                    ),
+                    homeScore: 1, awayScore: 0, state: .live,
+                    periodNumber: 2, period: .secondHalf, elapsedSeconds: 2_700,
+                    displayClock: "45′", events: [], homeStatistics: [], awayStatistics: [],
+                    venueName: "Test Stadium", venueCity: "London", rawStatus: "In Progress",
+                    sourceUpdatedAt: now, receivedAt: now
+                )
+            ]
+        }
+    }
+#endif
 
     @Published private(set) var matches: [FootballLiveMatch] = []
     @Published private(set) var matchDetails: [String: FootballLiveMatchDetail] = [:]
@@ -154,8 +197,13 @@ final class FootballLiveStore: ObservableObject {
     /// Refresh only one fixture without replacing the match-center's selected league query.
     func refreshMatch(leagueSlug: String, eventID: String, date: Date? = nil) async {
         guard ESPNFootballProvider.isValidLeagueSlug(leagueSlug), ESPNFootballProvider.isValidEventID(eventID) else { return }
+        // A player refresh belongs to the query that was active when it started.
+        // If the user changes league/date while ESPN is responding, discard the stale response.
+        let requestGeneration = generation
+        let requestCacheKey = activeCacheKey
         do {
             let fetched = try await service.fetchScoreboards(leagueSlugs: [leagueSlug], date: date)
+            guard generation == requestGeneration, activeCacheKey == requestCacheKey else { return }
             guard let incoming = fetched.first(where: { $0.providerEventID == eventID }) else { return }
             let previous = match(id: incoming.id).map { [$0] } ?? []
             let updated = Self.recordingFinishObservation([incoming], previous: previous, known: finishObservations).first ?? incoming
@@ -168,11 +216,11 @@ final class FootballLiveStore: ObservableObject {
             let now = Date()
             lastReceivedAt = now
             isStale = false
-            if let activeCacheKey {
+            if let requestCacheKey {
                 await cache.write(
                     matches: matches,
                     providerID: providerID,
-                    cacheKey: activeCacheKey,
+                    cacheKey: requestCacheKey,
                     ttl: Self.cacheTTL(for: matches),
                     now: now
                 )
