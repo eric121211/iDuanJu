@@ -31,9 +31,13 @@ final class FootballLiveUITests: XCTestCase {
             homeScroll.swipeUp()
             XCTAssertFalse(homeTitle.isHittable,
                            "首页上滑后标题区应随内容滚出视口，而不是挤压/重置列表")
+            XCTAssertFalse(app.buttons["tab.4"].waitForExistence(timeout: 2),
+                           "首页上滑时底部悬浮导航栏应同步隐藏")
             homeScroll.swipeDown()
             XCTAssertTrue(homeTitle.isHittable,
                           "首页下滑回顶后标题区应重新出现")
+            XCTAssertTrue(app.buttons["tab.4"].waitForExistence(timeout: 3),
+                          "首页下滑时底部悬浮导航栏应同步恢复")
         }
 
         // Existing root tabs remain present and retain their original indices.
