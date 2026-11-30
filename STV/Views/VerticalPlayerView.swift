@@ -216,6 +216,8 @@ struct PlayerScreen: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityIdentifier("player.football.livePage")
+                // Keep the football player dark without changing drama, TVBox or other live players.
+                .modifier(PlayerColorSchemeScope(forceDark: true))
             } else {
                 HStack(spacing: 0) {
                     playerViewport
@@ -227,9 +229,6 @@ struct PlayerScreen: View {
                 }
             }
         }
-        // The complete player surface (video HUD, controls, overlays and match information)
-        // stays dark regardless of the device appearance setting.
-        .modifier(PlayerColorSchemeScope(forceDark: true))
         .background(Color.black.ignoresSafeArea())
         .background(InteractivePopEnabler())
         .toolbar(.hidden, for: .navigationBar)
