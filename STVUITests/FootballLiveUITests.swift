@@ -21,10 +21,10 @@ final class FootballLiveUITests: XCTestCase {
         // League/title content scrolls away; status and date controls stay pinned.
         let homeScroll = app.scrollViews["football.home.scrollView"]
         XCTAssertTrue(homeScroll.waitForExistence(timeout: 8))
-        let homeTitle = app.staticTexts["football.home.title"]
+        let homeTitle = app.descendants(matching: .any)["football.home.title"]
         XCTAssertTrue(homeTitle.waitForExistence(timeout: 5))
-        let stickyHeader = app.otherElements["football.home.stickyHeader"]
-        let statusFilters = app.scrollViews["football.home.statusFilters"]
+        let stickyHeader = app.descendants(matching: .any)["football.home.stickyHeader"]
+        let statusFilters = app.descendants(matching: .any)["football.home.statusFilters"]
         let dateSelector = app.buttons["football.home.dateButton"]
         let firstMatch = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "football.matchCard.")
