@@ -1093,23 +1093,55 @@ private struct FootballLiveLineSelectionView: View {
     }
 
     private var matchSummary: some View {
-        VStack(spacing: 12) {
-            Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name))
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            HStack(spacing: 8) {
+        VStack(spacing: 16) {
+            HStack(spacing: 7) {
+                Image(systemName: "trophy.fill")
+                    .font(.caption2)
+                    .foregroundStyle(Color.accentColor)
+                Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                Text(statusLabel)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle([.live, .halftime, .extraTime, .penalties].contains(match.state) ? Color.red : Color.secondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(
+                        ([.live, .halftime, .extraTime, .penalties].contains(match.state) ? Color.red : Color.secondary).opacity(0.10),
+                        in: Capsule()
+                    )
+            }
+            HStack(alignment: .center, spacing: 8) {
                 teamSummary(match.homeTeam)
-                VStack(spacing: 4) {
+                VStack(spacing: 6) {
                     Text(match.state == .scheduled ? "VS" : "\(match.homeScore.map(String.init) ?? "–") : \(match.awayScore.map(String.init) ?? "–")")
-                        .font(.system(size: 25, weight: .bold, design: .rounded).monospacedDigit())
+                        .font(.system(size: 29, weight: .bold, design: .rounded).monospacedDigit())
+                        .minimumScaleFactor(0.8)
+                        .lineLimit(1)
                     Text(match.displayClock ?? statusLabel)
-                        .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle([.live, .halftime, .extraTime, .penalties].contains(match.state) ? Color.red : Color.secondary)
                 }
                 .frame(maxWidth: .infinity)
                 teamSummary(match.awayTeam)
             }
         }
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(18)
+        .background {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                .overlay(alignment: .top) {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.045))
+                        .frame(height: 3)
+                }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
+        }
     }
 
     private var statusLabel: String {
@@ -1129,16 +1161,16 @@ private struct FootballLiveLineSelectionView: View {
 
     @ViewBuilder
     private func teamSummary(_ team: FootballLiveTeam) -> some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
             if let url = team.logoURL {
                 AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: {
                     Image(systemName: "shield.fill").foregroundStyle(.tertiary)
-                }.frame(width: 42, height: 42)
+                }.frame(width: 50, height: 50)
             } else {
-                Image(systemName: "shield.fill").font(.title2).foregroundStyle(.tertiary).frame(width: 42, height: 42)
+                Image(systemName: "shield.fill").font(.system(size: 34)).foregroundStyle(.tertiary).frame(width: 50, height: 50)
             }
             Text(team.shortName ?? team.name)
-                .font(.caption.weight(.semibold)).lineLimit(2).multilineTextAlignment(.center)
+                .font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
     }
