@@ -1614,7 +1614,7 @@ struct FootballMatchDetailView: View {
     }
 
     private func loadLiveSources(force: Bool = false) async {
-        guard !liveSourceLoading else { return }
+        guard !liveSourceLoading || force else { return }
         switch liveSourceAvailability {
         case .notStarted, .kickoffUnknown, .postMatchExpired:
             liveSourceError = nil
