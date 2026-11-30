@@ -1521,6 +1521,11 @@ struct FootballMatchDetailView: View {
 
             if let detail {
                 let tabs = availableDetailTabs(for: detail)
+                let hasSupplementalInfo =
+                    !(detail.venueName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ||
+                    detail.attendance != nil ||
+                    !detail.officials.isEmpty
+
                 if !tabs.isEmpty {
                     Picker("比赛详情", selection: Binding(
                         get: { tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0] },
@@ -1534,38 +1539,39 @@ struct FootballMatchDetailView: View {
                     .accessibilityIdentifier("football.detailTabs")
 
                     VStack(alignment: .leading, spacing: 20) {
-                            let activeTab = tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]
-                            switch activeTab {
-                            case .matchData:
-                                let visibleEvents = detail.events.filter { $0.kind != .other }
-                                if !visibleEvents.isEmpty { eventsSection(visibleEvents) }
-                                if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
-                            case .commentary:
-                                commentarySection(detail.commentary.filter {
-                                    !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                })
-                            case .lineup:
-                                playersSection(detail.players, teams: detail.teamStatistics)
-                            }
-
-                            if let venue = detail.venueName {
-                                Label(venue, systemImage: "mappin.and.ellipse")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                            if let attendance = detail.attendance {
-                                Label("现场观众：\(attendance.formatted())", systemImage: "person.2")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                            if !detail.officials.isEmpty {
-                                Label("裁判：\(detail.officials.joined(separator: "、"))", systemImage: "person.fill")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
+                        let activeTab = tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]
+                        switch activeTab {
+                        case .matchData:
+                            let visibleEvents = detail.events.filter { $0.kind != .other }
+                            if !visibleEvents.isEmpty { eventsSection(visibleEvents) }
+                            if !detail.teamStatistics.isEmpty { statisticsSection(detail.teamStatistics) }
+                        case .commentary:
+                            commentarySection(detail.commentary.filter {
+                                !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            })
+                        case .lineup:
+                            playersSection(detail.players, teams: detail.teamStatistics)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 4)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
                     .accessibilityIdentifier("football.matchDataScroll")
-                } else {
+                } else if !hasSupplementalInfo {
                     emptyDetailCard("暂无可展示的比赛数据", subtitle: "技术统计、文字直播和球员数据将在接口返回有效内容时显示")
+                }
+
+                if let venue = detail.venueName,
+                   !venue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Label(venue, systemImage: "mappin.and.ellipse")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if let attendance = detail.attendance {
+                    Label("现场观众：\(attendance.formatted())", systemImage: "person.2")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if !detail.officials.isEmpty {
+                    Label("裁判：\(detail.officials.joined(separator: "、"))", systemImage: "person.fill")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
             } else if store.detailLoadingIDs.contains(currentMatch.providerEventID) {
                 ProgressView("正在加载比赛详情…")
