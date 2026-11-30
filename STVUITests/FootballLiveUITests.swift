@@ -3,6 +3,7 @@ import XCTest
 final class FootballLiveUITests: XCTestCase {
     func testFootballTabOpensIndependentScoresHome() {
         let app = XCUIApplication()
+        app.launchArguments.append("-football-ui-test-fixture")
         app.launch()
 
         let footballTab = app.buttons["tab.4"]
@@ -29,9 +30,9 @@ final class FootballLiveUITests: XCTestCase {
         let firstMatch = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "football.matchCard.")
         ).firstMatch
-        let hasMatch = firstMatch.waitForExistence(timeout: 15)
-        if hasMatch {
-            homeScroll.swipeUp()
+        XCTAssertTrue(firstMatch.waitForExistence(timeout: 5),
+                      "固定赛事 fixture 必须提供比赛卡片，核心交互不得因 ESPN 在线数据缺失而跳过")
+        homeScroll.swipeUp()
             XCTAssertFalse(homeTitle.isHittable,
                            "上滑后标题和联赛分类应自然滚出视口")
             XCTAssertTrue(statusFilters.isHittable,
@@ -45,9 +46,8 @@ final class FootballLiveUITests: XCTestCase {
             homeScroll.swipeDown()
             XCTAssertTrue(homeTitle.isHittable,
                           "只有向下滚动回顶部时标题和联赛分类才自然重新出现")
-            XCTAssertTrue(app.buttons["tab.4"].waitForExistence(timeout: 3),
-                          "首页下滑时底部导航栏应恢复")
-        }
+        XCTAssertTrue(app.buttons["tab.4"].waitForExistence(timeout: 3),
+                      "首页下滑时底部导航栏应恢复")
 
         // Existing root tabs remain present and retain their original indices.
         XCTAssertTrue(app.buttons["tab.0"].exists)
@@ -59,8 +59,7 @@ final class FootballLiveUITests: XCTestCase {
                           "赛事入口应位于我的前面")
 
         // A pushed match detail must hide the custom root tab bar, then restore it on pop.
-        if hasMatch {
-            firstMatch.tap()
+        firstMatch.tap()
             XCTAssertTrue(app.buttons["football.detail.back"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.staticTexts["football.detail.navigationTitle"].waitForExistence(timeout: 5),
                           "详情页顶部应显示当前联赛标题")
@@ -79,8 +78,7 @@ final class FootballLiveUITests: XCTestCase {
                            "下滑回到顶部后应恢复完整比分卡片并隐藏精简卡片")
 
             app.buttons["football.detail.back"].tap()
-            XCTAssertTrue(app.buttons["tab.4"].waitForExistence(timeout: 5),
-                          "返回赛事列表后应恢复底部导航栏")
-        }
+        XCTAssertTrue(app.buttons["tab.4"].waitForExistence(timeout: 5),
+                      "返回赛事列表后应恢复底部导航栏")
     }
 }
