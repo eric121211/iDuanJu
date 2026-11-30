@@ -485,7 +485,7 @@ struct SpeedPopover: View {
 
     static let portraitSteps: [Double] = [0.5, 0.75, 1, 1.25, 1.5, 2, 3]
     private var allSteps: [Double] { PlaybackCoordinator.rateSteps.filter { $0 <= maxRate + 0.001 } }
-    private var presets: [Double] { [0.75, 1.0, 1.25, 1.5, 2.0, 3.0].filter { $0 <= maxRate + 0.001 } }
+    private var presets: [Double] { [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0].filter { $0 <= maxRate + 0.001 } }
     private var currentIndex: Int {
         allSteps.enumerated().min(by: { abs($0.element - current) < abs($1.element - current) })?.offset ?? 0
     }
