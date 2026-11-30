@@ -45,6 +45,8 @@ struct PlayerScreen: View {
     @StateObject private var co: PlaybackCoordinator
     @State private var seasons: [HGSeries] = []
     @ObservedObject private var danmaku = DanmakuSettings.shared
+    @ObservedObject private var footballStore = FootballLiveStore.shared
+    @Environment(\.scenePhase) private var scenePhase
     /// 画面铺满 (aspectFill) vs 完整自适应 (aspect) — hongguo-open-player fitMode.
     @AppStorage("stv.player.fill") private var fillScreen = false
     /// Technical info strip (⋯ → 技术信息).
@@ -98,14 +100,14 @@ struct PlayerScreen: View {
     private var isFootballLive: Bool { footballMatch != nil && co.isLive && suppliedDetail == nil }
 
     private var footballScoreline: String {
-        guard let match = footballMatch else { return series.title }
-        let score: String
-        if let home = match.homeScore, let away = match.awayScore {
-            score = "\(home) : \(away)"
-        } else {
-            score = "VS"
+        if let snapshot = footballMatchData {
+            let latest = footballStore.match(id: snapshot.id) ?? snapshot
+            let score = latest.homeScore.map(String.init).flatMap { home in latest.awayScore.map { "\\(home) : \\($0)" } } ?? "VS"
+            return "\\(latest.homeTeam.name)  \\(score)  \\(latest.awayTeam.name)"
         }
-        return "\(match.home.name)  \(score)  \(match.away.name)"
+        guard let match = footballMatch else { return series.title }
+        let score = match.homeScore.map(String.init).flatMap { home in match.awayScore.map { "\\(home) : \\($0)" } } ?? "VS"
+        return "\\(match.home.name)  \\(score)  \\(match.away.name)"
     }
 
     @ViewBuilder
@@ -237,6 +239,31 @@ struct PlayerScreen: View {
         .compatOnChange(of: aspect < 1) { isPortrait in
             OrientationGate.applyVideoOrientation(isPortrait: isPortrait)
         }
+        .task(id: "football-player:\\(footballMatchData?.id ?? "none"):\\(scenePhase == .active)") {
+            guard let initial = footballMatchData, let slug = initial.leagueSlug, scenePhase == .active else { return }
+            let eventID = initial.providerEventID
+            let date: Date? = {
+                guard let kickoff = initial.kickoffAt else { return nil }
+                let parts = Calendar.current.dateComponents([.year, .month, .day], from: kickoff)
+                var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(secondsFromGMT: 0)!
+                return utc.date(from: parts)
+            }()
+            await footballStore.loadDetail(leagueSlug: slug, eventID: eventID)
+            var secondsSinceDetailRefresh = 0
+            while !Task.isCancelled, scenePhase == .active {
+                let latestState = footballStore.match(id: initial.id)?.state ?? initial.state
+                if [.finished, .postponed, .cancelled].contains(latestState) { break }
+                do { try await Task.sleep(nanoseconds: 20_000_000_000) } catch { break }
+                guard !Task.isCancelled, scenePhase == .active else { break }
+                await footballStore.refreshMatch(leagueSlug: slug, eventID: eventID, date: date)
+                secondsSinceDetailRefresh += 20
+                let refreshedState = footballStore.match(id: initial.id)?.state ?? latestState
+                if let interval = FootballLiveScheduler.detailRefreshInterval(for: refreshedState), secondsSinceDetailRefresh >= Int(interval) {
+                    await footballStore.loadDetail(leagueSlug: slug, eventID: eventID, forceRefresh: true)
+                    secondsSinceDetailRefresh = 0
+                }
+            }
+        }
         .task { await screenshotHooks() }
         .task(id: lastInteraction) {
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
@@ -318,7 +345,7 @@ struct PlayerScreen: View {
         
         .compatOnChange(of: landscape) { l in if !l { locked = false }; panel = nil }
         .sheet(item: $verifyTarget) { t in SiteVerifySheet(target: t) { if let c = co.current { co.activate(c) } } }
-        .stvLocalColorScheme(.dark)
+        .modifier(PlayerColorSchemeScope(forceDark: !isFootballLive))
     }
 
     private var playerViewport: some View {
@@ -2255,6 +2282,13 @@ private struct ChromeFade: ViewModifier {
 }
 
 
+private struct PlayerColorSchemeScope: ViewModifier {
+    let forceDark: Bool
+    func body(content: Content) -> some View {
+        if forceDark { content.stvLocalColorScheme(.dark) } else { content }
+    }
+}
+
 /// Football-only information panel rendered below the shared video viewport in portrait.
 /// It consumes the existing ESPN detail payload and deliberately omits unavailable fields.
 private struct FootballLivePlayerInfoView: View {
@@ -2269,11 +2303,14 @@ private struct FootballLivePlayerInfoView: View {
     let match: FootballLiveMatch
     let detail: FootballLiveMatchDetail?
     @State private var selectedTab: Tab = .overview
+    @ObservedObject private var store = FootballLiveStore.shared
+    private var currentMatch: FootballLiveMatch { store.match(id: match.id) ?? match }
+    private var currentDetail: FootballLiveMatchDetail? { store.matchDetails[currentMatch.providerEventID] ?? detail }
 
     private var availableTabs: [Tab] {
         var tabs: [Tab] = [.overview]
-        guard let detail else { return tabs }
-        if !detail.players.isEmpty || detail.teamStatistics.contains(where: { !($0.formation?.isEmpty ?? true) }) {
+        guard let detail = currentDetail else { return tabs }
+        if !currentDetail.players.isEmpty || detail.teamStatistics.contains(where: { !($0.formation?.isEmpty ?? true) }) {
             tabs.append(.lineup)
         }
         if detail.events.contains(where: { $0.kind != .other }) { tabs.append(.events) }
@@ -2289,11 +2326,11 @@ private struct FootballLivePlayerInfoView: View {
     }
 
     private var homeTeamDetail: FootballLiveTeamDetail? {
-        detail?.teamStatistics.first { $0.teamID == match.homeTeam.id }
+        currentDetail?.teamStatistics.first { $0.teamID == currentMatch.homeTeam.id }
     }
 
     private var awayTeamDetail: FootballLiveTeamDetail? {
-        detail?.teamStatistics.first { $0.teamID == match.awayTeam.id }
+        detail?.teamStatistics.first { $0.teamID == currentMatch.awayTeam.id }
     }
 
     private var sortedEvents: [FootballLiveEvent] {
@@ -2355,15 +2392,15 @@ private struct FootballLivePlayerInfoView: View {
                  : "比赛信息")
                 .font(.headline.weight(.bold))
                 .frame(maxWidth: .infinity, alignment: .leading)
-            infoRow("赛事", value: match.competition.name, symbol: "trophy")
-            if let kickoff = FootballLiveDateFormatter.string(from: match.kickoffAt, dateStyle: .medium, timeStyle: .short) {
+            infoRow("赛事", value: currentMatch.competition.name, symbol: "trophy")
+            if let kickoff = FootballLiveDateFormatter.string(from: currentMatch.kickoffAt, dateStyle: .medium, timeStyle: .short) {
                 infoRow("开球时间", value: kickoff, symbol: "calendar")
             }
-            let venue = detail?.venueName ?? match.venueName
+            let venue = detail?.venueName ?? currentMatch.venueName
             if let venue, !venue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 infoRow("球场", value: venue, symbol: "mappin.and.ellipse")
             }
-            if let city = match.venueCity, !city.isEmpty {
+            if let city = currentMatch.venueCity, !city.isEmpty {
                 infoRow("城市", value: city, symbol: "location")
             }
             if let attendance = detail?.attendance {
@@ -2443,9 +2480,18 @@ private struct FootballLivePlayerInfoView: View {
     private var lineupSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeading("球队阵容", subtitle: "仅展示 ESPN 返回的球员与阵型")
+            let homeStarters = (currentDetail?.players ?? []).filter { $0.teamID == currentMatch.homeTeam.id && $0.isStarter == true }
+            let awayStarters = (currentDetail?.players ?? []).filter { $0.teamID == currentMatch.awayTeam.id && $0.isStarter == true }
+            if !homeStarters.isEmpty, !awayStarters.isEmpty,
+               let homeFormation = homeTeamDetail?.formation, let awayFormation = awayTeamDetail?.formation,
+               FootballLiveFormation.lineCounts(homeFormation) != nil, FootballLiveFormation.lineCounts(awayFormation) != nil {
+                FootballLiveFormationPitch(homeTeam: currentMatch.homeTeam, awayTeam: currentMatch.awayTeam,
+                    homeFormation: homeFormation, awayFormation: awayFormation,
+                    homePlayers: homeStarters, awayPlayers: awayStarters).frame(height: 250)
+            }
             HStack(alignment: .top, spacing: 10) {
-                lineupColumn(match.homeTeam, teamDetail: homeTeamDetail)
-                lineupColumn(match.awayTeam, teamDetail: awayTeamDetail)
+                lineupColumn(currentMatch.homeTeam, teamDetail: homeTeamDetail)
+                lineupColumn(currentMatch.awayTeam, teamDetail: awayTeamDetail)
             }
         }
         .padding(15)
@@ -2600,6 +2646,56 @@ private struct FootballLivePlayerInfoView: View {
         case .redCard: .red
         case .goal, .penalty, .ownGoal: .green
         case .substitution, .stoppageTime, .other: .secondary
+        }
+    }
+}
+
+
+/// Player-page pitch using the same ESPN formationPlace slots and strict formation validation as match detail.
+private struct FootballLiveFormationPitch: View {
+    let homeTeam: FootballLiveTeam; let awayTeam: FootballLiveTeam
+    let homeFormation: String; let awayFormation: String
+    let homePlayers: [FootballLivePlayerDetail]; let awayPlayers: [FootballLivePlayerDetail]
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            ZStack {
+                RoundedRectangle(cornerRadius: 16).fill(Color(red: 0.10, green: 0.39, blue: 0.25))
+                ForEach(0..<8, id: \\.self) { stripe in
+                    Rectangle().fill(Color.white.opacity(stripe.isMultiple(of: 2) ? 0.035 : 0.012))
+                        .frame(width: size.width / 8, height: size.height)
+                        .position(x: size.width * (CGFloat(stripe) + 0.5) / 8, y: size.height / 2)
+                }
+                RoundedRectangle(cornerRadius: 1).stroke(Color.white.opacity(0.48), lineWidth: 1).padding(9)
+                Rectangle().fill(Color.white.opacity(0.48)).frame(width: 1)
+                Circle().stroke(Color.white.opacity(0.48), lineWidth: 1).frame(width: size.height * 0.28)
+                ForEach(Array(markers(homePlayers, formation: homeFormation, isHome: true, size: size).enumerated()), id: \\.offset) { item in marker(item.element.player, home: true).position(item.element.point) }
+                ForEach(Array(markers(awayPlayers, formation: awayFormation, isHome: false, size: size).enumerated()), id: \\.offset) { item in marker(item.element.player, home: false).position(item.element.point) }
+                VStack { HStack { teamLabel(homeTeam, formation: homeFormation); Spacer(); teamLabel(awayTeam, formation: awayFormation) }; Spacer() }.padding(10)
+            }.clipShape(RoundedRectangle(cornerRadius: 16))
+        }
+    }
+    private func teamLabel(_ team: FootballLiveTeam, formation: String) -> some View {
+        Text("\\(team.shortName ?? team.name)  \\(formation)").font(.system(size: 9, weight: .bold)).foregroundStyle(.white).lineLimit(1).padding(5).background(.black.opacity(0.32), in: Capsule())
+    }
+    private func marker(_ player: FootballLivePlayerDetail, home: Bool) -> some View {
+        VStack(spacing: 1) {
+            Text(player.jersey ?? "•").font(.system(size: 9, weight: .bold, design: .rounded)).foregroundStyle(.white).frame(width: 21, height: 21).background(home ? Color.blue : Color.red, in: Circle()).overlay(Circle().strokeBorder(.white.opacity(0.9), lineWidth: 0.8))
+            Text(player.name).font(.system(size: 7, weight: .semibold)).foregroundStyle(.white).lineLimit(1).frame(width: 48).shadow(color: .black, radius: 2)
+        }
+    }
+    private func markers(_ players: [FootballLivePlayerDetail], formation: String, isHome: Bool, size: CGSize) -> [(player: FootballLivePlayerDetail, point: CGPoint)] {
+        guard let counts = FootballLiveFormation.lineCounts(formation) else { return [] }
+        let total = counts.count + 1, x0: CGFloat = isHome ? 0.11 : 0.89, x1: CGFloat = isHome ? 0.42 : 0.58
+        return (0..<total).flatMap { line in
+            let lower = line == 0 ? 1 : 2 + counts.prefix(line - 1).reduce(0, +)
+            let upper = line == 0 ? 1 : 1 + counts.prefix(line).reduce(0, +)
+            let members = players.filter { guard let place = $0.formationPlace else { return false }; return (lower...upper).contains(place) }.sorted { ($0.formationPlace ?? 99) < ($1.formationPlace ?? 99) }
+            return members.enumerated().map { index, player in
+                let y = members.count == 1 ? 0.5 : CGFloat(index + 1) / CGFloat(members.count + 1)
+                let x = x0 + (x1 - x0) * CGFloat(line) / CGFloat(max(total - 1, 1))
+                return (player, CGPoint(x: size.width * x, y: 44 + (size.height - 54) * y))
+            }
         }
     }
 }
