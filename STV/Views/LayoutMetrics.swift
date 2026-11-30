@@ -21,6 +21,13 @@ struct LayoutMetrics: Equatable {
     var isLandscape: Bool { width > height }
     var useRail: Bool { width >= 840 }
 
+    /// Horizontal inset shared by music pages and other full-width surfaces.
+    var pagePadding: CGFloat {
+        if width >= 840 { return 32 }
+        if width >= 600 { return 24 }
+        return 16
+    }
+
     /// Portrait poster grid columns (home, category, manga, TVBox, library, novel, search).
     var posterCols: Int {
         if width >= 1100 { return 6 }

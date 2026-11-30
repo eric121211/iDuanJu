@@ -109,6 +109,129 @@ struct PlayerScreen: View {
                 let full = geo.size
                 let area = videoArea(full)
                 let rect = videoRect(area)
+                playerScene(full: full, area: area, rect: rect, ins: ins)
+                .frame(width: full.width, height: full.height)
+            }
+            // GeometryReader can receive an unspecified width from the iPad drawer HStack.
+            // Keep the player viewport at the available width when the drawer is absent.
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea()
+        }
+        if canShowPadSplit && padDrawerOpen {
+            padSplitDrawer
+                .frame(width: 340)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+        }
+        }
+        .background(Color.black.ignoresSafeArea())
+        .background(InteractivePopEnabler())
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .statusBarHidden(landscape || !controlsVisible || panel == .danmaku)
+        .persistentSystemOverlays(.hidden)
+        .task(id: co.current) {
+            guard !series.source.isLongVideo, suppliedDetail == nil, co.autoNextDrama,
+                  let cur = co.current, let d = co.detail, !co.episodes.isEmpty,
+                  cur >= co.episodes.count - 2, nextDramaPick == nil else { return }
+            let watched = Set(library.continueWatching.map(\.series.seriesId))
+            nextDramaPick = await NextDramaRecommender.shared.pickNextDrama(current: d, seasons: seasons, watched: watched)
+        }
+        .task {
+            // Portrait videos lock portrait. Landscape videos retain the current orientation until
+            // the user explicitly taps the fullscreen control.
+            OrientationGate.applyVideoOrientation(isPortrait: aspect < 1)
+            co.start()
+            if co.current == nil { await load() }
+        }
+        .compatOnChange(of: aspect < 1) { isPortrait in
+            OrientationGate.applyVideoOrientation(isPortrait: isPortrait)
+        }
+        .task { await screenshotHooks() }
+        .task(id: lastInteraction) {
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard !noAutoHide, !co.paused || locked else { return }
+            withAnimation(.easeOut(duration: 0.2)) { showChrome = false }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            co.didEnterBackground()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            co.willEnterForeground()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            co.didBecomeActive()
+            flashChrome()
+        }
+        .dsDialog("画中画暂不可用", isPresented: Binding(get: { co.pipError != nil }, set: { if !$0 { co.pipError = nil } }), message: co.pipError) {
+            [.primary("好") { co.pipError = nil }]
+        }
+        .onAppear {
+            StatusBarGate.shared.setHidden(landscape || !controlsVisible || panel == .danmaku, animated: false)
+        }
+        .compatOnChange(of: landscape || !controlsVisible || panel == .danmaku) { hideBar in
+            StatusBarGate.shared.setHidden(hideBar)
+        }
+        .onDisappear {
+            StatusBarGate.shared.setHidden(false)
+            co.teardown()
+            adjuster.restoreBrightness()
+            OrientationGate.unlock()
+        }
+        .compatOnChange(of: co.notice) { text in
+            guard let text else { return }
+            showOSD(text)
+            co.notice = nil
+        }
+        .compatOnChange(of: co.current) { new in
+            scrubbing = false
+            if let new, co.channelList, co.episodes.indices.contains(new) {
+                LiveHooks.remember(co.episodes[new], in: series)
+                showOSD("\(new + 1)  \(co.episodes[new].title)")
+                return
+            }
+            if new != nil {
+                centerSuppressed = true
+                if co.lastAdvanceWasAuto {
+                    withAnimation(.easeOut(duration: 0.2)) { showChrome = false }
+                } else if showChrome {
+                    rearmAutoHide()
+                }
+            }
+        }
+        .compatOnChange(of: co.readyIndex) { index in
+            guard index != nil else { return }
+            showLoadingSpinner = false
+            if showChrome && !co.lastAdvanceWasAuto { rearmAutoHide() }
+        }
+        .task(id: co.readyIndex) {
+            guard let idx = co.readyIndex else {
+                revealedIndex = nil
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(90))
+            guard !Task.isCancelled, co.readyIndex == idx else { return }
+            revealedIndex = idx
+            releaseHeldIfSettled()
+        }
+        .task(id: "\(co.current ?? -1)|\(co.readyIndex ?? -1)|\(co.current.flatMap { co.errors[$0] } != nil)") {
+            guard let cur = co.current, co.readyIndex != cur, co.errors[cur] == nil else {
+                showLoadingSpinner = false
+                return
+            }
+            showLoadingSpinner = false
+            try? await Task.sleep(for: .milliseconds(280))
+            if !Task.isCancelled, co.current == cur, co.readyIndex != cur, co.errors[cur] == nil {
+                showLoadingSpinner = true
+            }
+        }
+        
+        .compatOnChange(of: landscape) { l in if !l { locked = false }; panel = nil }
+        .sheet(item: $verifyTarget) { t in SiteVerifySheet(target: t) { if let c = co.current { co.activate(c) } } }
+        .stvLocalColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private func playerScene(full: CGSize, area: CGRect, rect: CGRect, ins: EdgeInsets) -> some View {
                 ZStack(alignment: .topLeading) {
                     Color.black
                     // A single in-window layer remains the PiP source across paging, rotation and buffering.
@@ -271,124 +394,6 @@ struct PlayerScreen: View {
                         .position(x: full.width - 58 - ins.trailing, y: ins.top + 32)
                     }
                 }
-                .frame(width: full.width, height: full.height)
-            }
-            // GeometryReader can receive an unspecified width from the iPad drawer HStack.
-            // Keep the player viewport at the available width when the drawer is absent.
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ignoresSafeArea()
-        }
-        if canShowPadSplit && padDrawerOpen {
-            padSplitDrawer
-                .frame(width: 340)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-        }
-        }
-        .background(Color.black.ignoresSafeArea())
-        .background(InteractivePopEnabler())
-        .toolbar(.hidden, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
-        .statusBarHidden(landscape || !controlsVisible || panel == .danmaku)
-        .persistentSystemOverlays(.hidden)
-        .task(id: co.current) {
-            guard !series.source.isLongVideo, suppliedDetail == nil, co.autoNextDrama,
-                  let cur = co.current, let d = co.detail, !co.episodes.isEmpty,
-                  cur >= co.episodes.count - 2, nextDramaPick == nil else { return }
-            let watched = Set(library.continueWatching.map(\.series.seriesId))
-            nextDramaPick = await NextDramaRecommender.shared.pickNextDrama(current: d, seasons: seasons, watched: watched)
-        }
-        .task {
-            // Portrait videos lock portrait. Landscape videos retain the current orientation until
-            // the user explicitly taps the fullscreen control.
-            OrientationGate.applyVideoOrientation(isPortrait: aspect < 1)
-            co.start()
-            if co.current == nil { await load() }
-        }
-        .compatOnChange(of: aspect < 1) { isPortrait in
-            OrientationGate.applyVideoOrientation(isPortrait: isPortrait)
-        }
-        .task { await screenshotHooks() }
-        .task(id: lastInteraction) {
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            guard !noAutoHide, !co.paused || locked else { return }
-            withAnimation(.easeOut(duration: 0.2)) { showChrome = false }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-            co.didEnterBackground()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-            co.willEnterForeground()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            co.didBecomeActive()
-            flashChrome()
-        }
-        .dsDialog("画中画暂不可用", isPresented: Binding(get: { co.pipError != nil }, set: { if !$0 { co.pipError = nil } }), message: co.pipError) {
-            [.primary("好") { co.pipError = nil }]
-        }
-        .onAppear {
-            StatusBarGate.shared.setHidden(landscape || !controlsVisible || panel == .danmaku, animated: false)
-        }
-        .compatOnChange(of: landscape || !controlsVisible || panel == .danmaku) { hideBar in
-            StatusBarGate.shared.setHidden(hideBar)
-        }
-        .onDisappear {
-            StatusBarGate.shared.setHidden(false)
-            co.teardown()
-            adjuster.restoreBrightness()
-            OrientationGate.unlock()
-        }
-        .compatOnChange(of: co.notice) { text in
-            guard let text else { return }
-            showOSD(text)
-            co.notice = nil
-        }
-        .compatOnChange(of: co.current) { new in
-            scrubbing = false
-            if let new, co.channelList, co.episodes.indices.contains(new) {
-                LiveHooks.remember(co.episodes[new], in: series)
-                showOSD("\(new + 1)  \(co.episodes[new].title)")
-                return
-            }
-            if new != nil {
-                centerSuppressed = true
-                if co.lastAdvanceWasAuto {
-                    withAnimation(.easeOut(duration: 0.2)) { showChrome = false }
-                } else if showChrome {
-                    rearmAutoHide()
-                }
-            }
-        }
-        .compatOnChange(of: co.readyIndex) { index in
-            guard index != nil else { return }
-            showLoadingSpinner = false
-            if showChrome && !co.lastAdvanceWasAuto { rearmAutoHide() }
-        }
-        .task(id: co.readyIndex) {
-            guard let idx = co.readyIndex else {
-                revealedIndex = nil
-                return
-            }
-            try? await Task.sleep(for: .milliseconds(90))
-            guard !Task.isCancelled, co.readyIndex == idx else { return }
-            revealedIndex = idx
-            releaseHeldIfSettled()
-        }
-        .task(id: "\(co.current ?? -1)|\(co.readyIndex ?? -1)|\(co.current.flatMap { co.errors[$0] } != nil)") {
-            guard let cur = co.current, co.readyIndex != cur, co.errors[cur] == nil else {
-                showLoadingSpinner = false
-                return
-            }
-            showLoadingSpinner = false
-            try? await Task.sleep(for: .milliseconds(280))
-            if !Task.isCancelled, co.current == cur, co.readyIndex != cur, co.errors[cur] == nil {
-                showLoadingSpinner = true
-            }
-        }
-        
-        .compatOnChange(of: landscape) { l in if !l { locked = false }; panel = nil }
-        .sheet(item: $verifyTarget) { t in SiteVerifySheet(target: t) { if let c = co.current { co.activate(c) } } }
-        .stvLocalColorScheme(.dark)
     }
 
     // MARK: Layers

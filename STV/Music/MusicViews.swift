@@ -13,7 +13,6 @@ struct MusicHomeView: View {
     var isRootTab: Bool = true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.layoutMetrics) private var layout
-    @Environment(\.railLeadingInset) private var railInset
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = MusicPlayerEngine.shared
@@ -62,12 +61,10 @@ struct MusicHomeView: View {
     var body: some View {
         ZStack(alignment: .top) {
             YMTheme.base(scheme)
-                .padding(.leading, -railInset)
                 .ignoresSafeArea()
             if let cover = player.currentTrack?.coverURL.nilIfEmpty ?? charts.first?.coverURLs.first {
                 MusicHomeAmbientBackdrop(coverURL: cover, isDark: scheme == .dark)
                     .equatable()
-                    .padding(.leading, -railInset)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             }

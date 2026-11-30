@@ -248,7 +248,7 @@ private struct NavSearchButton: View {
 /// Vertical floating glass navigation rail for Expanded iPad / Stage Manager widths (>= 840pt).
 struct GlassNavigationRail: View {
     @Binding var selection: Int
-    let items: [(String, String)]
+    let items: [RootTabView.TabItem]
     var searchTag: Int? = nil
     var onReselect: (Int) -> Void = { _ in }
     @Namespace private var ns
