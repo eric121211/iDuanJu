@@ -415,6 +415,33 @@ final class FootballLiveMapperTests: XCTestCase {
         )
     }
 
+    func testStreamRequestPolicyAllowsFinishedMatchWithinOneHourOfEstimatedFullTime() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let finished = makePolicyMatch(state: .finished, kickoff: now.addingTimeInterval(-2.5 * 60 * 60))
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: finished, now: now),
+            .allowed
+        )
+    }
+
+    func testStreamRequestPolicyBlocksMatchesMoreThanOneHourAfterEstimatedFullTime() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let finished = makePolicyMatch(state: .finished, kickoff: now.addingTimeInterval(-4 * 60 * 60))
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: finished, now: now),
+            .postMatchExpired
+        )
+    }
+
+    func testStreamRequestPolicyKeepsAllowingFinishedMatchWhenKickoffIsUnknown() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let finished = makePolicyMatch(state: .finished, kickoff: nil)
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: finished, now: now),
+            .allowed
+        )
+    }
+
     func testStreamRequestPolicyDoesNotGuessWhenKickoffIsUnknown() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let unknownKickoff = makePolicyMatch(state: .scheduled, kickoff: nil)

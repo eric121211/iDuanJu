@@ -1379,7 +1379,8 @@ struct FootballMatchDetailView: View {
                         .font(.caption2).foregroundStyle(.secondary)
                 }
                 Spacer()
-                if let sourceDetail = liveSourceDetail, !sourceDetail.lines.isEmpty {
+                if liveSourceAvailability == .allowed,
+                   let sourceDetail = liveSourceDetail, !sourceDetail.lines.isEmpty {
                     Text("\(sourceDetail.lines.count) 条可用")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
@@ -1408,6 +1409,9 @@ struct FootballMatchDetailView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             } else if liveSourceAvailability == .kickoffUnknown {
                 Label("开赛时间待确认，暂不请求线路", systemImage: "info.circle")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if liveSourceAvailability == .postMatchExpired {
+                Label("比赛结束 1 小时后不再请求线路", systemImage: "clock")
                     .font(.footnote).foregroundStyle(.secondary)
             } else if footballPlugin == nil {
                 Text("请先在插件中心安装「足球直播」插件")
@@ -1601,7 +1605,7 @@ struct FootballMatchDetailView: View {
     private func loadLiveSources(force: Bool = false) async {
         guard !liveSourceLoading else { return }
         switch liveSourceAvailability {
-        case .notStarted, .kickoffUnknown:
+        case .notStarted, .kickoffUnknown, .postMatchExpired:
             liveSourceError = nil
             liveSourceDetail = nil
             liveSourceSeries = nil
