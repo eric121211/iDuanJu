@@ -846,11 +846,11 @@ final class TVBoxEngineTests: XCTestCase {
         let cancelStarted = Date()
         XCTAssertThrowsError(try s.execute(NetRequest(url: at("/slow"), tag: tag))) { XCTAssertEqual(($0 as? URLError)?.code, .cancelled) }
         let cancelElapsed = Date().timeIntervalSince(cancelStarted)
-        print("[TVBoxNet] tagged cancel elapsed=\\(cancelElapsed)s")
+        print("[TVBoxNet] tagged cancel elapsed=\(cancelElapsed)s")
         let timeoutStarted = Date()
         XCTAssertThrowsError(try s.execute(NetRequest(url: at("/slow"), timeoutMs: 300))) { XCTAssertEqual(($0 as? URLError)?.code, .timedOut) }
         let timeoutElapsed = Date().timeIntervalSince(timeoutStarted)
-        print("[TVBoxNet] 300ms timeout elapsed=\\(timeoutElapsed)s")
+        print("[TVBoxNet] 300ms timeout elapsed=\(timeoutElapsed)s")
         XCTAssertLessThan(cancelElapsed, 1.5, "tagged cancellation should complete promptly")
         XCTAssertLessThan(timeoutElapsed, 1.5, "request timeout should not wait for URLProtocol's delayed response")
         XCTAssertLessThan(Date().timeIntervalSince(started), 3)
