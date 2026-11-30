@@ -976,49 +976,49 @@ private struct FootballLiveLineSelectionView: View {
                             .padding(.vertical, 30)
                             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
                         } else {
-                        ForEach(source.detail.lines, id: \.id) { line in
-                            Button {
-                                selectedLineID = line.id
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: selectedLineID == line.id ? "play.circle.fill" : "play.circle")
-                                        .font(.system(size: 25, weight: .medium))
-                                        .foregroundStyle(selectedLineID == line.id ? Color.accentColor : Color.secondary)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(line.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                                        Text("直播信号 · 来源线路")
-                                            .font(.caption2).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    if selectedLineID == line.id {
-                                        Text("已选择")
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(Color.accentColor)
-                                    }
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 15)
-                                .background {
-                                    RoundedRectangle(cornerRadius: 17, style: .continuous)
-                                        .fill(Color(uiColor: .secondarySystemGroupedBackground))
-                                        .overlay {
-                                            if selectedLineID == line.id {
-                                                RoundedRectangle(cornerRadius: 17, style: .continuous)
-                                                    .fill(Color.accentColor.opacity(0.075))
-                                            }
+                            ForEach(source.detail.lines, id: \.id) { line in
+                                Button {
+                                    selectedLineID = line.id
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: selectedLineID == line.id ? "play.circle.fill" : "play.circle")
+                                            .font(.system(size: 25, weight: .medium))
+                                            .foregroundStyle(selectedLineID == line.id ? Color.accentColor : Color.secondary)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(line.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                                            Text("直播信号 · 来源线路")
+                                                .font(.caption2).foregroundStyle(.secondary)
                                         }
+                                        Spacer()
+                                        if selectedLineID == line.id {
+                                            Text("已选择")
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(Color.accentColor)
+                                        }
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 15)
+                                    .background {
+                                        RoundedRectangle(cornerRadius: 17, style: .continuous)
+                                            .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                                            .overlay {
+                                                if selectedLineID == line.id {
+                                                    RoundedRectangle(cornerRadius: 17, style: .continuous)
+                                                        .fill(Color.accentColor.opacity(0.075))
+                                                }
+                                            }
+                                    }
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 17, style: .continuous)
+                                            .strokeBorder(
+                                                selectedLineID == line.id ? Color.accentColor : Color.primary.opacity(0.055),
+                                                lineWidth: selectedLineID == line.id ? 1.5 : 1
+                                            )
+                                    }
                                 }
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 17, style: .continuous)
-                                        .strokeBorder(
-                                            selectedLineID == line.id ? Color.accentColor : Color.primary.opacity(0.055),
-                                            lineWidth: selectedLineID == line.id ? 1.5 : 1
-                                        )
-                                }
+                                .buttonStyle(PressScale(scale: 0.985))
+                                .accessibilityIdentifier("football.selectLine.\(line.id)")
                             }
-                            .buttonStyle(PressScale(scale: 0.985))
-                            .accessibilityIdentifier("football.selectLine.\(line.id)")
-                        }
                         }
                     }
                 }
