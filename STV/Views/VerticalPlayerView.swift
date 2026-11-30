@@ -956,13 +956,13 @@ struct PlayerScreen: View {
 
     private var footballScorelineScore: String {
         guard let match = footballMatch, let home = match.homeScore, let away = match.awayScore else { return "— : —" }
-        return "\\(home) : \\(away)"
+        return "\(home) : \(away)"
     }
 
     private var footballClockLabel: String {
         guard let match = footballMatch else { return "直播中" }
         if match.status == "live", let clock = match.elapsedTime, !clock.isEmpty {
-            return clock.hasSuffix("'") ? clock : "\\(clock)′"
+            return clock.hasSuffix("'") ? clock : "\(clock)′"
         }
         return match.statusText ?? "赛事直播"
     }
