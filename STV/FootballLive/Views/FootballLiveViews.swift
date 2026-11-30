@@ -1676,6 +1676,7 @@ struct FootballMatchDetailView: View {
     private func cancelLiveSourceRequest() {
         liveSourceRequestID = nil
         liveSourceLoading = false
+        FootballLivePluginBridge.invalidatePendingRequest(for: currentMatch)
     }
 
     private var scoreHeader: some View {
