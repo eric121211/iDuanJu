@@ -20,10 +20,12 @@ final class SourceGate: ObservableObject {
     @Published private(set) var huangguo: Bool
     /// Persisted custom ordering of Home top-bar sources (keys from `HomeSource.key`). Empty = default order.
     @Published private(set) var homeOrder: [String]
+    @Published private(set) var showMusicTab: Bool
     /// Bumped after every state mutation so views observing `$revision` always read post-mutation values.
     @Published private(set) var revision = 0
     private let d = UserDefaults.standard
     private static let homeOrderKey = "stv.home.sourceOrder"
+    private static let showMusicKey = "stv.home.showMusic"
 
     private init() {
         let raw = d.stringArray(forKey: "stv.sources.enabled") ?? []
@@ -34,6 +36,7 @@ final class SourceGate: ObservableObject {
         adultManga = d.bool(forKey: "stv.sources.adultManga")
         huangguo = d.bool(forKey: "stv.sources.huangguo")
         homeOrder = d.stringArray(forKey: Self.homeOrderKey) ?? []
+        showMusicTab = (d.object(forKey: Self.showMusicKey) as? Bool) ?? true
         #if DEBUG
         // Simulator screenshot hook: STV_SOURCES=jable,missav enables those sites for this run.
         if let e = ProcessInfo.processInfo.environment["STV_SOURCES"], !e.isEmpty {
@@ -77,6 +80,7 @@ final class SourceGate: ObservableObject {
     func setHuangguo(_ on: Bool) { huangguo = on; d.set(on, forKey: "stv.sources.huangguo"); revision += 1 }
     func setAdultChannels(_ on: Bool) { adultChannels = on; d.set(on, forKey: "stv.sources.adultChannels"); revision += 1 }
     func setAdultManga(_ on: Bool) { adultManga = on; d.set(on, forKey: "stv.sources.adultManga"); revision += 1 }
+    func setShowMusicTab(_ on: Bool) { showMusicTab = on; d.set(on, forKey: Self.showMusicKey); revision += 1 }
 
     func set(_ s: DramaSource, on: Bool) {
         if let pid = s.pluginID {
@@ -104,6 +108,7 @@ final class SourceGate: ObservableObject {
         adultManga = d.bool(forKey: "stv.sources.adultManga")
         huangguo = d.bool(forKey: "stv.sources.huangguo")
         homeOrder = d.stringArray(forKey: Self.homeOrderKey) ?? []
+        showMusicTab = (d.object(forKey: Self.showMusicKey) as? Bool) ?? true
         revision += 1
     }
 

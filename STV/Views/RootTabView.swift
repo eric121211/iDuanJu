@@ -14,16 +14,39 @@ extension EnvironmentValues {
 /// 四个根页面 + 窄屏底部悬浮玻璃胶囊 / 平板宽屏左侧悬浮玻璃导航轨（系统 TabBar 隐藏）。
 /// 导航栏只在根页面显示；进入详情 / 播放器等二级页面时隐藏。
 struct RootTabView: View {
-    @State private var tab = Int(ProcessInfo.processInfo.environment["STV_TAB"] ?? "") ?? 0
-    @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
+    struct TabItem: Identifiable, Equatable {
+        let id: Int
+        let title: String
+        let symbol: String
+    }
+    @ObservedObject private var gate = SourceGate.shared
+    @ObservedObject private var musicPlayer = MusicPlayerEngine.shared
+    @State private var tab: Int
+    @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
     @State private var tabBarHidden = false
     @State private var restoreTask: Task<Void, Never>?
-
-    static let items: [(String, String)] = [("首页", "house.fill"), ("TVBox", "tv.fill"),
-                                            ("找剧", "square.grid.2x2.fill"), ("我的", "person.crop.circle.fill")]
+    static let musicTabId = 3
+    static let profileTabId = 4
+    static let searchTabId = 5
+    static func visibleItems(showMusic: Bool) -> [TabItem] {
+        var list = [TabItem(id: 0, title: "首页", symbol: "house.fill"), TabItem(id: 1, title: "TVBox", symbol: "tv.fill"), TabItem(id: 2, title: "找剧", symbol: "square.grid.2x2.fill")]
+        if showMusic { list.append(TabItem(id: musicTabId, title: "音乐", symbol: "music.note")) }
+        list.append(TabItem(id: profileTabId, title: "我的", symbol: "person.crop.circle.fill"))
+        return list
+    }
+    init() {
+        let env = ProcessInfo.processInfo.environment
+        let initial: Int
+        if env["STV_HOME_TAB"] == "music" || env["STV_HOME_SRC"] == "music" { initial = Self.musicTabId }
+        else if let raw = env["STV_TAB"], let idx = Int(raw), (0...Self.searchTabId).contains(idx) {
+            initial = idx == 3 ? Self.profileTabId : (idx == 4 ? Self.searchTabId : idx)
+        } else { initial = 0 }
+        _tab = State(initialValue: initial)
+    }
     var body: some View {
         GeometryReader { geo in
             let metrics = LayoutMetrics(width: geo.size.width, height: geo.size.height)
+            let navItems = Self.visibleItems(showMusic: gate.showMusicTab)
             let showNav = paths[tab].isEmpty
             let showBottomBar = showNav && !metrics.useRail && !tabBarHidden
             HStack(spacing: 0) {
@@ -31,7 +54,7 @@ struct RootTabView: View {
                 // the layout of all five tabs.
                 Group {
                     if showNav && metrics.useRail {
-                        GlassNavigationRail(selection: $tab, items: Self.items) { i in
+                        GlassNavigationRail(selection: $tab, items: navItems) { i in
                             if i == tab { paths[i] = NavigationPath() }
                         }
                         .transition(.move(edge: .leading).combined(with: .opacity))
@@ -42,8 +65,9 @@ struct RootTabView: View {
                     Stack(path: $paths[0], reserveBottomBar: false) { HomeView() }.tag(0)
                     Stack(path: $paths[1]) { TVBoxHubView() }.tag(1)
                     Stack(path: $paths[2]) { CategoryView() }.tag(2)
-                    Stack(path: $paths[3]) { ProfileView() }.tag(3)
-                    Stack(path: $paths[4]) { SearchView() }.tag(4)
+                    if gate.showMusicTab { Stack(path: $paths[3]) { MusicHomeView(isRootTab: true) }.tag(3) }
+                    Stack(path: $paths[4]) { ProfileView() }.tag(4)
+                    Stack(path: $paths[5]) { SearchView() }.tag(5)
                 }
                 .tint(STVTheme.accent)
                 .environment(\.homeScrollChromeHidden, tabBarHidden)
@@ -73,15 +97,19 @@ struct RootTabView: View {
                         }
                 )
                 .overlay(alignment: .bottom) {
-                    Group {
+                    VStack(spacing: 10) {
+                        if !metrics.useRail && musicPlayer.shouldShowGlobalMiniBar {
+                            MusicMiniPlayerBar().padding(.horizontal, 14).padding(.bottom, showBottomBar ? 0 : 10)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
                         if showBottomBar {
-                            GlassTabBar(selection: $tab, items: Self.items) { i in
+                            GlassTabBar(selection: $tab, items: navItems) { i in
                                 if i == tab { paths[i] = NavigationPath() }
-                            }
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            }.transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                     }
                     .animation(DS.select, value: showBottomBar)
+                    .animation(DS.select, value: musicPlayer.shouldShowGlobalMiniBar)
                 }
                 .compatOnChange(of: tab) { _ in
                     restoreTask?.cancel()
@@ -93,10 +121,20 @@ struct RootTabView: View {
                         tabBarHidden = false
                     }
                 }
+                .compatOnChange(of: gate.showMusicTab) { on in
+                    if !on && tab == Self.musicTabId { tab = 0 }
+                }
             }
             .environment(\.layoutMetrics, metrics)
         }
+        .overlay(alignment: .bottomTrailing) {
+            if metrics.useRail && musicPlayer.shouldShowGlobalMiniBar {
+                MusicMiniPlayerBar().frame(maxWidth: 360).padding(.trailing, 20).padding(.bottom, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
         .onAppear {
+            if !gate.showMusicTab && tab == Self.musicTabId { tab = 0 }
             Router.handler = { r in paths[tab].append(r) }
             #if DEBUG
             if ProcessInfo.processInfo.environment["STV_TD_OPEN"] == "1" { Router.push(.tdlib) }
@@ -104,6 +142,7 @@ struct RootTabView: View {
         }
         // Cold start: restore a saved TDLib login (no network login, nothing is sent).
         .task { await TDLibService.shared.bootstrap() }
+        .fullScreenCover(isPresented: $musicPlayer.showFullPlayer) { MusicNowPlayingView() }
     }
 }
 
@@ -125,7 +164,7 @@ private struct Stack<V: View>: View {
 struct GlassTabBar: View {
     static let clearance: CGFloat = 72
     @Binding var selection: Int
-    let items: [(String, String)]
+    let items: [RootTabView.TabItem]
     var searchTag: Int? = nil
     var onReselect: (Int) -> Void = { _ in }
     @Namespace private var ns
@@ -133,9 +172,9 @@ struct GlassTabBar: View {
         LiquidGlassGroup(spacing: 10) {
             HStack(spacing: 10) {
                 HStack(spacing: 4) {
-                    ForEach(items.indices, id: \.self) { i in
-                        NavBarItem(title: items[i].0, symbol: items[i].1, on: i == selection, height: 48, ns: ns) { pick(i) }
-                            .accessibilityIdentifier("tab.\(i)")
+                    ForEach(items) { item in
+                        NavBarItem(id: item.id, title: item.title, symbol: item.symbol, on: item.id == selection, height: 48, ns: ns) { pick(item.id) }
+                            .accessibilityIdentifier("tab.\(item.id)")
                     }
                 }
                 .padding(6)
@@ -158,6 +197,7 @@ struct GlassTabBar: View {
 
 /// One destination of the tab bar / rail; the selection thumb slides between neighbours.
 private struct NavBarItem: View {
+    let id: Int
     let title: String
     let symbol: String
     let on: Bool
@@ -219,9 +259,9 @@ struct GlassNavigationRail: View {
                     NavSearchButton(on: selection == searchTag, size: 56) { pick(searchTag) }
                 }
                 VStack(spacing: 6) {
-                    ForEach(items.indices, id: \.self) { i in
-                        NavBarItem(title: items[i].0, symbol: items[i].1, on: i == selection, height: 56, ns: ns) { pick(i) }
-                            .accessibilityIdentifier("tab.\(i)")
+                    ForEach(items) { item in
+                        NavBarItem(id: item.id, title: item.title, symbol: item.symbol, on: item.id == selection, height: 56, ns: ns) { pick(item.id) }
+                            .accessibilityIdentifier("tab.\(item.id)")
                     }
                 }
                 .padding(6)
