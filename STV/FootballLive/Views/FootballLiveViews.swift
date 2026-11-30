@@ -325,7 +325,8 @@ struct FootballLiveHomeView: View {
                                     Image(systemName: "calendar")
                                         .font(.system(size: 15, weight: .semibold))
                                         .foregroundStyle(.secondary)
-                                        .frame(width: 36, height: 36)
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Circle())
                                         .background(.ultraThinMaterial, in: Circle())
                                         .overlay(Circle().strokeBorder(Color.primary.opacity(0.06)))
                                 }
@@ -1416,21 +1417,21 @@ struct FootballMatchDetailView: View {
                 .accessibilityLabel("返回赛事首页")
                 .accessibilityIdentifier("football.detail.back")
                 Spacer(minLength: 8)
-                ZStack {
-                    Text(FootballLeagueOption.localizedName(
-                        for: currentMatch.leagueSlug,
-                        fallback: currentMatch.competition.name
-                    ))
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .opacity(isScoreHeaderCompact ? 0 : 1)
-                    .accessibilityIdentifier("football.detail.navigationTitle")
-                    .accessibilityHidden(isScoreHeaderCompact)
-
-                    compactScoreHeader
-                        .opacity(isScoreHeaderCompact ? 1 : 0)
-                        .accessibilityHidden(!isScoreHeaderCompact)
+                Group {
+                    if isScoreHeaderCompact {
+                        compactScoreHeader
+                            .transition(.opacity)
+                    } else {
+                        Text(FootballLeagueOption.localizedName(
+                            for: currentMatch.leagueSlug,
+                            fallback: currentMatch.competition.name
+                        ))
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityIdentifier("football.detail.navigationTitle")
+                        .transition(.opacity)
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 // Keep the inset's geometry constant. Switching between the league
