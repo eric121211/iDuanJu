@@ -4,20 +4,12 @@ private struct HomeScrollChromeHiddenKey: EnvironmentKey {
     static let defaultValue = false
 }
 
-private struct TabBarScrollVisibilityActionKey: EnvironmentKey {
-    static let defaultValue: (Bool) -> Void = { _ in }
-}
-
 extension EnvironmentValues {
     var homeScrollChromeHidden: Bool {
         get { self[HomeScrollChromeHiddenKey.self] }
         set { self[HomeScrollChromeHiddenKey.self] = newValue }
     }
 
-    var setTabBarHiddenFromScroll: (Bool) -> Void {
-        get { self[TabBarScrollVisibilityActionKey.self] }
-        set { self[TabBarScrollVisibilityActionKey.self] = newValue }
-    }
 }
 
 /// 五个可见根 Tab（搜索保留独立导航栈） + 窄屏底部悬浮玻璃胶囊 / 平板宽屏左侧悬浮玻璃导航轨（系统 TabBar 隐藏）。
@@ -26,6 +18,7 @@ struct RootTabView: View {
     @State private var tab = Int(ProcessInfo.processInfo.environment["STV_TAB"] ?? "") ?? 0
     @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
     @State private var tabBarHidden = false
+    @State private var restoreTask: Task<Void, Never>?
     @AppStorage("stv.home.showFootballLive") private var showFootballLive = true
 
     static let allItems: [(Int, String, String)] = [
@@ -60,13 +53,7 @@ struct RootTabView: View {
                     Stack(path: $paths[3]) { ProfileView() }.tag(3)
                     // 赛事模块与 TVBox 一样是独立一级页面：根页面隐藏导航栏，
                     // 导航栏可见性由模块内的页面自己声明，不在 NavigationStack 外层覆盖。
-                    Stack(path: $paths[4]) {
-                        FootballLiveModuleView()
-                            .environment(\.setTabBarHiddenFromScroll, { hidden in
-                                guard tabBarHidden != hidden else { return }
-                                withAnimation(DS.select) { tabBarHidden = hidden }
-                            })
-                    }.tag(4)
+                    Stack(path: $paths[4]) { FootballLiveModuleView() }.tag(4)
                 }
                 .tint(STVTheme.accent)
                 .environment(\.homeScrollChromeHidden, tabBarHidden)
@@ -78,12 +65,22 @@ struct RootTabView: View {
                             let dx = value.translation.width
                             guard abs(dy) > abs(dx) * 1.2 else { return }
                             if dy < -14 {
+                                restoreTask?.cancel()
                                 if !tabBarHidden { tabBarHidden = true }
                             } else if dy > 14 {
+                                restoreTask?.cancel()
                                 if tabBarHidden { tabBarHidden = false }
                             }
                         }
-
+                        .onEnded { _ in
+                            guard tabBarHidden else { return }
+                            restoreTask?.cancel()
+                            restoreTask = Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 450_000_000)
+                                guard !Task.isCancelled else { return }
+                                tabBarHidden = false
+                            }
+                        }
                 )
                 .overlay(alignment: .bottom) {
                     Group {
@@ -97,6 +94,7 @@ struct RootTabView: View {
                     .animation(DS.select, value: showBottomBar)
                 }
                 .compatOnChange(of: tab) { _ in
+                    restoreTask?.cancel()
                     tabBarHidden = false
                 }
                 .compatOnChange(of: showFootballLive) { enabled in
@@ -105,6 +103,7 @@ struct RootTabView: View {
                     }
                 }
                 .compatOnChange(of: showNav) { visible in
+                    restoreTask?.cancel()
                     if !visible {
                         tabBarHidden = false
                     }
