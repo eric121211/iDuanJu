@@ -264,7 +264,7 @@ struct SourceStoreView: View {
                     let manifestData = try await PluginInstaller.download(manifestURL, limit: 2 << 20)
                     let remoteManifest = try PluginManifest.decode(manifestData)
                     guard remoteManifest.id == entry.id else {
-                        throw PluginError.install("目录 ID 与 Manifest ID 不一致：\\(entry.id)")
+                        throw PluginError.install("目录 ID 与 Manifest ID 不一致：\(entry.id)")
                     }
                     remoteVersion = remoteManifest.version
                 } catch {
