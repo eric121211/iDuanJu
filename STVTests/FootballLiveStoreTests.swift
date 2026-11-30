@@ -176,6 +176,70 @@ final class FootballLiveStoreTests: XCTestCase {
         await store.cancelPendingRefresh()
     }
 
+    func testSingleMatchRefreshIsDiscardedAfterActiveLeagueChanges() async throws {
+        actor ControlledProvider: FootballLiveScoreboardProviding {
+            let initial: FootballLiveMatch
+            let replacement: FootballLiveMatch
+            private var englishRequests = 0
+            private var pending: CheckedContinuation<[FootballLiveMatch], Error>?
+            private var startedWaiters: [CheckedContinuation<Void, Never>] = []
+
+            init(initial: FootballLiveMatch, replacement: FootballLiveMatch) {
+                self.initial = initial
+                self.replacement = replacement
+            }
+
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
+                if leagueSlug == "esp.1" { return [replacement] }
+                englishRequests += 1
+                if englishRequests == 1 { return [initial] }
+                return try await withCheckedThrowingContinuation { continuation in
+                    pending = continuation
+                    let waiters = startedWaiters
+                    startedWaiters.removeAll()
+                    waiters.forEach { $0.resume() }
+                }
+            }
+
+            func waitForRefreshToStart() async {
+                if pending != nil { return }
+                await withCheckedContinuation { startedWaiters.append($0) }
+            }
+
+            func releaseStaleResponse() {
+                pending?.resume(returning: [initial])
+                pending = nil
+            }
+        }
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let initial = makeMatch("english-match")
+        let replacement = makeMatch("spanish-match")
+        let provider = ControlledProvider(initial: initial, replacement: replacement)
+        let store = await MainActor.run {
+            FootballLiveStore(
+                service: ESPNFootballService(provider: provider),
+                cache: FootballLiveCache(directory: directory)
+            )
+        }
+
+        await store.load(leagueSlugs: ["eng.1"])
+        let refresh = Task {
+            await store.refreshMatch(leagueSlug: "eng.1", eventID: "english-match")
+        }
+        await provider.waitForRefreshToStart()
+
+        await store.load(leagueSlugs: ["esp.1"])
+        await provider.releaseStaleResponse()
+        await refresh.value
+
+        let snapshot = await MainActor.run { store.matches.map(\\.id) }
+        XCTAssertEqual(snapshot, ["spanish-match"],
+                       "旧联赛的播放器刷新不得写入新联赛的活动快照")
+        await store.cancelPendingRefresh()
+    }
+
     func testDetailCacheRoundTripsAndUsesIndependentNamespace() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
