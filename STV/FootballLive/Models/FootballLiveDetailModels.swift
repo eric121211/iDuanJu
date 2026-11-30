@@ -47,3 +47,20 @@ struct FootballLiveDetailCacheEntry: Sendable {
     let expiresAt: Date
     let isStale: Bool
 }
+
+
+/// Strict parser for provider-supplied football formations (e.g. 4-3-3).
+/// A valid outfield-line total plus the goalkeeper must equal eleven.
+enum FootballLiveFormation {
+    static func lineCounts(_ formation: String?) -> [Int]? {
+        guard let value = formation?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty else { return nil }
+        let components = value.split(separator: "-", omittingEmptySubsequences: false)
+        guard !components.isEmpty else { return nil }
+        let lines = components.compactMap { Int(String($0).trimmingCharacters(in: .whitespacesAndNewlines)) }
+        guard lines.count == components.count,
+              lines.allSatisfy({ $0 > 0 }),
+              lines.reduce(1, +) == 11 else { return nil }
+        return lines
+    }
+}
