@@ -99,6 +99,17 @@ struct PlayerScreen: View {
     /// Keep the match-specific chrome isolated from dramas, TVBox and other live channels.
     private var isFootballLive: Bool { footballMatch != nil && co.isLive && suppliedDetail == nil }
 
+    private var footballIsCurrentlyLive: Bool {
+        guard let snapshot = footballMatchData else { return footballMatch?.status == "live" }
+        let state = footballStore.match(id: snapshot.id)?.state ?? snapshot.state
+        return [.live, .extraTime, .penalties, .suspended].contains(state)
+    }
+
+    private var footballClock: String? {
+        guard let snapshot = footballMatchData else { return footballMatch?.elapsedTime }
+        return footballStore.match(id: snapshot.id)?.displayClock ?? snapshot.displayClock
+    }
+
     private var footballScoreline: String {
         if let snapshot = footballMatchData {
             let latest = footballStore.match(id: snapshot.id) ?? snapshot
@@ -125,7 +136,7 @@ struct PlayerScreen: View {
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.62)
-                    if match.status == "live" {
+                    if footballIsCurrentlyLive {
                         Text("LIVE")
                             .font(.system(size: 8, weight: .heavy, design: .rounded))
                             .tracking(0.4)
@@ -136,7 +147,7 @@ struct PlayerScreen: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                if let clock = match.elapsedTime, !clock.isEmpty, match.status == "live" {
+                if let clock = footballClock, !clock.isEmpty, footballIsCurrentlyLive {
                     Text(clock.hasSuffix("'") ? clock : "\(clock)'")
                         .font(.system(size: 9, weight: .semibold).monospacedDigit())
                         .foregroundStyle(Color.green.opacity(0.95))
@@ -2388,7 +2399,7 @@ private struct FootballLivePlayerInfoView: View {
     private var matchInfoSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(currentDetail?.summary?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                 ? detail?.summary ?? "比赛信息"
+                 ? currentDetail?.summary ?? "比赛信息"
                  : "比赛信息")
                 .font(.headline.weight(.bold))
                 .frame(maxWidth: .infinity, alignment: .leading)
