@@ -730,14 +730,6 @@ private struct FootballMatchCard: View {
                         Text("VS")
                             .font(.system(size: 22, weight: .bold, design: .rounded))
                             .foregroundStyle(.tertiary)
-                        Text(FootballLiveDateFormatter.string(
-                            from: match.kickoffAt,
-                            pattern: "HH:mm",
-                            timeZone: .autoupdatingCurrent
-                        ) ?? "待定")
-                            .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
                     } else {
                         HStack(spacing: 8) {
                             Text(match.homeScore.map(String.init) ?? "–")
