@@ -195,7 +195,6 @@ struct FootballLiveHomeView: View {
                         .accessibilityLabel("联赛管理")
                     }
 
-                    .padding(.vertical, 4)
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -335,7 +334,6 @@ struct FootballLiveHomeView: View {
                                 .accessibilityHint("打开日历选择其他比赛日期")
                             }
                             .accessibilityIdentifier("football.home.dateSelector")
-
                         }
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
