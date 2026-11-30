@@ -88,7 +88,7 @@ struct FootballLiveHomeView: View {
     }
 
     init() {
-        let store = FootballLiveStore()
+        let store = FootballLiveStore.shared
         _store = StateObject(wrappedValue: store)
         _scheduler = State(initialValue: FootballLiveScheduler(store: store))
     }
