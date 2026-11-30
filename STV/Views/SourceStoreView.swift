@@ -251,16 +251,33 @@ struct SourceStoreView: View {
             guard decoded.schema == 1 else { throw PluginError.install("站源目录版本不兼容") }
             catalog = decoded
             message = nil
-            // Compare lightweight catalog metadata only. Avoid downloading and
-            // compiling every installed plugin whenever the store is opened.
-            updateAvailableIDs = Set(decoded.plugins.compactMap { entry in
-                guard let installed = store.plugin(entry.id),
-                      let remoteVersion = entry.version,
-                      PluginManifest.compare(remoteVersion, installed.manifest.version) > 0 else {
-                    return nil
+            // The catalog version is only a hint: it can lag behind the plugin
+            // manifest on GitHub's CDN. Check the live manifest for every installed
+            // catalog entry so a stale/missing index version cannot hide the Update button.
+            var available = Set<String>()
+            let stamp = String(Int(Date().timeIntervalSince1970))
+            for entry in decoded.plugins {
+                guard let installed = store.plugin(entry.id) else { continue }
+                var remoteVersion: String?
+                do {
+                    let manifestURL = entry.manifest + (entry.manifest.contains("?") ? "&" : "?") + "_=" + stamp
+                    let manifestData = try await PluginInstaller.download(manifestURL, limit: 2 << 20)
+                    let remoteManifest = try PluginManifest.decode(manifestData)
+                    guard remoteManifest.id == entry.id else {
+                        throw PluginError.install("目录 ID 与 Manifest ID 不一致：\\(entry.id)")
+                    }
+                    remoteVersion = remoteManifest.version
+                } catch {
+                    // Keep the store usable during a transient manifest/CDN failure.
+                    // Catalog metadata remains a fallback, never the sole source of truth.
+                    remoteVersion = entry.version
                 }
-                return entry.id
-            })
+                if let remoteVersion,
+                   PluginManifest.compare(remoteVersion, installed.manifest.version) > 0 {
+                    available.insert(entry.id)
+                }
+            }
+            updateAvailableIDs = available
         } catch {
             message = "站源目录加载失败：\(error.localizedDescription)"
         }
