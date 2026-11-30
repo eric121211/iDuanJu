@@ -4,10 +4,19 @@ private struct HomeScrollChromeHiddenKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct TabBarScrollVisibilityActionKey: EnvironmentKey {
+    static let defaultValue: (Bool) -> Void = { _ in }
+}
+
 extension EnvironmentValues {
     var homeScrollChromeHidden: Bool {
         get { self[HomeScrollChromeHiddenKey.self] }
         set { self[HomeScrollChromeHiddenKey.self] = newValue }
+    }
+
+    var setTabBarHiddenFromScroll: (Bool) -> Void {
+        get { self[TabBarScrollVisibilityActionKey.self] }
+        set { self[TabBarScrollVisibilityActionKey.self] = newValue }
     }
 }
 
@@ -58,6 +67,11 @@ struct RootTabView: View {
                 }
                 .tint(STVTheme.accent)
                 .environment(\.homeScrollChromeHidden, tabBarHidden)
+                .environment(\.setTabBarHiddenFromScroll, { hidden in
+                    restoreTask?.cancel()
+                    guard tabBarHidden != hidden else { return }
+                    withAnimation(DS.select) { tabBarHidden = hidden }
+                })
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 8)
                         .onChanged { value in
@@ -73,15 +87,7 @@ struct RootTabView: View {
                                 if tabBarHidden { tabBarHidden = false }
                             }
                         }
-                        .onEnded { _ in
-                            guard tabBarHidden else { return }
-                            restoreTask?.cancel()
-                            restoreTask = Task { @MainActor in
-                                try? await Task.sleep(nanoseconds: 450_000_000)
-                                guard !Task.isCancelled else { return }
-                                tabBarHidden = false
-                            }
-                        }
+
                 )
                 .overlay(alignment: .bottom) {
                     Group {
