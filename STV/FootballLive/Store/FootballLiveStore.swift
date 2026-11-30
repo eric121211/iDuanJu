@@ -4,7 +4,7 @@ import Foundation
 @MainActor
 final class FootballLiveStore: ObservableObject {
     /// Shared ESPN snapshot for match center, detail and live playback.
-    static let shared = FootballLiveStore(service: Self.makeSharedService())
+    static let shared = FootballLiveStore(service: FootballLiveStore.makeSharedService())
 
     private static func makeSharedService() -> ESPNFootballService {
 #if DEBUG
