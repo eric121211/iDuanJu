@@ -207,24 +207,12 @@ struct PlayerScreen: View {
     }
 
     var body: some View {
-        Group {
-            if isFootballLive && !landscape, let match = footballMatchData {
-                VStack(spacing: 0) {
-                    playerViewport
-                    FootballLivePlayerInfoView(match: match, detail: footballMatchDetail)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityIdentifier("player.football.livePage")
-            } else {
-                HStack(spacing: 0) {
-                    playerViewport
-                    if canShowPadSplit && padDrawerOpen {
-                        padSplitDrawer
-                            .frame(width: 340)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
-                    }
-                }
+        HStack(spacing: 0) {
+            playerViewport
+            if canShowPadSplit && padDrawerOpen {
+                padSplitDrawer
+                    .frame(width: 340)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         // Scope dark appearance to football playback in both portrait and landscape.
@@ -535,9 +523,8 @@ struct PlayerScreen: View {
             // GeometryReader can receive an unspecified width from the iPad drawer HStack.
             // Keep the player viewport at the available width when the drawer is absent.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ignoresSafeArea(.all, edges: isFootballLive && !landscape ? Edge.Set() : .all)
+            .ignoresSafeArea(.all)
         }
-        .frame(height: isFootballLive && !landscape && footballMatchData != nil ? min(280, max(210, layoutMetrics.width * 0.5625)) : nil)
     }
 
     // MARK: Layers
@@ -846,13 +833,8 @@ struct PlayerScreen: View {
     /// `interactive`: the expanded scrubber accepts scrubbing; compact progress never intercepts gestures.
     @ViewBuilder private func controls(_ full: CGSize, ins: EdgeInsets, chrome: Bool, interactive: Bool) -> some View {
         ZStack(alignment: .topLeading) {
-            if isFootballLive {
-                if landscape { footballLandscapeControls(full, ins: ins, chrome: chrome) }
-                else { footballPortraitControls(full, ins: ins, chrome: chrome) }
-            } else {
-                if landscape { landscapeControls(full, ins: ins, chrome: chrome, interactive: interactive) }
-                else { portraitControls(full, ins: ins, chrome: chrome, interactive: interactive) }
-            }
+            if landscape { landscapeControls(full, ins: ins, chrome: chrome, interactive: interactive) }
+            else { portraitControls(full, ins: ins, chrome: chrome, interactive: interactive) }
             if !chrome { compactChrome(full, ins: ins) }
         }
     }

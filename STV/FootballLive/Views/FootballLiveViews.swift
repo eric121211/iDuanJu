@@ -1341,11 +1341,19 @@ private struct FootballLiveLineSelectionUnavailableView: View {
 }
 
 private enum FootballDetailTab: String, CaseIterable {
+    case live = "直播"
     case overview = "概览"
     case events = "事件"
     case lineup = "阵容"
     case statistics = "数据"
     case commentary = "文字直播"
+}
+
+private struct FootballDetailHeaderHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
 }
 
 private struct FootballDetailTopScrollOffsetKey: PreferenceKey {
@@ -1369,6 +1377,7 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceError: String?
     @State private var selectedDetailTab: FootballDetailTab = .overview
     @State private var isScoreHeaderCompact = false
+    @State private var detailHeaderExpandedHeight: CGFloat = 220
     @Environment(\.appNavigationPath) private var appNavigationPath
 
     init(match: FootballLiveMatch, store: FootballLiveStore) {
@@ -1392,39 +1401,42 @@ struct FootballMatchDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                GeometryReader { proxy in
-                    Color.clear.preference(
-                        key: FootballDetailTopScrollOffsetKey.self,
-                        value: proxy.frame(in: .named("football.detail.scroll")).minY
-                    )
-                }
-                .frame(height: 1)
-                scoreHeader
-                liveSourceSection
+                // 顶部比分卡固定在页面之上，这里只预留展开态的高度。
+                Color.clear
+                    .frame(height: max(detailHeaderExpandedHeight, 120))
+                    .overlay(alignment: .top) {
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: FootballDetailTopScrollOffsetKey.self,
+                                value: proxy.frame(in: .named("football.detail.scroll")).minY
+                            )
+                        }
+                        .frame(height: 1)
+                    }
                 matchDataPanel
             }
             .padding(.horizontal, 16)
-            .padding(.top, 12)
             .padding(.bottom, 28)
         }
         .accessibilityIdentifier("football.detail.scrollView")
         .coordinateSpace(name: "football.detail.scroll")
         .onPreferenceChange(FootballDetailTopScrollOffsetKey.self) { offset in
-            let shouldCompact = offset < -92
-            guard shouldCompact != isScoreHeaderCompact else { return }
-            withAnimation(.snappy(duration: 0.22)) {
-                isScoreHeaderCompact = shouldCompact
+            let collapsePoint = 58 - (max(detailHeaderExpandedHeight, 120) + 12)
+            if offset <= collapsePoint, !isScoreHeaderCompact {
+                withAnimation(.snappy(duration: 0.24)) {
+                    isScoreHeaderCompact = true
+                }
+            } else if offset > -8, isScoreHeaderCompact {
+                withAnimation(.snappy(duration: 0.24)) {
+                    isScoreHeaderCompact = false
+                }
             }
         }
         .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
-        // 返回控件融入比分头部；上滑后比分头部收敛为固定紧凑比分条。
-        // 状态栏区域始终有底色遮挡，固定条不会覆盖系统状态栏。
+        // 比分卡片固定在顶部，上滑时收缩为紧凑比分条并遮住状态栏底色。
         .overlay(alignment: .top) {
-            ZStack(alignment: .top) {
-                FootballStatusBarScrim()
-                compactDetailBar
-            }
+            detailPinnedHeader
         }
         .toolbar(.hidden, for: .navigationBar)
         .refreshable {
@@ -1651,7 +1663,7 @@ struct FootballMatchDetailView: View {
         }
         let hasLineup = !detail.players.isEmpty || hasFormation
 
-        var tabs: [FootballDetailTab] = []
+        var tabs: [FootballDetailTab] = [.live]
         if hasEvents || hasStatistics || hasCommentary || hasLineup {
             tabs.append(.overview)
         }
@@ -1674,43 +1686,54 @@ struct FootballMatchDetailView: View {
                 }
             }
 
-            if let detail {
-                let tabs = availableDetailTabs(for: detail)
-                let hasSupplementalInfo =
-                    !(detail.venueName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ||
-                    detail.attendance != nil ||
-                    !detail.officials.isEmpty
+            let tabs: [FootballDetailTab] = detail.map { availableDetailTabs(for: $0) } ?? [.live]
+            let activeTab = tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]
+            detailTabBar(tabs: tabs, active: activeTab)
 
-                if !tabs.isEmpty {
-                    detailTabBar(
-                        tabs: tabs,
-                        active: tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]
-                    )
-
-                    VStack(alignment: .leading, spacing: 20) {
-                        let activeTab = tabs.contains(selectedDetailTab) ? selectedDetailTab : tabs[0]
-                        switch activeTab {
-                        case .overview:
-                            overviewSection(detail)
-                        case .events:
-                            eventsSection(detail.events.filter { $0.kind != .other })
-                        case .lineup:
-                            playersSection(detail.players, teams: detail.teamStatistics)
-                        case .statistics:
-                            statisticsSection(detail.teamStatistics)
-                        case .commentary:
-                            commentarySection(detail.commentary.filter {
-                                !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            })
+            VStack(alignment: .leading, spacing: 20) {
+                switch activeTab {
+                case .live:
+                    VStack(alignment: .leading, spacing: 14) {
+                        liveSourceSection
+                        if detail == nil {
+                            detailFallbackContent
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 4)
-                    .accessibilityIdentifier("football.matchDataScroll")
-                } else if !hasSupplementalInfo {
-                    emptyDetailCard("暂无可展示的比赛数据", subtitle: "技术统计、文字直播和球员数据将在接口返回有效内容时显示")
+                case .overview:
+                    if let detail { overviewSection(detail) } else { detailFallbackContent }
+                case .events:
+                    if let detail {
+                        eventsSection(detail.events.filter { $0.kind != .other })
+                    } else {
+                        detailFallbackContent
+                    }
+                case .lineup:
+                    if let detail {
+                        playersSection(detail.players, teams: detail.teamStatistics)
+                    } else {
+                        detailFallbackContent
+                    }
+                case .statistics:
+                    if let detail {
+                        statisticsSection(detail.teamStatistics)
+                    } else {
+                        detailFallbackContent
+                    }
+                case .commentary:
+                    if let detail {
+                        commentarySection(detail.commentary.filter {
+                            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        })
+                    } else {
+                        detailFallbackContent
+                    }
                 }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
+            .accessibilityIdentifier("football.matchDataScroll")
 
+            if let detail {
                 if let venue = detail.venueName,
                    !venue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Label(venue, systemImage: "mappin.and.ellipse")
@@ -1724,22 +1747,6 @@ struct FootballMatchDetailView: View {
                     Label("裁判：\(detail.officials.joined(separator: "、"))", systemImage: "person.fill")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-            } else if store.detailLoadingIDs.contains(currentMatch.providerEventID) {
-                ProgressView("正在加载比赛详情…")
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 28)
-            } else if let error = store.detailErrors[currentMatch.providerEventID] {
-                VStack(spacing: 10) {
-                    Label("详情暂不可用", systemImage: "exclamationmark.triangle")
-                        .font(.headline)
-                    Text(error).font(.footnote).foregroundStyle(.secondary)
-                    Button("重试") { Task { await loadDetail(force: true) } }
-                        .font(.footnote.weight(.semibold))
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 20)
-            } else {
-                emptyDetailCard("暂无比赛数据", subtitle: "正在等待赛事数据")
             }
         }
         .padding(16)
@@ -1747,6 +1754,27 @@ struct FootballMatchDetailView: View {
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.primary.opacity(0.05)))
         .accessibilityIdentifier("football.matchDataPanel")
+    }
+
+    @ViewBuilder
+    private var detailFallbackContent: some View {
+        if store.detailLoadingIDs.contains(currentMatch.providerEventID) {
+            ProgressView("正在加载比赛详情…")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+        } else if let error = store.detailErrors[currentMatch.providerEventID] {
+            VStack(spacing: 10) {
+                Label("详情暂不可用", systemImage: "exclamationmark.triangle")
+                    .font(.headline)
+                Text(error).font(.footnote).foregroundStyle(.secondary)
+                Button("重试") { Task { await loadDetail(force: true) } }
+                    .font(.footnote.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 20)
+        } else {
+            emptyDetailCard("暂无比赛数据", subtitle: "正在等待赛事数据")
+        }
     }
 
     private func detailTabBar(tabs: [FootballDetailTab], active: FootballDetailTab) -> some View {
@@ -1864,6 +1892,43 @@ struct FootballMatchDetailView: View {
 
     private var scoreHeader: some View {
         expandedScoreHeader
+    }
+
+    /// 固定在顶部的比分卡：滚动前保持展开，滚过卡片后收缩为紧凑比分条。
+    @ViewBuilder
+    private var detailPinnedHeader: some View {
+        ZStack(alignment: .top) {
+            if isScoreHeaderCompact {
+                compactDetailBar
+                    .transition(.opacity)
+            } else {
+                scoreHeader
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 8)
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: FootballDetailHeaderHeightKey.self,
+                                value: proxy.size.height
+                            )
+                        }
+                    }
+                    .transition(.opacity)
+            }
+        }
+        .frame(
+            height: isScoreHeaderCompact ? 58 : max(detailHeaderExpandedHeight, 120),
+            alignment: .top
+        )
+        .frame(maxWidth: .infinity)
+        .clipped()
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea(edges: .top))
+        .animation(.snappy(duration: 0.24), value: isScoreHeaderCompact)
+        .onPreferenceChange(FootballDetailHeaderHeightKey.self) { height in
+            guard height > 0, abs(height - detailHeaderExpandedHeight) > 0.5 else { return }
+            detailHeaderExpandedHeight = height
+        }
     }
 
     /// 上滑后固定在顶部的紧凑比分条，随比分头部的滚动进度淡入。
