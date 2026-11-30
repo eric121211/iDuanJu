@@ -578,3 +578,25 @@
 - Run #311 的赛事首页 UI 测试在标题查询处首先失败，后续状态筛选与吸顶容器也使用了特定 XCUI 类型查询。为避免 SwiftUI 容器在不同 Xcode/模拟器版本下的元素类型差异，首页标题、吸顶容器和状态筛选测试改为按稳定 accessibility identifier 查询任意元素类型。
 - 首页顶部标题/联赛容器与吸顶筛选容器显式声明 `accessibilityElement(children: .contain)`，确保父容器拥有标识的同时，内部标题、联赛、状态和日期子控件仍可独立访问。
 - 这项变更只强化可访问性树，不调整视图层级、滚动容器、吸顶策略或业务状态。仍需 CI 验证元素可见性与吸顶交互；不能仅凭 accessibility 查询修正认定 UI 回归已通过。
+
+### 12.24 赛事播放器主题隔离、事件映射与刷新并发回归（2026-11-30）
+
+#### 本轮实施
+
+- **播放器主题作用域**：移除 PlayerScreen 根节点无条件强制深色的 modifier，改为仅在赛事直播分支（isFootballLive 且竖屏赛事上下文）应用深色作用域。赛事下方信息面板继续保持深色；普通短剧、TVBox、其他直播不再因进入统一播放器而被强制切换为深色。横屏赛事仍属于赛事播放器分支并保持赛事深色外观。
+- **ESPN 事件分类**：取消 normalized.contains("goal") 这种宽泛判断。进球优先依赖 scoringPlay == true，并仅接受明确的 Goal 类型/描述前缀；Goal Kick 不再进入进球时间轴。乌龙球、红黄牌、换人、补时和点球分支保持原有优先级。
+- **单场刷新并发保护**：refreshMatch 在请求发出前记录当前查询 generation 与 activeCacheKey；响应回来后只有两者仍匹配才合并比分、更新新鲜度并写缓存。用户切换联赛/日期后，旧播放器请求的迟到响应会被丢弃，不能污染新的活动列表或缓存。
+- **确定性 UI fixture**：Debug 构建在启动参数包含 -football-ui-test-fixture 时，使用固定英超赛事数据（8 场，确保列表可滚动）；普通启动仍使用 ESPN 网络服务。赛事首页 UI 测试显式传入该参数，并将比赛卡片改为必须出现的断言，不再因实时 ESPN 暂无比赛而静默跳过首页吸顶、导航栏和详情返回检查。
+- **一级页面导航交互**：按用户明确确认，RootTabView 的全局上滑隐藏/下滑恢复行为适用于所有一级页面；本轮不修改其手势识别、隐藏阈值、恢复方式或自动隐藏逻辑。
+
+#### 新增回归覆盖
+
+- FootballLiveMapperTests.testGoalKickIsNotMappedAsAScoredGoal：验证 Goal Kick 被排除，明确进球事件仍保留。
+- FootballLiveStoreTests.testSingleMatchRefreshIsDiscardedAfterActiveLeagueChanges：使用受控异步 provider 延迟旧联赛响应，切换至新联赛后再释放旧响应，验证旧比赛不会混入新快照。
+- FootballLiveUITests.testFootballTabOpensIndependentScoresHome：使用启动 fixture 运行固定比赛列表，不再通过 if hasMatch 跳过关键 UI 断言。
+
+#### 验证状态与边界
+
+- 本轮已将代码和测试写入 feature/live-match-score-card；本记录只代表代码层变更，不代表 XCTest/XCUITest 已通过。
+- GitHub Actions、编译结果和模拟器 UI 测试需以本轮最终提交对应的 workflow 结果为准；iPhone 真机深浅色、赛事播放、普通短剧/TVBox 主题回归仍需设备验收。
+- 未修改 RootTabView 导航手势；未合并 main；未触发 IPA 构建。
