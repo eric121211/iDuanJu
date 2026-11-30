@@ -308,7 +308,7 @@ struct PlayerScreen: View {
                     } else {
                         if locked {
                             if controlsVisible { lockOnly(full, ins: ins).transition(.opacity) }
-                        } else if co.manuallyPaused, co.current != nil, co.readyIndex == co.current,
+                        } else if co.paused, co.current != nil, co.readyIndex == co.current,
                                   feedSettled, !centerSuppressed, panel == nil, !inPiP {
                             Button {
                                 co.togglePause()
