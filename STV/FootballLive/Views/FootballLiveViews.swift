@@ -179,7 +179,11 @@ struct FootballLiveHomeView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        // Keep the module header and match list in one vertical scroll container.
+        // This lets the header leave the viewport naturally without changing the
+        // scroll view's height mid-gesture (which previously reset/clamped offset).
+        ScrollView {
+            VStack(spacing: 0) {
             if isMatchHeaderCollapsed {
                 // 收起筛选区后保留轻量状态条，提示当前筛选与实时比赛数量。
                 HStack(spacing: 10) {
@@ -300,17 +304,8 @@ struct FootballLiveHomeView: View {
 
             Divider()
 
-            // 只有赛事列表滚动；上方模块与筛选栏不参与滚动。
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    GeometryReader { proxy in
-                        Color.clear.preference(
-                            key: FootballMatchScrollOffsetKey.self,
-                            value: proxy.frame(in: .named("football-match-list")).minY
-                        )
-                    }
-                    .frame(height: 1)
-
+            // Match content follows the same scroll gesture as the header above.
+            VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .firstTextBaseline) {
                         Text("赛事列表").font(.headline.weight(.bold))
                         Spacer()
@@ -376,17 +371,11 @@ struct FootballLiveHomeView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 28)
             }
-            .coordinateSpace(name: "football-match-list")
-            .onPreferenceChange(FootballMatchScrollOffsetKey.self) { offset in
-                let shouldCollapse = offset < -12
-                guard shouldCollapse != isMatchHeaderCollapsed else { return }
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    isMatchHeaderCollapsed = shouldCollapse
-                }
             }
-            .refreshable {
-                await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
-            }
+        }
+        .accessibilityIdentifier("football.home.scrollView")
+        .refreshable {
+            await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -1269,6 +1258,7 @@ struct FootballMatchDetailView: View {
             .padding(.top, 12)
             .padding(.bottom, 28)
         }
+        .accessibilityIdentifier("football.detail.scrollView")
         .coordinateSpace(name: "football.detail.scroll")
         .onPreferenceChange(FootballDetailTopScrollOffsetKey.self) { offset in
             let shouldCompact = offset < -92
