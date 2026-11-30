@@ -60,6 +60,19 @@ private enum FootballLeagueCatalog {
     ]
 }
 
+/// 用页面底色填满状态栏安全区，避免滚动内容上滑后与系统状态栏重合。
+private struct FootballStatusBarScrim: View {
+    var body: some View {
+        Color.clear
+            .frame(height: 0)
+            .background {
+                Color(uiColor: .systemGroupedBackground)
+                    .ignoresSafeArea(edges: .top)
+            }
+            .allowsHitTesting(false)
+    }
+}
+
 @MainActor
 struct FootballLiveHomeView: View {
     @StateObject private var store: FootballLiveStore
@@ -218,7 +231,7 @@ struct FootballLiveHomeView: View {
                         HStack(alignment: .firstTextBaseline) {
                             Text("赛事列表").font(.headline.weight(.bold))
                             Spacer()
-                            Text("当前筛选 \\(visibleMatches.count) 场")
+                            Text("当前筛选 \(visibleMatches.count) 场")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                             let liveCount = visibleMatches.filter {
@@ -227,7 +240,7 @@ struct FootballLiveHomeView: View {
                             if liveCount > 0 {
                                 HStack(spacing: 4) {
                                     Circle().fill(Color.red).frame(width: 6, height: 6)
-                                    Text("\\(liveCount) 场进行中")
+                                    Text("\(liveCount) 场进行中")
                                         .font(.caption.weight(.semibold).monospacedDigit())
                                         .foregroundStyle(.red)
                                 }
@@ -270,7 +283,7 @@ struct FootballLiveHomeView: View {
                         }
 
                         if let error = store.lastError {
-                            Text("部分赛事数据暂不可用：\\(error)").font(.footnote).foregroundStyle(.secondary)
+                            Text("部分赛事数据暂不可用：\(error)").font(.footnote).foregroundStyle(.secondary)
                         }
                         if store.isStale {
                             Label("当前显示缓存数据，正在尝试更新", systemImage: "clock.arrow.circlepath")
@@ -353,6 +366,9 @@ struct FootballLiveHomeView: View {
             await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
         }
         .background(Color(uiColor: .systemGroupedBackground))
+        .overlay(alignment: .top) {
+            FootballStatusBarScrim()
+        }
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .navigationBar)
         // 注册在 NavigationStack 内容层；value 导航会写入 Stack(path:) 绑定的路径。
@@ -919,10 +935,13 @@ private struct FootballLiveLineSelectionRoute: Hashable {
 private struct FootballMatchScoreHero: View {
     let match: FootballLiveMatch
     let accessibilityID: String
+    /// 详情页在卡片左上角叠加融合式返回控件，联赛行相应右移避免遮挡。
+    let leadingInset: CGFloat
 
-    init(match: FootballLiveMatch, accessibilityID: String = "football.scoreHeader") {
+    init(match: FootballLiveMatch, accessibilityID: String = "football.scoreHeader", leadingInset: CGFloat = 0) {
         self.match = match
         self.accessibilityID = accessibilityID
+        self.leadingInset = leadingInset
     }
 
     private var isLive: Bool {
@@ -971,6 +990,7 @@ private struct FootballMatchScoreHero: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.88))
                     .lineLimit(1)
+                    .accessibilityIdentifier("football.detail.navigationTitle")
                 Spacer(minLength: 6)
                 HStack(spacing: 5) {
                     if isLive { Circle().fill(Color.green).frame(width: 6, height: 6) }
@@ -982,6 +1002,7 @@ private struct FootballMatchScoreHero: View {
                 .background((isLive ? Color.green : Color.white).opacity(0.14), in: Capsule())
                 .overlay(Capsule().strokeBorder((isLive ? Color.green : Color.white).opacity(0.22), lineWidth: 0.8))
             }
+            .padding(.leading, leadingInset)
 
             HStack(alignment: .center, spacing: 8) {
                 team(match.homeTeam)
@@ -1397,50 +1418,13 @@ struct FootballMatchDetailView: View {
         }
         .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
-        // 详情页使用模块内自定义返回栏：返回按钮清空赛事 Stack，
-        // 播放器仍作为详情页之上的下一层 Route，播放器自身返回自然回到本详情页。
-        .safeAreaInset(edge: .top, spacing: 0) {
-            HStack(spacing: 10) {
-                Button {
-                    appNavigationPath.wrappedValue = NavigationPath()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 40, height: 40)
-                        .background(.ultraThinMaterial, in: Circle())
-                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.07), lineWidth: 1))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(PressScale(scale: 0.94))
-                .accessibilityLabel("返回赛事首页")
-                .accessibilityIdentifier("football.detail.back")
-                Spacer(minLength: 8)
-                ZStack {
-                    Text(FootballLeagueOption.localizedName(
-                        for: currentMatch.leagueSlug,
-                        fallback: currentMatch.competition.name
-                    ))
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .opacity(isScoreHeaderCompact ? 0 : 1)
-                    .accessibilityIdentifier("football.detail.navigationTitle")
-                    .accessibilityHidden(isScoreHeaderCompact)
-
-                    compactScoreHeader
-                        .opacity(isScoreHeaderCompact ? 1 : 0)
-                        .accessibilityHidden(!isScoreHeaderCompact)
-                }
-                .frame(maxWidth: .infinity)
-                // Keep the inset's geometry constant. Switching between the league
-                // title and compact score must not resize the scroll viewport or
-                // feed back into the offset observer that controls this same view.
+        // 返回控件融入比分头部；上滑后比分头部收敛为固定紧凑比分条。
+        // 状态栏区域始终有底色遮挡，固定条不会覆盖系统状态栏。
+        .overlay(alignment: .top) {
+            ZStack(alignment: .top) {
+                FootballStatusBarScrim()
+                compactDetailBar
             }
-            .padding(.horizontal, 16)
-            .frame(height: 60)
-            .background(.ultraThinMaterial)
-            .zIndex(2)
         }
         .toolbar(.hidden, for: .navigationBar)
         .refreshable {
@@ -1825,6 +1809,49 @@ struct FootballMatchDetailView: View {
         expandedScoreHeader
     }
 
+    /// 上滑后固定在顶部的紧凑比分条，随比分头部的滚动进度淡入。
+    private var compactDetailBar: some View {
+        HStack(spacing: 10) {
+            detailBackButton(iconColor: .primary, accessibilityID: "football.detail.backCompact")
+            compactScoreHeader
+                .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 58)
+        .background {
+            Rectangle()
+                .fill(Color(uiColor: .systemGroupedBackground))
+                .ignoresSafeArea(edges: .top)
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Color.primary.opacity(0.08))
+                .frame(height: 0.5)
+        }
+        .opacity(isScoreHeaderCompact ? 1 : 0)
+        .offset(y: isScoreHeaderCompact ? 0 : -6)
+        .allowsHitTesting(isScoreHeaderCompact)
+        .accessibilityHidden(!isScoreHeaderCompact)
+        .animation(.snappy(duration: 0.22), value: isScoreHeaderCompact)
+    }
+
+    private func detailBackButton(iconColor: Color, accessibilityID: String) -> some View {
+        Button {
+            appNavigationPath.wrappedValue = NavigationPath()
+        } label: {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(iconColor)
+                .frame(width: 34, height: 34)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressScale(scale: 0.94))
+        .accessibilityLabel("返回赛事首页")
+        .accessibilityIdentifier(accessibilityID)
+    }
+
     private var compactScoreHeader: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
@@ -1888,7 +1915,12 @@ struct FootballMatchDetailView: View {
     }
 
     private var expandedScoreHeader: some View {
-        FootballMatchScoreHero(match: currentMatch)
+        FootballMatchScoreHero(match: currentMatch, leadingInset: 38)
+            .overlay(alignment: .topLeading) {
+                detailBackButton(iconColor: .white, accessibilityID: "football.detail.back")
+                    .padding(.leading, 12)
+                    .padding(.top, 13)
+            }
     }
 
     private func overviewSection(_ detail: FootballLiveMatchDetail) -> some View {
