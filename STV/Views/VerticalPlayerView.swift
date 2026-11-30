@@ -227,6 +227,9 @@ struct PlayerScreen: View {
                 }
             }
         }
+        // The complete player surface (video HUD, controls, overlays and match information)
+        // stays dark regardless of the device appearance setting.
+        .modifier(PlayerColorSchemeScope(forceDark: true))
         .background(Color.black.ignoresSafeArea())
         .background(InteractivePopEnabler())
         .toolbar(.hidden, for: .navigationBar)
