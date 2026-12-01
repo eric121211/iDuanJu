@@ -199,6 +199,8 @@ struct HomeHeader {
     var active = false
     /// From the header's lower edge to the floating tab bar, in window coordinates; nil until the first layout.
     var rest: VSpan?
+    /// 头部直接量出的实际高度；作为页面顶部预留空间，避免来源条与二级榜单重叠。
+    var headerHeight: CGFloat = 114
     /// Where the pager starts, and how far it reaches under the tab bar.
     var pagerTop: CGFloat = 0
     var tabBar: CGFloat = 0
@@ -222,7 +224,7 @@ private struct HomePageInset: ViewModifier {
     /// A cell that is not on screen yet can report a frame of its own coordinate space: only believe plausible ones.
     private var placed: VSpan? { own.flatMap { abs($0.top - header.pagerTop) < 40 ? $0 : nil } }
     private var top: CGFloat {
-        guard let rest = header.rest else { return 114 }
+        guard let rest = header.rest else { return header.headerHeight }
         return max(0, rest.top - (placed?.top ?? header.pagerTop))
     }
     private var bottom: CGFloat {
@@ -283,13 +285,14 @@ struct HomeView: View {
     /// so jumping across tabs or installing a new plugin never instantiates all intermediate pages on the main thread.
     @State private var visited: Set<HomeSource>
     @State private var scrolled: [HomeSource: Bool] = [:]
-    @State private var headerSpan: VSpan?
+    /// 头部（搜索栏 + 来源条）的实际高度；页面顶部按此预留空间。
+    @State private var headerHeight: CGFloat = 114
     @State private var safeSpan: VSpan?
     @State private var showChannels = false
     @State private var reorderingSources = false
     private var rest: VSpan? {
-        guard let h = headerSpan, let s = safeSpan else { return nil }
-        return VSpan(top: h.bottom, bottom: s.bottom)
+        guard let s = safeSpan else { return nil }
+        return VSpan(top: s.top + headerHeight, bottom: s.bottom, inset: s.inset)
     }
     private var bottomInset: CGFloat { safeSpan?.inset ?? GlassTabBar.clearance + 34 }
     /// Home-indicator part of the bottom safe area; the rest is the floating tab bar (none next to the iPad rail).
@@ -329,7 +332,7 @@ struct HomeView: View {
             mounted: shouldMount(s),
             tab: Binding(get: { subs[s] ?? s.subs.first ?? .hongguo(.all) }, set: { subs[s] = $0 })
         )
-        .environment(\.homeHeader, HomeHeader(active: true, rest: rest, pagerTop: safeSpan?.top ?? 0, tabBar: 0, onScrolled: { v in
+        .environment(\.homeHeader, HomeHeader(active: true, rest: rest, headerHeight: headerHeight, pagerTop: safeSpan?.top ?? 0, tabBar: 0, onScrolled: { v in
             guard s == source else { return }
             if scrolled[s] != v {
                 withAnimation(DS.select) { scrolled[s] = v }
@@ -462,7 +465,10 @@ struct HomeView: View {
         .padding(.top, 8)
         .padding(.bottom, 8)
         .background { LiquidEdgeFade(visible: pinned) }
-        .background { SpanReader(span: $headerSpan) }
+        .compatOnSize { size in
+            guard size.height > 0, abs(size.height - headerHeight) > 0.5 else { return }
+            headerHeight = size.height
+        }
     }
 
     private var channelPanel: some View {
