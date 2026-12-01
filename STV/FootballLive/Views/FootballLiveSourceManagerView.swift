@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 import UIKit
 
 /// 我的 → 赛事设置 → 直播线路管理。这里只管理赛事关联，不修改插件中心全局状态。
@@ -340,65 +339,6 @@ struct FootballLiveSourceManagerView: View {
                 throw PluginError.install("更新包 ID 与已安装 Provider 不一致")
             }
             try validateProviderManifest(item.manifest)
-            pending = item
-        } catch {
-            message = error.localizedDescription
-        }
-    }
-
-    private func prepareURL(_ url: String) async {
-        busy = true
-        defer { busy = false }
-        do {
-            let item = try await PluginInstaller.prepare(manifestURL: url, origin: url)
-            try validateProviderManifest(item.manifest)
-            pending = item
-        } catch {
-            message = error.localizedDescription
-        }
-    }
-
-    private func importFiles() async {
-        let urls = await SystemFilePicker.pick(types: [.json, .data, .plainText, .item], multiple: true)
-        guard !urls.isEmpty else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            let files = try await Task.detached(priority: .userInitiated) {
-                try urls.map { try SystemFilePicker.readAndClean($0, maxBytes: 4 << 20) }
-            }.value
-            if let bundle = files.first(where: { $0.ext == "idjplugin" }) {
-                let item = try PluginInstaller.prepare(bundle: bundle.data, origin: "文件：\(bundle.name)")
-                try validateProviderManifest(item.manifest)
-                pending = item
-                return
-            }
-            let jsonFiles = files.filter { $0.ext == "json" }
-            if let bundleFile = jsonFiles.first,
-               let object = try? JSONSerialization.jsonObject(with: bundleFile.data) as? [String: Any],
-               object["manifest"] != nil, object["files"] != nil {
-                let item = try PluginInstaller.prepare(bundle: bundleFile.data, origin: "文件：\(bundleFile.name)")
-                try validateProviderManifest(item.manifest)
-                pending = item
-                return
-            }
-            let jsFiles = files.filter { $0.ext == "js" }
-            guard let manifestFile = jsonFiles.first, let jsFile = jsFiles.first else {
-                throw PluginError.install("请选择 .idjplugin 包，或同时选择 JS 文件和 manifest.json")
-            }
-            let rawObject = try JSONSerialization.jsonObject(with: manifestFile.data)
-            let manifestData: Data
-            if let object = rawObject as? [String: Any], let nested = object["manifest"] {
-                manifestData = try JSONSerialization.data(withJSONObject: nested)
-            } else {
-                manifestData = manifestFile.data
-            }
-            let manifest = try PluginManifest.decode(manifestData)
-            guard manifest.entry == jsFile.name else {
-                throw PluginError.install("manifest.entry 为 \(manifest.entry)，但所选脚本文件是 \(jsFile.name)")
-            }
-            try validateProviderManifest(manifest)
-            let item = try PluginInstaller.validate(manifest: manifest, source: jsFile.data, origin: "文件：\(jsFile.name)")
             pending = item
         } catch {
             message = error.localizedDescription
