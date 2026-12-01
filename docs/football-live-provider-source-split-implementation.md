@@ -86,3 +86,13 @@
 - 已在站源开发分支的 `index.json` 登记两个 live Provider，旧 `com.eric.idj.footballlive` 条目仍保留；索引和 manifest 的 raw URL 均暂指向隔离开发分支，尚未发布到 main。
 
 - 两个 JS Provider 已避免使用 QuickJS 宿主未提供的全局 `URL` 构造器；媒体 HTTPS / 主机 / HLS 白名单检查改为纯字符串与正则校验，符合当前 `PluginPrelude` 暴露的宿主 API 边界。
+
+## 赛事 Provider 专用索引导入
+
+- JRS 与 88 不再登记在普通站源商店的 `index.json`，普通目录移除 `live` 分类以及旧足球直播入口，旧插件文件和已安装兼容逻辑仍保留。
+- 新增独立 `football-live-index.json`，仅登记 `type=live` 的 JRS、88 Provider；该文件只服务于赛事线路管理，不会进入普通站源商店。
+- App「我的 → 赛事设置 → 直播线路管理」使用专用索引 URL 导入；首次默认指向当前隔离开发分支的 `football-live-index.json`，也允许用户更换索引地址。
+- 刷新索引时验证 schema、Provider 类型、manifest ID 和五项协议能力，并读取每个 manifest 的实际版本；发现高于已安装版本时标记可更新。
+- 安装和更新继续走 PluginInstaller、完整性校验、域名权限差异确认及 PluginConsentSheet；更新后保留原有赛事关联，不重新安装成普通站源。
+- 当前专用索引及 manifest URL 暂指向 `feature/split-football-live-providers` 开发分支；尚未发布 main。
+
