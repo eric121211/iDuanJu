@@ -241,7 +241,7 @@ enum FootballLivePluginBridge {
 
     @MainActor
     static func cachedSources(for match: FootballLiveMatch) -> [Source] {
-        let pluginID = pluginID
+        let pluginID = FootballLivePluginBridge.pluginID
         guard let installed = PluginStore.snapshot(pluginID),
               installed.enabled,
               FootballLiveProviderCapability.isCompatible(installed),
