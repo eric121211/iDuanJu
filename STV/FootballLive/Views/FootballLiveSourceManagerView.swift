@@ -13,7 +13,7 @@ struct FootballLiveSourceManagerView: View {
     @State private var busy = false
     @State private var message: String?
     @State private var logPlugin: InstalledPlugin?
-    @State private var catalogURL = UserDefaults.standard.string(forKey: "stv.footballLive.catalogURL") ?? ""
+    @State private var catalogURL = UserDefaults.standard.string(forKey: "stv.footballLive.catalogURL") ?? "https://raw.githubusercontent.com/ericto888/iduanju-sources/feature/split-football-live-providers/football-live-index.json"
     @State private var catalogEntries: [FootballLiveCatalogEntry] = []
     @State private var latestVersions: [String: String] = [:]
     @State private var updateAvailable: Set<String> = []
