@@ -1714,8 +1714,8 @@ struct FootballMatchDetailView: View {
     @ObservedObject var store: FootballLiveStore
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var pluginStore = PluginStore.shared
-    @State private var liveSourceSeries: HGSeries?
-    @State private var liveSourceDetail: HGSeriesDetail?
+    @ObservedObject private var liveSourceManager = FootballLiveSourceManager.shared
+    @State private var liveProviderSources: [FootballLivePluginBridge.Source] = []
     @State private var liveSourceLoading = false
     @State private var liveSourceRequestID: UUID?
     @State private var liveSourceError: String?
@@ -1723,6 +1723,8 @@ struct FootballMatchDetailView: View {
     @State private var isScoreHeaderCompact = false
     /// 点击线路后在吸顶头下方内嵌播放的线路；非空即展开 16:9 播放器。
     @State private var inlineLine: HGPlayLine?
+    /// 当前内嵌线路所属的 Provider；与线路一起决定播放内核与选中态。
+    @State private var inlineSource: FootballLivePluginBridge.Source?
     /// 内嵌播放器的实际高度，用于给滚动内容预留空间，避免内容被遮挡。
     @State private var inlinePlayerHeight: CGFloat = 0
     /// 一次滑动手势只切换一个 Tab，避免连续触发。
@@ -1808,11 +1810,10 @@ struct FootballMatchDetailView: View {
             if $0 != .active { cancelLiveSourceRequest() }
         }
         // 线路被刷新后若当前内嵌线路已不存在（或比赛已完赛），关闭播放器，避免残留无效播放。
-        .compatOnChange(of: liveSourceDetail) { newDetail in
-            guard let line = inlineLine else { return }
-            guard let newDetail, newDetail.lines.contains(where: { $0.id == line.id }) else {
+        .compatOnChange(of: liveLineSignature) { _ in
+            guard let line = inlineLine, let source = inlineSource else { return }
+            if !liveLineSignature.contains("\(source.pluginID)#\(line.id)") {
                 closeInlinePlayer()
-                return
             }
         }
         .compatOnChange(of: currentMatch.state) { state in
@@ -1849,8 +1850,30 @@ struct FootballMatchDetailView: View {
         }
     }
 
-    private var footballPlugin: InstalledPlugin? {
-        pluginStore.plugins.first { $0.id == FootballLivePluginBridge.pluginID }
+    /// 已在「赛事线路管理」中关联并启用的 Provider。
+    private var configuredLiveProviders: [InstalledPlugin] {
+        liveSourceManager.orderedSources.compactMap { entry in
+            guard entry.isEnabled,
+                  let plugin = pluginStore.plugins.first(where: { $0.id == entry.pluginID }),
+                  plugin.enabled,
+                  FootballLiveProviderCapability.isCompatible(plugin) else { return nil }
+            return plugin
+        }
+    }
+
+    /// 调试用模拟线路作为一个独立 Provider，与真实 Provider 共用列表和播放器逻辑。
+    private var mockLiveSource: FootballLivePluginBridge.Source? {
+        guard FootballLiveMockLines.isEnabled, currentMatch.state != .finished else { return nil }
+        return FootballLiveMockLines.source(for: currentMatch)
+    }
+
+    /// 当前详情页实际展示的直播源：模拟源优先，否则使用已启用 Provider 的缓存/请求结果。
+    private var effectiveLiveSources: [FootballLivePluginBridge.Source] {
+        if let mockLiveSource { return [mockLiveSource] }
+        guard !configuredLiveProviders.isEmpty,
+              liveSourceAvailability == .allowed || liveSourceAvailability == .notStarted else { return [] }
+        let enabled = Set(configuredLiveProviders.map(\.id))
+        return liveProviderSources.filter { enabled.contains($0.pluginID) }
     }
 
     private var liveSourceAvailability: FootballLiveSourceRequestAvailability {
@@ -1859,14 +1882,21 @@ struct FootballMatchDetailView: View {
         return FootballLiveSourceRequestPolicy.availability(for: currentMatch)
     }
 
-    /// 当前可用的直播线路：仅在插件可用且未过期时统计，供「N 条线路」标签使用。
+    /// 当前可用的直播线路：汇总所有 Provider，供「N 条线路」标签使用。
     private var availableLiveLines: [HGPlayLine] {
-        if FootballLiveMockLines.isEnabled, currentMatch.state != .finished {
-            return liveSourceDetail?.lines ?? []
+        effectiveLiveSources.flatMap { $0.detail.lines }
+    }
+
+    /// 线路刷新后用于判断当前内嵌线路是否仍存在（Provider ID + 线路 ID）。
+    private var liveLineSignature: [String] {
+        effectiveLiveSources.flatMap { source in
+            source.detail.lines.map { "\(source.pluginID)#\($0.id)" }
         }
-        guard footballPlugin?.enabled == true,
-              liveSourceAvailability != .postMatchExpired else { return [] }
-        return liveSourceDetail?.lines ?? []
+    }
+
+    private func providerDisplayName(_ source: FootballLivePluginBridge.Source) -> String {
+        if source.pluginID == FootballLiveMockLines.pluginID { return "模拟直播源" }
+        return pluginStore.plugins.first(where: { $0.id == source.pluginID })?.manifest.name ?? source.pluginID
     }
 
     private var liveSourceSection: some View {
@@ -1903,23 +1933,19 @@ struct FootballMatchDetailView: View {
             .padding(.top, 4)
             .padding(.bottom, 8)
 
-            if FootballLiveMockLines.isEnabled,
-               currentMatch.state != .finished,
-               let series = liveSourceSeries,
-               let sourceDetail = liveSourceDetail,
-               !sourceDetail.lines.isEmpty {
-                liveLinesList(series: series, lines: sourceDetail.lines)
-            } else if footballPlugin == nil {
+            if !effectiveLiveSources.isEmpty {
+                liveProviderGroups
+                if let liveSourceError {
+                    Text(liveSourceError)
+                        .font(.caption2)
+                        .foregroundStyle(STVTheme.tertiary)
+                        .padding(.bottom, 15)
+                }
+            } else if configuredLiveProviders.isEmpty && mockLiveSource == nil {
                 liveEmptyState(
                     icon: "puzzlepiece.extension",
-                    title: "未安装足球直播插件",
-                    message: "前往插件中心安装后即可加载直播线路"
-                )
-            } else if footballPlugin?.enabled != true {
-                liveEmptyState(
-                    icon: "puzzlepiece.extension",
-                    title: "足球直播插件已停用",
-                    message: "启用插件后点击右上角刷新重试"
+                    title: "尚未添加直播源",
+                    message: "请在「我的 → 赛事设置 → 直播线路管理」中添加并启用"
                 )
             } else if liveSourceAvailability == .postMatchExpired {
                 liveEmptyState(
@@ -1935,10 +1961,6 @@ struct FootballMatchDetailView: View {
                     title: "开赛时间待确认",
                     message: "确认开赛时间后会自动加载线路"
                 )
-            } else if let series = liveSourceSeries,
-                      let sourceDetail = liveSourceDetail,
-                      !sourceDetail.lines.isEmpty {
-                liveLinesList(series: series, lines: sourceDetail.lines)
             } else if liveSourceLoading {
                 liveLoadingRow
             } else if let liveSourceError {
@@ -1957,17 +1979,39 @@ struct FootballMatchDetailView: View {
                 .padding(.bottom, 15)
             } else if liveSourceAvailability == .notStarted {
                 manualLiveLoadRow
-            } else if liveSourceDetail != nil {
+            } else {
                 liveEmptyState(
                     icon: "antenna.radiowaves.left.and.right.slash",
                     title: "暂无可用直播线路",
                     message: "可以点击右上角刷新重试"
                 )
-            } else {
-                liveLoadingRow
             }
         }
         .accessibilityIdentifier("football.liveSourcePanel")
+    }
+
+    /// 按 Provider 分组展示线路，保留每个 Provider 的名称与失败隔离。
+    private var liveProviderGroups: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(effectiveLiveSources) { source in
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 6) {
+                        Text(providerDisplayName(source))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(STVTheme.secondary)
+                        if source.pluginID == FootballLiveMockLines.pluginID {
+                            Text("模拟")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(STVTheme.onAccent)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(STVTheme.accentWarm, in: Capsule())
+                        }
+                    }
+                    liveLinesList(source: source)
+                }
+            }
+        }
     }
 
     private var liveLineCountPill: some View {
@@ -2015,13 +2059,13 @@ struct FootballMatchDetailView: View {
         .accessibilityIdentifier("football.liveEmptyState")
     }
 
-    /// 插件匹配出的直播线路（国内线路1、国内线路2…），点击直接在详情页内嵌播放。
-    private func liveLinesList(series: HGSeries, lines: [HGPlayLine]) -> some View {
+    /// Provider 匹配出的直播线路（国内线路1、国内线路2…），点击直接在详情页内嵌播放。
+    private func liveLinesList(source: FootballLivePluginBridge.Source) -> some View {
         VStack(spacing: 8) {
-            ForEach(lines) { line in
-                let isActive = inlineLine?.id == line.id
+            ForEach(source.detail.lines) { line in
+                let isActive = inlineSource?.pluginID == source.pluginID && inlineLine?.id == line.id
                 Button {
-                    playLiveLine(line, series: series)
+                    playLiveLine(line, source: source)
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: isActive ? "waveform" : "play.circle.fill")
@@ -2059,20 +2103,23 @@ struct FootballMatchDetailView: View {
         .padding(.bottom, 15)
     }
 
-    private func playLiveLine(_ line: HGPlayLine, series: HGSeries) {
+    private func playLiveLine(_ line: HGPlayLine, source: FootballLivePluginBridge.Source) {
         guard !didSwipeDetailTab, currentMatch.state != .finished else { return }
         guard !line.episodes.isEmpty else { return }
-        PlayLinePrefs.set(line.id, for: series)
+        PlayLinePrefs.set(line.id, for: source.series)
+        Catalog.primeDetail(source.detail, for: source.series)
         withAnimation(DS.select) {
+            inlineSource = source
             inlineLine = line
             isScoreHeaderCompact = true
         }
     }
 
     private func closeInlinePlayer() {
-        guard inlineLine != nil else { return }
+        guard inlineLine != nil || inlineSource != nil else { return }
         withAnimation(DS.select) {
             inlineLine = nil
+            inlineSource = nil
             inlinePlayerHeight = 0
         }
     }
@@ -2277,16 +2324,14 @@ struct FootballMatchDetailView: View {
     }
 
     private func loadLiveSources(force: Bool = false, manual: Bool = false) async {
-        // 模拟线路优先：用于没有真实直播源时验证 3 条线路与播放流程。
+        // 模拟线路优先：包装成独立 Source，与真实 Provider 共用展示和播放逻辑。
         if FootballLiveMockLines.isEnabled,
            currentMatch.state != .finished,
-           let series = FootballLivePluginBridge.makeSeries(for: currentMatch),
-           let mockDetail = FootballLiveMockLines.detail(for: currentMatch) {
+           FootballLiveMockLines.source(for: currentMatch) != nil {
             liveSourceRequestID = nil
             liveSourceLoading = false
             liveSourceError = nil
-            liveSourceSeries = series
-            liveSourceDetail = mockDetail
+            liveProviderSources = []
             return
         }
         guard !liveSourceLoading || force else { return }
@@ -2296,35 +2341,40 @@ struct FootballMatchDetailView: View {
             guard manual else { return }
         case .kickoffUnknown, .postMatchExpired:
             liveSourceError = nil
-            liveSourceDetail = nil
-            liveSourceSeries = nil
+            liveProviderSources = []
             return
         case .allowed:
             break
         }
         guard currentMatch.providerID == "espn" else {
-            liveSourceError = "当前赛事数据源暂不支持直播插件匹配"
+            liveSourceError = "当前赛事数据源暂不支持直播源匹配"
             return
         }
-        guard let plugin = PluginStore.snapshot(FootballLivePluginBridge.pluginID) else {
+
+        let manager = liveSourceManager
+        manager.migrateLegacyProviderIfNeeded(installed: PluginStore.snapshot(FootballLiveProviderCapability.legacyPluginID))
+        manager.reconcileInstalledPlugins(PluginStore.allSnapshot())
+        guard manager.configuration.moduleEnabled else {
+            liveProviderSources = []
+            liveSourceError = "赛事直播模块已关闭"
+            return
+        }
+        guard manager.orderedSources.contains(where: { $0.isEnabled }) else {
+            liveProviderSources = []
             liveSourceError = nil
-            liveSourceDetail = nil
-            liveSourceSeries = nil
             return
         }
-        guard plugin.enabled else {
-            liveSourceError = nil
-            liveSourceDetail = nil
-            liveSourceSeries = nil
-            return
-        }
+
         // 缓存优先：从播放器返回或重新进入详情页时先展示已有线路，不再清空重载。
-        if !force, !manual, let cached = FootballLivePluginBridge.cachedSource(for: currentMatch) {
-            liveSourceSeries = cached.series
-            liveSourceDetail = cached.detail
-            liveSourceError = nil
-            if Date().timeIntervalSince(cached.savedAt) < FootballLivePluginBridge.cacheLifetime { return }
+        if !force, !manual {
+            let cached = FootballLivePluginBridge.cachedSources(for: currentMatch)
+            if !cached.isEmpty {
+                liveProviderSources = cached
+                for source in cached { Catalog.primeDetail(source.detail, for: source.series) }
+                if cached.allSatisfy({ Date().timeIntervalSince($0.savedAt) < FootballLivePluginBridge.cacheLifetime }) { return }
+            }
         }
+
         let requestID = UUID()
         liveSourceRequestID = requestID
         liveSourceLoading = true
@@ -2335,20 +2385,14 @@ struct FootballMatchDetailView: View {
                 liveSourceLoading = false
             }
         }
-        do {
-            let result = try await FootballLivePluginBridge.fetchDetail(for: currentMatch, forceRefresh: force || manual)
-            try Task.checkCancellation()
-            guard liveSourceRequestID == requestID else { return }
-            liveSourceSeries = result.series
-            liveSourceDetail = result.detail
-            // 播放器会走 Catalog.detail，写入后点线路不再重复请求插件。
-            Catalog.primeDetail(result.detail, for: result.series)
-        } catch is CancellationError {
-            return
-        } catch {
-            guard liveSourceRequestID == requestID else { return }
-            liveSourceError = error.localizedDescription
+
+        let result = await FootballLiveProviderHub.fetchSources(for: currentMatch, forceRefresh: force || manual)
+        guard !Task.isCancelled, liveSourceRequestID == requestID else { return }
+        liveProviderSources = result.sources
+        for source in result.sources {
+            Catalog.primeDetail(source.detail, for: source.series)
         }
+        liveSourceError = result.errors.isEmpty ? nil : result.errors.joined(separator: "；")
     }
 
     private func cancelLiveSourceRequest() {
@@ -2406,11 +2450,9 @@ struct FootballMatchDetailView: View {
             detailPinnedTabBar
 
             if let line = inlineLine,
-               let series = liveSourceSeries,
-               let sourceDetail = liveSourceDetail {
+               let source = inlineSource {
                 FootballInlineLivePlayer(
-                    series: series,
-                    detail: sourceDetail,
+                    source: source,
                     line: line,
                     onHeight: { height in
                         guard abs(height - inlinePlayerHeight) > 0.5 else { return }
@@ -2419,11 +2461,12 @@ struct FootballMatchDetailView: View {
                     onClose: {
                         withAnimation(DS.select) {
                             inlineLine = nil
+                            inlineSource = nil
                             inlinePlayerHeight = 0
                         }
                     }
                 )
-                .id(line.id)
+                .id("\(source.pluginID)#\(line.id)")
             }
         }
         .background(alignment: .top) {
@@ -3419,11 +3462,13 @@ struct FootballMatchDetailView: View {
 /// 全屏使用同一个播放内核，退出全屏/返回后继续在详情页内播放，不会重新加载。
 @MainActor
 private struct FootballInlineLivePlayer: View {
-    let series: HGSeries
-    let detail: HGSeriesDetail
+    let source: FootballLivePluginBridge.Source
     let line: HGPlayLine
     var onHeight: (CGFloat) -> Void
     var onClose: () -> Void
+
+    private var series: HGSeries { source.series }
+    private var detail: HGSeriesDetail { source.detail }
 
     @StateObject private var coordinator: PlaybackCoordinator
     @State private var fullscreen = false
@@ -3441,20 +3486,18 @@ private struct FootballInlineLivePlayer: View {
     }
 
     init(
-        series: HGSeries,
-        detail: HGSeriesDetail,
+        source: FootballLivePluginBridge.Source,
         line: HGPlayLine,
         onHeight: @escaping (CGFloat) -> Void,
         onClose: @escaping () -> Void
     ) {
-        self.series = series
-        self.detail = detail
+        self.source = source
         self.line = line
         self.onHeight = onHeight
         self.onClose = onClose
-        _coordinator = StateObject(wrappedValue: FootballLiveMockLines.isEnabled
-            ? FootballLiveMockLines.makeCoordinator(series: series, line: line)
-            : PlaybackCoordinator(series: series))
+        _coordinator = StateObject(wrappedValue: source.pluginID == FootballLiveMockLines.pluginID
+            ? FootballLiveMockLines.makeCoordinator(series: source.series, line: line)
+            : PlaybackCoordinator(series: source.series))
     }
 
     var body: some View {
