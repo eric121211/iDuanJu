@@ -1072,9 +1072,11 @@ private struct FootballMatchCard: View {
                         }
                         .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(STVTheme.text)
-                        Text(scoreStatusText(match))
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(statusColor)
+                        if let clock = liveClockText(match) {
+                            Text(clock)
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(statusColor)
+                        }
                         if match.state == .finished, let dateText = matchDateText(match) {
                             Text(dateText)
                                 .font(.caption2.weight(.medium).monospacedDigit())
@@ -1139,7 +1141,7 @@ private struct FootballMatchCard: View {
                         .opacity(liveDotVisible ? 1 : 0.25)
                         .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: liveDotVisible)
                 }
-                Text(competitionStatusText(match))
+                Text(scoreStatusText(match))
                     .font(.caption.weight(.bold))
                     .monospacedDigit()
             }
@@ -1203,16 +1205,13 @@ private struct FootballMatchCard: View {
         }
     }
 
-    private func competitionStatusText(_ match: FootballLiveMatch) -> String {
+    /// 比分下方只显示进行中的比赛时钟，状态统一放在右上角，避免「中场休息」等重复出现。
+    private func liveClockText(_ match: FootballLiveMatch) -> String? {
         switch match.state {
-        case .scheduled:
-            return "未开始"
         case .live, .extraTime, .penalties:
-            return match.displayClock ?? statusText(match)
-        case .halftime:
-            return "中场休息"
+            return match.displayClock
         default:
-            return statusText(match)
+            return nil
         }
     }
 
