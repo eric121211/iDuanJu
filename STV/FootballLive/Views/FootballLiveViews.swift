@@ -2099,41 +2099,59 @@ struct FootballMatchDetailView: View {
     }
 
     /// Provider 匹配出的直播线路（国内线路1、国内线路2…），点击直接在详情页内嵌播放。
+    /// 线路卡使用轻量独立底色；只调整直播卡片，不触碰比分头与原有 Tab 导航样式。
     private func liveLinesList(source: FootballLivePluginBridge.Source) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             ForEach(source.detail.lines) { line in
                 let isActive = inlineSource?.pluginID == source.pluginID && inlineLine?.id == line.id
                 Button {
                     playLiveLine(line, source: source)
                 } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: isActive ? "waveform" : "play.circle.fill")
-                            .font(.system(size: 22))
-                            .foregroundStyle(STVTheme.accent)
-                        VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .fill(isActive ? STVTheme.accent.opacity(0.12) : STVTheme.accent)
+                                .frame(width: 38, height: 38)
+                            Image(systemName: isActive ? "waveform" : "play.fill")
+                                .font(.system(size: isActive ? 17 : 13, weight: .bold))
+                                .foregroundStyle(isActive ? STVTheme.accent : .white)
+                                .offset(x: isActive ? 0 : 1)
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(line.name.isEmpty ? "直播线路" : line.name)
-                                .font(.subheadline.weight(.semibold))
+                                .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(STVTheme.text)
                                 .lineLimit(1)
-                            Text(isActive ? "正在内嵌播放" : "点击直接播放")
-                                .font(.caption2)
-                                .foregroundStyle(isActive ? STVTheme.accent : STVTheme.tertiary)
+                            HStack(spacing: 5) {
+                                if isActive {
+                                    FootballLivePulseDot(size: 5)
+                                }
+                                Text(isActive ? "正在内嵌播放" : "点击直接播放")
+                                    .font(.system(size: 11, weight: isActive ? .semibold : .regular))
+                                    .foregroundStyle(isActive ? STVTheme.accent : STVTheme.tertiary)
+                            }
                         }
                         Spacer(minLength: 6)
                         Image(systemName: "chevron.right")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(STVTheme.tertiary)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(isActive ? STVTheme.accent.opacity(0.8) : STVTheme.tertiary)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 11)
-                    .background(isActive ? STVTheme.accentSoft : STVTheme.glass,
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 13)
+                    .frame(minHeight: 72)
+                    .background {
+                        RoundedRectangle(cornerRadius: 17, style: .continuous)
+                            .fill(isActive ? STVTheme.accentSoft : STVTheme.surface)
+                    }
                     .overlay {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(isActive ? STVTheme.accent.opacity(0.5) : STVTheme.glassBorder,
-                                          lineWidth: 0.6)
+                        RoundedRectangle(cornerRadius: 17, style: .continuous)
+                            .strokeBorder(
+                                isActive ? STVTheme.accent.opacity(0.42) : STVTheme.hairline,
+                                lineWidth: isActive ? 1 : 0.7
+                            )
                     }
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
                 }
                 .buttonStyle(PressScale(scale: 0.985))
                 .accessibilityIdentifier("football.liveLine.\(line.id)")
