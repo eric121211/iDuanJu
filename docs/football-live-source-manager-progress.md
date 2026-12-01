@@ -71,7 +71,7 @@
 - JRS 首版迁移独立赛程索引、赛事候选匹配、sportsteam 频道页、XXTEA 解密和 HLS 解析；不包含 ESPN 比分或赛程事实。
 - 88 首版迁移首页/联赛页赛事索引、双入口线路发现、88player / sportsteam 播放解析；不包含 ESPN 比分或赛程事实。
 - 两个 Provider 均实现 getMatches、matchEvent、getChannels、resolve、getStatus；各自声明独立 HTTP / media 域名权限。
-- 已在站源开发分支 `index.json` 登记两个 Provider；旧插件条目继续保留，开发期 manifest / 索引 URL 暂指向隔离开发分支。
+- 初始阶段曾将两个 Provider 临时登记在站源开发分支 `index.json`；现已迁移至独立 `football-live-index.json`，普通商店索引不再展示直播 Provider 或旧足球直播入口。
 - 站源开发分支文件尚未发布到 `iduanju-sources/main`，旧插件目录未改动、未删除；App 的旧插件兼容仍保留。
 - 迁移首版尚未通过运行时验证；后续静态审查需重点核对 JRS 队名别名覆盖、88 赛事卡片解析和两者的媒体域名实际命中情况。
 - 两个 Provider 代码迁移完成后，统一执行 XCTest、UI 测试、iOS 构建及赛事/普通短剧/TVBox 回归。
