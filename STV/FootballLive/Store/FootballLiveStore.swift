@@ -63,6 +63,9 @@ final class FootballLiveStore: ObservableObject {
     private let cache: FootballLiveCache
     private let providerID = ESPNFootballProvider.providerID
     private var generation: UInt64 = 0
+    /// Per-fixture revisions prevent an older full-scoreboard response from overwriting
+    /// a newer single-fixture refresh that completed while the full request was in flight.
+    private var matchUpdateRevisions: [String: UInt64] = [:]
     private var refreshTask: Task<Void, Never>?
     private var detailTasks: [String: Task<Void, Never>] = [:]
     private var detailTaskTokens: [String: UUID] = [:]
@@ -89,12 +92,13 @@ final class FootballLiveStore: ObservableObject {
     func load(leagueSlugs: [String], date: Date? = nil, forceRefresh: Bool = false) async {
         generation &+= 1
         let requestGeneration = generation
+        let matchRevisionsAtRequestStart = matchUpdateRevisions
         refreshTask?.cancel()
         refreshTask = nil
         var seenSlugs = Set<String>()
         let slugs = leagueSlugs.filter { ESPNFootballProvider.isValidLeagueSlug($0) && seenSlugs.insert($0).inserted }
         guard !slugs.isEmpty else {
-            matches = []; activeCacheKey = nil; lastReceivedAt = nil; isStale = false; isLoading = false
+            matches = []; matchUpdateRevisions.removeAll(); activeCacheKey = nil; lastReceivedAt = nil; isStale = false; isLoading = false
             return
         }
         let key = Self.makeCacheKey(slugs: slugs, date: date)
@@ -135,8 +139,16 @@ final class FootballLiveStore: ObservableObject {
                 let fetched = try await service.fetchScoreboards(leagueSlugs: slugs, date: date)
                 try Task.checkCancellation()
                 guard let self, self.generation == requestGeneration, self.activeCacheKey == key else { return }
-                let merged = Self.recordingFinishObservation(
+                // A single-match refresh may have completed after this full request started.
+                // Keep those newer fixture values instead of rolling the home cards back.
+                let freshnessMerged = Self.preservingNewerFixtureUpdates(
                     fetched,
+                    current: self.matches,
+                    revisionsAtRequestStart: matchRevisionsAtRequestStart,
+                    revisionsNow: self.matchUpdateRevisions
+                )
+                let merged = Self.recordingFinishObservation(
+                    freshnessMerged,
                     previous: self.matches,
                     known: self.finishObservations
                 )
@@ -155,6 +167,8 @@ final class FootballLiveStore: ObservableObject {
                     default: self.finishObservations[match.id] = nil
                     }
                 }
+                let mergedIDs = Set(merged.map(\.id))
+                self.matchUpdateRevisions = self.matchUpdateRevisions.filter { mergedIDs.contains($0.key) }
                 let now = Date()
                 self.lastReceivedAt = now; self.isStale = false; self.isLoading = false; self.refreshTask = nil
                 self.storeMemorySnapshot(self.matches, key: key, savedAt: now)
@@ -285,6 +299,7 @@ final class FootballLiveStore: ObservableObject {
             guard let incoming = fetched.first(where: { $0.providerEventID == eventID }) else { return }
             let previous = match(id: incoming.id).map { [$0] } ?? []
             let updated = Self.recordingFinishObservation([incoming], previous: previous, known: finishObservations).first ?? incoming
+            matchUpdateRevisions[updated.id, default: 0] &+= 1
             if let index = matches.firstIndex(where: { $0.id == updated.id }) { matches[index] = updated }
             else { matches.append(updated) }
             if updated.state == .finished, let finishedAt = updated.finishedAt { finishObservations[updated.id] = finishedAt }
@@ -341,6 +356,29 @@ final class FootballLiveStore: ObservableObject {
             guard let kickoff = match.kickoffAt else { return true }
             return calendar.isDate(kickoff, inSameDayAs: date)
         }
+    }
+
+    /// Merge a full scoreboard response with fixture updates that completed after that request began.
+    /// The revision snapshot is captured when load() starts; only newer single-fixture writes win.
+    static func preservingNewerFixtureUpdates(
+        _ fetched: [FootballLiveMatch],
+        current: [FootballLiveMatch],
+        revisionsAtRequestStart: [String: UInt64],
+        revisionsNow: [String: UInt64]
+    ) -> [FootballLiveMatch] {
+        var result = Dictionary(fetched.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        let currentByID = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        for (id, revision) in revisionsNow where revision > revisionsAtRequestStart[id, default: 0] {
+            if let newerMatch = currentByID[id] { result[id] = newerMatch }
+        }
+        let fetchedIDs = Set(fetched.map(\\.id))
+        let newlyUpdatedIDs = revisionsNow.keys.filter {
+            revisionsNow[$0, default: 0] > revisionsAtRequestStart[$0, default: 0]
+        }
+        for id in newlyUpdatedIDs where !fetchedIDs.contains(id) {
+            if let newerMatch = currentByID[id] { result[id] = newerMatch }
+        }
+        return result.values.sorted { $0.id < $1.id }
     }
 
     /// 记录赛事接口首次确认完场的时间，后续刷新沿用该时间，供完场 1 小时后停止线路请求。
