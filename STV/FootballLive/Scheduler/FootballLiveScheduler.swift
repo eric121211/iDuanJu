@@ -12,22 +12,27 @@ final class FootballLiveScheduler {
     init(store: FootballLiveStore) { self.store = store }
 
     func configure(leagueSlugs: [String], date: Date? = nil) {
+        // 参数未变化时不重启轮询：从详情页返回首页不应再次请求整份赛程。
+        guard self.leagueSlugs != leagueSlugs || self.date != date else { return }
         self.leagueSlugs = leagueSlugs
         self.date = date
         restartIfNeeded()
     }
 
     func setVisible(_ visible: Bool) {
+        guard isVisible != visible else { return }
         isVisible = visible
         restartIfNeeded()
     }
 
     func setForeground(_ foreground: Bool) {
+        guard isForeground != foreground else { return }
         isForeground = foreground
         restartIfNeeded()
     }
 
     func stop() {
+        isVisible = false
         loopTask?.cancel()
         loopTask = nil
         store.cancelPendingRefresh()

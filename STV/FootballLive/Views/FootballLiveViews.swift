@@ -79,6 +79,7 @@ struct FootballLiveHomeView: View {
     @State private var scheduler: FootballLiveScheduler
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appNavigationPath) private var appNavigationPath
     @State private var selectedLeague = "all"
     @State private var selectedMatchFilter: FootballMatchListFilter = .all
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
@@ -430,7 +431,13 @@ struct FootballLiveHomeView: View {
             scheduler.setForeground(scenePhase == .active)
             scheduler.setVisible(true)
         }
-        .onDisappear { scheduler.stop() }
+        .onDisappear {
+            // 进入详情/播放器等二级页面时保持首页轮询，返回时不再重新加载整份赛程；
+            // 只有离开赛事 Tab（导航栈为空）才停止。
+            if appNavigationPath.wrappedValue.isEmpty {
+                scheduler.stop()
+            }
+        }
         .onChange(of: selectedLeague) { _ in reloadSelection() }
         .onChange(of: selectedDate) { _ in reloadSelection() }
         .onChange(of: enabledLeagueSlugs) { _ in
@@ -1424,7 +1431,6 @@ private struct FootballDetailTopScrollOffsetKey: PreferenceKey {
 struct FootballMatchDetailView: View {
     let match: FootballLiveMatch
     @ObservedObject var store: FootballLiveStore
-    @State private var scheduler: FootballLiveScheduler
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var pluginStore = PluginStore.shared
     @State private var liveSourceSeries: HGSeries?
@@ -1437,27 +1443,12 @@ struct FootballMatchDetailView: View {
     @State private var detailHeaderExpandedHeight: CGFloat = 220
     @Environment(\.appNavigationPath) private var appNavigationPath
 
-    init(match: FootballLiveMatch, store: FootballLiveStore) {
-        self.match = match
-        self.store = store
-        _scheduler = State(initialValue: FootballLiveScheduler(store: store))
-    }
-
     private var currentMatch: FootballLiveMatch { store.match(id: match.id) ?? match }
     private var detail: FootballLiveMatchDetail? { store.matchDetails[currentMatch.providerEventID] }
 
-    /// Match the home list's UTC date key so detail polling refreshes the exact same scoreboard snapshot.
-    private var scoreboardQueryDate: Date? {
-        guard let kickoff = currentMatch.kickoffAt else { return nil }
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: kickoff)
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(secondsFromGMT: 0)!
-        return utc.date(from: parts)
-    }
-
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
                 // 顶部比分卡和选项卡固定在页面之上，这里只预留展开态的高度。
                 Color.clear
                     .frame(height: max(detailHeaderExpandedHeight, 120) + detailTabBarHeight)
@@ -1472,7 +1463,6 @@ struct FootballMatchDetailView: View {
                     }
                 matchDataPanel
             }
-            .padding(.horizontal, 16)
             .padding(.bottom, 28)
         }
         .accessibilityIdentifier("football.detail.scrollView")
@@ -1498,23 +1488,14 @@ struct FootballMatchDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         .refreshable {
             async let detailRefresh: Void = loadDetail(force: true)
-            async let sourceRefresh: Void = loadLiveSources(force: true)
+            async let sourceRefresh: Void = loadLiveSources(force: true, manual: true)
             _ = await (detailRefresh, sourceRefresh)
         }
-        .onAppear {
-            if let slug = currentMatch.leagueSlug {
-                scheduler.configure(leagueSlugs: [slug], date: scoreboardQueryDate)
-                scheduler.setForeground(scenePhase == .active)
-                scheduler.setVisible(true)
-            }
-        }
         .onDisappear {
-            scheduler.stop()
             cancelLiveSourceRequest()
             store.cancelDetail(eventID: currentMatch.providerEventID)
         }
         .onChange(of: scenePhase) {
-            scheduler.setForeground($0 == .active)
             if $0 != .active { cancelLiveSourceRequest() }
         }
         .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(scenePhase == .active)") {
@@ -1570,17 +1551,21 @@ struct FootballMatchDetailView: View {
                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
-                if liveSourceAvailability == .allowed,
-                   let sourceDetail = liveSourceDetail, !sourceDetail.lines.isEmpty {
-                    Text("\(sourceDetail.lines.count) 条线路")
+                if hasAvailableLiveSourceLines {
+                    Text("\(liveSourceDetail?.lines.count ?? 0) 条线路")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 9).padding(.vertical, 6)
                         .background(Color.accentColor.opacity(0.10), in: Capsule())
                 }
-                if liveSourceAvailability == .allowed {
+                if liveSourceAvailability == .allowed || liveSourceAvailability == .notStarted {
                     Button {
-                        Task { await loadLiveSources(force: true) }
+                        Task {
+                            await loadLiveSources(
+                                force: true,
+                                manual: liveSourceAvailability == .notStarted
+                            )
+                        }
                     } label: {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 13, weight: .semibold))
@@ -1594,79 +1579,111 @@ struct FootballMatchDetailView: View {
                     .accessibilityIdentifier("football.liveLinesRetry")
                 }
             }
-            .padding(15)
+            .padding(.vertical, 10)
 
-            if liveSourceAvailability == .notStarted {
-                liveStateRow("开赛前 2 小时开放线路", icon: "clock")
-            } else if liveSourceAvailability == .kickoffUnknown {
-                liveStateRow("开赛时间待确认，暂不请求线路", icon: "info.circle")
-            } else if liveSourceAvailability == .postMatchExpired {
-                liveStateRow("比赛结束 1 小时后不再请求线路", icon: "clock")
-            } else if footballPlugin == nil {
+            if footballPlugin == nil {
                 liveStateRow("请先在插件中心安装「足球直播」插件", icon: "puzzlepiece.extension")
             } else if footballPlugin?.enabled != true {
                 liveStateRow("足球直播插件已停用，请启用后重试", icon: "puzzlepiece.extension")
+            } else if liveSourceAvailability == .postMatchExpired {
+                liveStateRow("比赛结束 1 小时后不再请求线路", icon: "clock")
+            } else if liveSourceAvailability == .kickoffUnknown {
+                liveStateRow("开赛时间待确认，暂不请求线路", icon: "info.circle")
             } else if liveSourceSeries != nil,
                       let sourceDetail = liveSourceDetail,
                       !sourceDetail.lines.isEmpty {
-                Button {
-                    appNavigationPath.wrappedValue.append(
-                        FootballLiveLineSelectionRoute(match: currentMatch, detail: detail)
-                    )
-                } label: {
-                    VStack(spacing: 12) {
-                        liveCardMatchSummary
-                        HStack(spacing: 6) {
-                            Text("选择直播线路")
-                                .font(.subheadline.weight(.semibold))
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.bold))
-                            Spacer()
-                            Text("共 \(sourceDetail.lines.count) 条")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        .foregroundStyle(Color.accentColor)
-                    }
-                    .padding(.horizontal, 15)
-                    .padding(.bottom, 15)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("football.openLineSelection")
+                chooseLiveLineButton(sourceDetail)
             } else if liveSourceLoading {
                 liveLoadingRow
             } else if let liveSourceError {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(liveSourceError).font(.footnote).foregroundStyle(.secondary)
-                    Button("重新获取") { Task { await loadLiveSources(force: true) } }
-                        .font(.footnote.weight(.semibold))
+                    Button("重新获取") {
+                        Task {
+                            await loadLiveSources(
+                                force: true,
+                                manual: liveSourceAvailability == .notStarted
+                            )
+                        }
+                    }
+                    .font(.footnote.weight(.semibold))
                 }
-                .padding(.horizontal, 15)
                 .padding(.bottom, 15)
+            } else if liveSourceAvailability == .notStarted {
+                manualLiveLoadRow
             } else if liveSourceDetail != nil {
                 liveStateRow("暂无可用直播线路", icon: "antenna.radiowaves.left.and.right.slash")
             } else {
                 liveLoadingRow
             }
         }
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.055)))
         .accessibilityIdentifier("football.liveSourcePanel")
     }
 
     private var liveSourceCaption: String {
-        guard liveSourceAvailability == .allowed else {
-            return "开赛前 2 小时开放直播线路"
-        }
         if footballPlugin == nil { return "需要安装足球直播插件" }
         if footballPlugin?.enabled != true { return "足球直播插件未启用" }
+        if liveSourceAvailability == .kickoffUnknown { return "开赛时间待确认" }
+        if liveSourceAvailability == .postMatchExpired { return "比赛已结束" }
         if liveSourceLoading { return "正在获取直播线路…" }
-        if let sourceDetail = liveSourceDetail, !sourceDetail.lines.isEmpty {
-            return "已匹配直播信号，点击进入线路选择"
-        }
-        if liveSourceError != nil { return "线路获取失败，可点右上角重试" }
+        if hasAvailableLiveSourceLines { return "已匹配直播信号，点击进入线路选择" }
+        if liveSourceError != nil { return "线路获取失败，可点击重试" }
+        if liveSourceAvailability == .notStarted { return "未开赛，可手动加载直播线路" }
         return "暂无可用直播线路"
+    }
+
+    private var hasAvailableLiveSourceLines: Bool {
+        liveSourceSeries != nil && !(liveSourceDetail?.lines.isEmpty ?? true)
+    }
+
+    private func chooseLiveLineButton(_ sourceDetail: HGSeriesDetail) -> some View {
+        Button {
+            appNavigationPath.wrappedValue.append(
+                FootballLiveLineSelectionRoute(match: currentMatch, detail: detail)
+            )
+        } label: {
+            VStack(spacing: 12) {
+                liveCardMatchSummary
+                HStack(spacing: 6) {
+                    Text("选择直播线路")
+                        .font(.subheadline.weight(.semibold))
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                    Spacer()
+                    Text("共 \(sourceDetail.lines.count) 条")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .foregroundStyle(Color.accentColor)
+            }
+            .padding(.bottom, 15)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("football.openLineSelection")
+    }
+
+    /// 未开赛时允许手动加载线路，不再等待开赛前 2 小时。
+    private var manualLiveLoadRow: some View {
+        Button {
+            Task { await loadLiveSources(force: true, manual: true) }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "arrow.down.circle")
+                Text("加载直播线路")
+                Spacer()
+                Text("未开赛可手动加载")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.accentColor)
+            .padding(.bottom, 15)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(liveSourceLoading)
+        .accessibilityIdentifier("football.manualLoadLines")
     }
 
     private var liveCardMatchSummary: some View {
@@ -1685,8 +1702,7 @@ struct FootballMatchDetailView: View {
             .frame(maxWidth: .infinity)
             teamCompactLogo(currentMatch.awayTeam)
         }
-        .padding(12)
-        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.vertical, 8)
     }
 
     private func liveStateRow(_ text: String, icon: String) -> some View {
@@ -1694,7 +1710,6 @@ struct FootballMatchDetailView: View {
             .font(.footnote)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 15)
             .padding(.bottom, 15)
     }
 
@@ -1704,7 +1719,6 @@ struct FootballMatchDetailView: View {
             Text("正在获取直播线路…").font(.footnote).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 15)
         .padding(.bottom, 15)
     }
 
@@ -1721,7 +1735,8 @@ struct FootballMatchDetailView: View {
         let hasLineup = !detail.players.isEmpty || hasFormation
 
         var tabs: [FootballDetailTab] = [.live]
-        if hasEvents || hasStatistics || hasCommentary || hasLineup {
+        // “概览”只承载事件/阵容/文字直播；统计数据已由“数据”Tab 完整展示，避免赛前两个 Tab 内容完全一样。
+        if hasEvents || hasCommentary || hasLineup {
             tabs.append(.overview)
         }
         if hasEvents { tabs.append(.events) }
@@ -1784,6 +1799,7 @@ struct FootballMatchDetailView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 4)
+            .simultaneousGesture(detailTabSwipeGesture)
             .accessibilityIdentifier("football.matchDataScroll")
 
             if let detail {
@@ -1804,8 +1820,7 @@ struct FootballMatchDetailView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.primary.opacity(0.05)))
+        .background(Color(uiColor: .systemBackground))
         .accessibilityIdentifier("football.matchDataPanel")
     }
 
@@ -1827,6 +1842,27 @@ struct FootballMatchDetailView: View {
             .padding(.vertical, 20)
         } else {
             emptyDetailCard("暂无比赛数据", subtitle: "正在等待赛事数据")
+        }
+    }
+
+    /// 左右滑动详情内容切换 Tab：左滑到下一个，右滑到上一个。
+    private var detailTabSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 24)
+            .onEnded { value in
+                let horizontal = value.translation.width
+                let vertical = value.translation.height
+                guard abs(horizontal) > 56, abs(horizontal) > abs(vertical) * 1.5 else { return }
+                shiftDetailTab(horizontal < 0 ? 1 : -1)
+            }
+    }
+
+    private func shiftDetailTab(_ offset: Int) {
+        let tabs = detailTabs
+        guard let index = tabs.firstIndex(of: detailActiveTab) else { return }
+        let next = min(max(index + offset, 0), tabs.count - 1)
+        guard next != index else { return }
+        withAnimation(.snappy(duration: 0.2)) {
+            selectedDetailTab = tabs[next]
         }
     }
 
@@ -1872,10 +1908,13 @@ struct FootballMatchDetailView: View {
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    private func loadLiveSources(force: Bool = false) async {
+    private func loadLiveSources(force: Bool = false, manual: Bool = false) async {
         guard !liveSourceLoading || force else { return }
         switch liveSourceAvailability {
-        case .notStarted, .kickoffUnknown, .postMatchExpired:
+        case .notStarted:
+            // 自动请求仍按开赛前 2 小时；用户手动加载不受该限制，已有线路也保留。
+            guard manual else { return }
+        case .kickoffUnknown, .postMatchExpired:
             liveSourceError = nil
             liveSourceDetail = nil
             liveSourceSeries = nil
@@ -1900,7 +1939,7 @@ struct FootballMatchDetailView: View {
             return
         }
         // 缓存优先：从播放器返回或重新进入详情页时先展示已有线路，不再清空重载。
-        if !force, let cached = FootballLivePluginBridge.cachedSource(for: currentMatch) {
+        if !force, !manual, let cached = FootballLivePluginBridge.cachedSource(for: currentMatch) {
             liveSourceSeries = cached.series
             liveSourceDetail = cached.detail
             liveSourceError = nil
@@ -1917,7 +1956,7 @@ struct FootballMatchDetailView: View {
             }
         }
         do {
-            let result = try await FootballLivePluginBridge.fetchDetail(for: currentMatch, forceRefresh: force)
+            let result = try await FootballLivePluginBridge.fetchDetail(for: currentMatch, forceRefresh: force || manual)
             try Task.checkCancellation()
             guard liveSourceRequestID == requestID else { return }
             liveSourceSeries = result.series
@@ -2116,7 +2155,6 @@ struct FootballMatchDetailView: View {
 
     private func overviewSection(_ detail: FootballLiveMatchDetail) -> some View {
         let events = Array(detail.events.filter { $0.kind != .other }.prefix(4))
-        let hasStatistics = detail.teamStatistics.contains { !$0.statistics.isEmpty }
         let hasLineup = !detail.players.isEmpty || detail.teamStatistics.contains {
             !($0.formation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         }
@@ -2125,13 +2163,10 @@ struct FootballMatchDetailView: View {
             if !events.isEmpty {
                 eventsSection(events)
             }
-            if hasStatistics {
-                statisticsSection(detail.teamStatistics)
-            }
-            if events.isEmpty && !hasStatistics && hasLineup {
+            if events.isEmpty && hasLineup {
                 playersSection(detail.players, teams: detail.teamStatistics)
             }
-            if events.isEmpty && !hasStatistics && !hasLineup {
+            if events.isEmpty && !hasLineup {
                 commentarySection(detail.commentary.filter {
                     !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 }.prefix(6).map { $0 })
