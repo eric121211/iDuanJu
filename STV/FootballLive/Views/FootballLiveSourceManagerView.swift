@@ -257,26 +257,45 @@ struct FootballLiveSourceManagerView: View {
             }
             let entries = catalog.providers.filter { $0.type == "live" && !$0.id.isEmpty && !$0.manifest.isEmpty }
             guard !entries.isEmpty else { throw PluginError.install("索引中没有合法的 type=live Provider") }
+            guard Set(entries.map(\.id)).count == entries.count else {
+                throw PluginError.install("赛事 Provider 索引包含重复 ID")
+            }
             var versions: [String: String] = [:]
             var updates = Set<String>()
+            var manifestErrors: [String] = []
+            var verifiedEntries: [FootballLiveCatalogEntry] = []
             for entry in entries {
-                let manifestData = try await PluginInstaller.download(entry.manifest, limit: 2 << 20)
-                let manifest = try PluginManifest.decode(manifestData)
-                try validateProviderManifest(manifest)
-                guard manifest.id == entry.id else { throw PluginError.install("索引 ID 与 manifest ID 不一致：\(entry.id)") }
-                versions[entry.id] = manifest.version
-                if let installed = store.plugin(entry.id),
-                   PluginManifest.compare(manifest.version, installed.manifest.version) > 0 {
-                    updates.insert(entry.id)
+                do {
+                    let freshManifestURL = entry.manifest + (entry.manifest.contains("?") ? "&" : "?") + "_=" + String(Int(Date().timeIntervalSince1970))
+                    let manifestData = try await PluginInstaller.download(freshManifestURL, limit: 2 << 20)
+                    let manifest = try PluginManifest.decode(manifestData)
+                    try validateProviderManifest(manifest)
+                    guard manifest.id == entry.id else {
+                        throw PluginError.install("索引 ID 与 manifest ID 不一致：\\(entry.id)")
+                    }
+                    versions[entry.id] = manifest.version
+                    verifiedEntries.append(entry)
+                    if let installed = store.plugin(entry.id),
+                       PluginManifest.compare(manifest.version, installed.manifest.version) > 0 {
+                        updates.insert(entry.id)
+                    }
+                } catch {
+                    manifestErrors.append("\\(entry.name)：\\(error.localizedDescription)")
                 }
+            }
+            guard !verifiedEntries.isEmpty else {
+                throw PluginError.install("索引中的 Provider manifest 均无法验证：" + manifestErrors.joined(separator: "；"))
             }
             catalogEntries = verifiedEntries
             latestVersions = versions
             updateAvailable = updates
             catalogUpdatedAt = catalog.updatedAt ?? DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .short)
-            message = updates.isEmpty ? "索引已刷新，所有已安装 Provider 均为最新版本" : "索引已刷新，发现 \(updates.count) 个 Provider 可更新"
+            let updateMessage = updates.isEmpty ? "所有已安装 Provider 均为最新版本" : "发现 \\(updates.count) 个 Provider 可更新"
+            message = manifestErrors.isEmpty
+                ? "索引已刷新，\\(updateMessage)"
+                : "索引已刷新（部分 Provider 校验失败：\\(manifestErrors.joined(separator: "；"))）"
         } catch {
-            message = "刷新赛事 Provider 索引失败：\(error.localizedDescription)"
+            message = "刷新赛事 Provider 索引失败：\\(error.localizedDescription)"
         }
     }
 
