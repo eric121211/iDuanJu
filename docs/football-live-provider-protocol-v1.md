@@ -32,7 +32,7 @@
 
 输入：`espnMatch`（ESPN 主客队、比分、比赛状态、联赛、日期和开赛时间）以及 `matches`（getMatches 返回的来源赛事数组）。
 
-输出示例：`{ "matched": true, "eventId": "provider-event-123" }`。没有可靠匹配时返回 `{ "matched": false }` 或不返回 eventId。不要为了返回线路而强行匹配其他比赛。
+输出示例：`{ "matched": true, "eventId": "provider-event-123" }`。至少使用日期、开赛时间、主客队名称这三个维度进行比对；其中任一维度得到有效匹配即可作为候选，但若存在多个候选或冲突信息，应继续消歧，无法唯一确认时返回 `{ "matched": false }`。不要为了返回线路而强行匹配其他比赛。
 
 ### 3. getChannels(args)
 
