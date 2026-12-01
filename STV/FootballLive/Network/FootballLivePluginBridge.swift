@@ -187,8 +187,6 @@ enum FootballLivePluginBridge {
         formatter.dateFormat = pattern
         return formatter.string(from: date)
     }
-}
-
 
     @MainActor
     static func cachedSources(for match: FootballLiveMatch) -> [Source] {
