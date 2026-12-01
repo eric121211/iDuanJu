@@ -21,7 +21,7 @@ struct PluginsView: View {
     @State private var bundled: [(name: String, manifest: PluginManifest, data: Data)] = []
 
     var body: some View {
-        let plugins = store.visiblePlugins, recommended = self.recommended
+        let plugins = store.visiblePlugins.filter { $0.manifest.type != .live }, recommended = self.recommended
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 NavigationLink { SourceStoreView() } label: {
@@ -156,7 +156,8 @@ struct PluginsView: View {
     ]
     private var recommended: [(name: String, manifest: PluginManifest, data: Data)] {
         bundled.filter {
-            !Self.iosNativeBundledIDs.contains($0.manifest.id)
+            $0.manifest.type != .live
+                && !Self.iosNativeBundledIDs.contains($0.manifest.id)
                 && (!$0.manifest.adult || ($0.manifest.type == .comic ? gate.showAdultManga : gate.unlocked))
         }
     }
@@ -203,8 +204,13 @@ struct PluginsView: View {
     private func prepare(_ work: @escaping () async throws -> PendingInstall) {
         busy = "prepare"; message = nil
         Task {
-            do { let p = try await Task.detached { try await work() }.value; pending = p }
-            catch { message = error.localizedDescription }
+            do {
+                let p = try await Task.detached { try await work() }.value
+                guard p.manifest.type != .live else {
+                    throw PluginError.install("赛事直播 Provider 请从「我的 → 赛事设置 → 直播线路管理」安装和管理")
+                }
+                pending = p
+            } catch { message = error.localizedDescription }
             busy = nil
         }
     }
@@ -223,7 +229,11 @@ struct PluginsView: View {
             var failures: [String] = []
             for e in entries {
                 let targetURL = resolvedManifestURL(e.manifest, base: subURL)
-                do { prepared.append(try await Task.detached { try await PluginInstaller.prepare(manifestURL: targetURL, origin: origin) }.value) }
+                do {
+                    let item = try await Task.detached { try await PluginInstaller.prepare(manifestURL: targetURL, origin: origin) }.value
+                    guard item.manifest.type != .live else { throw PluginError.install("赛事直播 Provider 请从赛事线路管理安装") }
+                    prepared.append(item)
+                }
                 catch { failures.append("\(e.name)：\(error.localizedDescription)") }
             }
             busy = nil
@@ -238,7 +248,11 @@ struct PluginsView: View {
             var prepared: [PendingInstall] = []
             var failures: [String] = []
             for b in list {
-                do { prepared.append(try await Task.detached { try PluginInstaller.prepare(bundle: b.data, origin: "内置：" + b.name) }.value) }
+                do {
+                    let item = try await Task.detached { try PluginInstaller.prepare(bundle: b.data, origin: "内置：" + b.name) }.value
+                    guard item.manifest.type != .live else { throw PluginError.install("赛事直播 Provider 请从赛事线路管理安装") }
+                    prepared.append(item)
+                }
                 catch { failures.append("\(b.manifest.name)：\(error.localizedDescription)") }
             }
             busy = nil
@@ -254,7 +268,9 @@ struct PluginsView: View {
         Task {
             do {
                 switch try await Task.detached { try await PluginInstaller.interpret(t) }.value {
-                case .plugin(let p): pending = p
+                case .plugin(let p):
+                    guard p.manifest.type != .live else { throw PluginError.install("赛事直播 Provider 请从赛事线路管理安装") }
+                    pending = p
                 case .subscription(let u): try await store.addSubscription(u); message = "这是订阅列表，已添加到「订阅」"
                 case .tvbox(let text): await importTVBox { try await TVBoxStore.shared.importText(text) }
                 }
@@ -321,7 +337,7 @@ struct PluginsView: View {
             }
             Text(s.error ?? s.url).dsFont(11, relativeTo: .caption2).foregroundStyle(s.error == nil ? STVTheme.secondary : STVTheme.accentWarm).lineLimit(1)
                 .padding(.leading, 44).padding(.top, -12)
-            let missing = s.plugins.filter { (!($0.adult ?? true) || gate.unlocked) && store.plugin($0.id) == nil }
+            let missing = s.plugins.filter { $0.type != "live" && (!($0.adult ?? true) || gate.unlocked) && store.plugin($0.id) == nil }
             if missing.count > 1 {
                 HStack {
                     Spacer(minLength: 0)
@@ -330,7 +346,7 @@ struct PluginsView: View {
                 }
                 .padding(.leading, 44)
             }
-            ForEach(s.plugins.filter { !($0.adult ?? true) || gate.unlocked }) { e in
+            ForEach(s.plugins.filter { $0.type != "live" && (!($0.adult ?? true) || gate.unlocked) }) { e in
                 let targetURL = resolvedManifestURL(e.manifest, base: s.url)
                 HStack(spacing: 8) {
                     Text(e.name).dsFont(14, relativeTo: .subheadline).foregroundStyle(STVTheme.text)

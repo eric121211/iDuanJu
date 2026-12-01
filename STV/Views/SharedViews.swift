@@ -105,6 +105,7 @@ enum Route: Hashable {
     case mangaLibrary
     case tdChat(Int64, String)
     case plugins
+    case footballLiveSources
     case tvboxConfig
     case webdav
 }
@@ -150,6 +151,7 @@ extension View {
             case .mangaLibrary: MangaLibraryView()
             case .tdChat(let id, let t): TDChatView(chatId: id, title: t)
             case .plugins: PluginsView()
+            case .footballLiveSources: FootballLiveSourceManagerView()
             case .tvboxConfig: TVBoxConfigView()
             case .webdav: WebDAVSyncView()
             }

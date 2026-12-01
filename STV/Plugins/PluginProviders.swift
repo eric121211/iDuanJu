@@ -796,6 +796,9 @@ struct JSVideoProvider: SiteProvider {
     }
 
     func detail(_ s: HGSeries) async throws -> HGSeriesDetail {
+        if PluginStore.snapshot(pluginID)?.manifest.type == .live {
+            return try await FootballLiveJSProvider.detail(s, pluginID: pluginID)
+        }
         var arguments: [String: Any] = ["id": s.seriesId]
         if let match = s.liveMatch {
             var home: [String: Any] = ["name": match.home.name]
@@ -862,8 +865,13 @@ struct JSVideoProvider: SiteProvider {
     }
 
     func resolve(_ s: HGSeries, _ ep: HGEpisode) async throws -> HGResolvedVideo {
-        let o = try await PluginRuntime.call(pluginID, "play", ["line": ep.page ?? "", "episodeId": ep.vid, "id": s.seriesId]) as? [String: Any] ?? [:]
         guard let rec = PluginStore.snapshot(pluginID) else { throw ProviderError.invalid("插件未安装") }
+        let o: [String: Any]
+        if rec.manifest.type == .live {
+            o = try await FootballLiveJSProvider.resolve(s, episode: ep, pluginID: pluginID)
+        } else {
+            o = try await PluginRuntime.call(pluginID, "play", ["line": ep.page ?? "", "episodeId": ep.vid, "id": s.seriesId]) as? [String: Any] ?? [:]
+        }
         let media = DomainPolicy(rec.manifest.mediaDomains + rec.manifest.httpDomains + rec.extraDomains)
         var streams: [HGStream] = []
         for (i, st) in ((o["streams"] as? [[String: Any]]) ?? []).prefix(12).enumerated() {
