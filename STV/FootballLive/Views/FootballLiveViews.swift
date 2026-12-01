@@ -1624,8 +1624,6 @@ struct FootballMatchDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var pluginStore = PluginStore.shared
     @ObservedObject private var liveSourceManager = FootballLiveSourceManager.shared
-    @State private var liveSourceSeries: HGSeries?
-    @State private var liveSourceDetail: HGSeriesDetail?
     @State private var liveProviderSources: [FootballLivePluginBridge.Source] = []
     @State private var liveSourceLoading = false
     @State private var liveSourceRequestID: UUID?
@@ -2100,8 +2098,6 @@ struct FootballMatchDetailView: View {
             guard manual else { return }
         case .kickoffUnknown, .postMatchExpired:
             liveSourceError = nil
-            liveSourceDetail = nil
-            liveSourceSeries = nil
             liveProviderSources = []
             return
         case .allowed:
@@ -2149,8 +2145,6 @@ struct FootballMatchDetailView: View {
         let result = await FootballLiveProviderHub.fetchSources(for: currentMatch, forceRefresh: force || manual)
         guard !Task.isCancelled, liveSourceRequestID == requestID else { return }
         liveProviderSources = result.sources
-        liveSourceSeries = result.sources.first?.series
-        liveSourceDetail = result.sources.first?.detail
         for source in result.sources {
             Catalog.primeDetail(source.detail, for: source.series)
         }
