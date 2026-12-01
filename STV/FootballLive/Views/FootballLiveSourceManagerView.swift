@@ -13,6 +13,11 @@ struct FootballLiveSourceManagerView: View {
     @State private var busy = false
     @State private var message: String?
     @State private var logPlugin: InstalledPlugin?
+    @State private var catalogURL = UserDefaults.standard.string(forKey: "stv.footballLive.catalogURL") ?? ""
+    @State private var catalogEntries: [FootballLiveCatalogEntry] = []
+    @State private var latestVersions: [String: String] = [:]
+    @State private var updateAvailable: Set<String> = []
+    @State private var catalogUpdatedAt: String?
 
     private var compatibleUnlinkedPlugins: [InstalledPlugin] {
         store.plugins.filter { plugin in
@@ -47,28 +52,46 @@ struct FootballLiveSourceManagerView: View {
                     }
                 }
 
-                DSSection("添加直播源", footer: "新 Provider 使用独立 live 协议（getMatches、matchEvent、getChannels、resolve、getStatus），不进入普通站源分类。旧版固定插件保留兼容。安装前会经过现有插件完整性和域名权限校验。", separatorInset: 58) {
+                DSSection("赛事 Provider JSON 索引", footer: "通过一个 JSON 索引统一发现 JRS、88 等赛事线路。刷新时重新读取索引并核对每个 Provider 的 manifest 版本；更新仍需经过权限确认。此索引与普通站源商店完全分离。", separatorInset: 58) {
+                    if catalogEntries.isEmpty {
+                        Text("尚未导入赛事 Provider 索引。")
+                            .dsFont(13, relativeTo: .caption)
+                            .foregroundStyle(STVTheme.tertiary)
+                            .dsRow(vertical: 10)
+                    } else {
+                        ForEach(catalogEntries) { entry in catalogRow(entry) }
+                    }
+                    if let catalogUpdatedAt {
+                        Text("索引最近刷新：\(catalogUpdatedAt)")
+                            .dsFont(11, relativeTo: .caption)
+                            .foregroundStyle(STVTheme.tertiary)
+                            .dsRow(vertical: 4)
+                    }
+                    DSRow("导入 / 更换 JSON 索引", icon: "link", subtitle: catalogURL.isEmpty ? "粘贴赛事 Provider 索引地址" : catalogURL, value: "设置", chevron: true) {
+                        urlText = catalogURL
+                        showURL = true
+                    }
+                    DSRow("刷新索引并检查更新", icon: "arrow.clockwise", subtitle: "检查索引内容及已安装 Provider 版本") {
+                        Task { await refreshCatalog() }
+                    }
+                    .disabled(catalogURL.isEmpty)
+                }
+
+                DSSection("本机已安装的兼容 Provider", footer: "这里只列出已安装但尚未关联到赛事模块的 Provider；不提供普通站源商店入口。", separatorInset: 58) {
                     let candidates = compatibleUnlinkedPlugins
                     if candidates.isEmpty {
-                        Text("没有可添加的已安装兼容插件。")
+                        Text("没有其他可关联的已安装 Provider。")
                             .dsFont(13, relativeTo: .caption)
                             .foregroundStyle(STVTheme.tertiary)
                             .dsRow(vertical: 10)
                     } else {
                         ForEach(candidates) { plugin in
                             DSRow(plugin.manifest.name, icon: "puzzlepiece.extension",
-                                  subtitle: "版本 \(plugin.manifest.version) · \(plugin.enabled ? "插件已启用" : "插件中心已停用")",
-                                  value: "添加", chevron: true) {
+                                  subtitle: "版本 \(plugin.manifest.version) · \(plugin.enabled ? "已启用" : "插件已停用")",
+                                  value: "关联", chevron: true) {
                                 if manager.add(plugin) { message = "已关联 \(plugin.manifest.name)" }
                             }
                         }
-                    }
-                    DSRow("从 GitHub JSON / HTTPS 地址安装", icon: "link", subtitle: "支持 manifest.json 或 .idjplugin") {
-                        urlText = ""
-                        showURL = true
-                    }
-                    DSRow("导入 JS 文件 / 插件包", icon: "doc.badge.plus", subtitle: "选择 .js + 对应 manifest.json，或 .idjplugin 包") {
-                        Task { await importFiles() }
                     }
                 }
 
@@ -94,23 +117,26 @@ struct FootballLiveSourceManagerView: View {
                         message = "插件已提交安装，但未能读取安装记录"
                         return
                     }
-                    if manager.add(installed) {
+                    if item.isUpdate {
+                        message = "已更新 \(installed.manifest.name) 至 v\(installed.manifest.version)"
+                    } else if manager.add(installed) {
                         message = "已安装并关联 \(installed.manifest.name)"
                     } else {
-                        message = "插件已安装，但不符合赛事直播 Provider 能力要求，未加入赛事线路"
+                        message = "插件已安装，但已存在关联或不符合赛事直播 Provider 能力要求"
                     }
                 } catch {
                     message = error.localizedDescription
                 }
             }
         }
-        .dsDialog("直播源地址", isPresented: $showURL, message: "粘贴 GitHub 上的 manifest.json、.idjplugin 或 HTTPS 插件地址。") {
-            [.cancel(), .primary("校验并安装", disabled: { urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
-                let target = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
-                Task { await prepareURL(target) }
+        .dsDialog("赛事 Provider 索引地址", isPresented: $showURL, message: "粘贴专用 JSON 索引链接。索引只登记 type=live Provider，不接受普通站源。") {
+            [.cancel(), .primary("导入并刷新", disabled: { urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                catalogURL = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+                UserDefaults.standard.set(catalogURL, forKey: "stv.footballLive.catalogURL")
+                Task { await refreshCatalog() }
             }]
         } extra: {
-            DSTextField("https://raw.githubusercontent.com/…/manifest.json", text: $urlText, icon: "link")
+            DSTextField("https://raw.githubusercontent.com/…/football-live-index.json", text: $urlText, icon: "link")
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
@@ -119,6 +145,9 @@ struct FootballLiveSourceManagerView: View {
             FootballLiveProviderLogSheet(plugin: plugin)
         }
         .accessibilityIdentifier("football.liveSourceManager")
+        .task {
+            if !catalogURL.isEmpty && catalogEntries.isEmpty { await refreshCatalog() }
+        }
     }
 
     @ViewBuilder
@@ -179,6 +208,105 @@ struct FootballLiveSourceManagerView: View {
             .foregroundStyle(STVTheme.secondary)
         }
         .dsRow(vertical: 10)
+    }
+
+    @ViewBuilder
+    private func catalogRow(_ entry: FootballLiveCatalogEntry) -> some View {
+        let installed = store.plugin(entry.id)
+        let latestVersion = latestVersions[entry.id] ?? entry.version
+        let hasUpdate = updateAvailable.contains(entry.id)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(entry.name).dsFont(14, relativeTo: .subheadline).foregroundStyle(STVTheme.text)
+                    Text(installed == nil ? "索引版本 v\(latestVersion) · 尚未安装" : "已安装 v\(installed!.manifest.version) · 最新 v\(latestVersion)")
+                        .dsFont(11, relativeTo: .caption)
+                        .foregroundStyle(hasUpdate ? STVTheme.accent : STVTheme.tertiary)
+                    if let description = entry.description, !description.isEmpty {
+                        Text(description).dsFont(11, relativeTo: .caption).foregroundStyle(STVTheme.secondary)
+                    }
+                }
+                Spacer()
+                Button(installed == nil ? "安装" : (hasUpdate ? "更新" : (manager.configuration.sources.contains(where: { $0.pluginID == entry.id }) ? "已关联" : "关联"))) {
+                    if let installed {
+                        if hasUpdate { Task { await prepareCatalogUpdate(entry, installed: installed) } }
+                        else if !manager.configuration.sources.contains(where: { $0.pluginID == entry.id }) {
+                            if manager.add(installed) { message = "已关联 \(entry.name)" }
+                        }
+                    } else {
+                        Task { await installCatalogEntry(entry) }
+                    }
+                }
+                .font(.caption.weight(.semibold))
+                .disabled(installed != nil && !hasUpdate && manager.configuration.sources.contains(where: { $0.pluginID == entry.id }))
+            }
+        }
+        .dsRow(vertical: 9)
+    }
+
+    private func refreshCatalog() async {
+        guard !catalogURL.isEmpty else { showURL = true; return }
+        busy = true
+        defer { busy = false }
+        do {
+            let data = try await PluginInstaller.download(catalogURL, limit: 1 << 20)
+            let catalog = try JSONDecoder().decode(FootballLiveProviderCatalog.self, from: data)
+            guard catalog.schema == 1, !catalog.providers.isEmpty else {
+                throw PluginError.install("赛事 Provider 索引格式无效或没有 Provider")
+            }
+            let entries = catalog.providers.filter { $0.type == "live" && !$0.id.isEmpty && !$0.manifest.isEmpty }
+            guard !entries.isEmpty else { throw PluginError.install("索引中没有合法的 type=live Provider") }
+            var versions: [String: String] = [:]
+            var updates = Set<String>()
+            for entry in entries {
+                let manifestData = try await PluginInstaller.download(entry.manifest, limit: 2 << 20)
+                let manifest = try PluginManifest.decode(manifestData)
+                try validateProviderManifest(manifest)
+                guard manifest.id == entry.id else { throw PluginError.install("索引 ID 与 manifest ID 不一致：\(entry.id)") }
+                versions[entry.id] = manifest.version
+                if let installed = store.plugin(entry.id),
+                   PluginManifest.compare(manifest.version, installed.manifest.version) > 0 {
+                    updates.insert(entry.id)
+                }
+            }
+            catalogEntries = entries
+            latestVersions = versions
+            updateAvailable = updates
+            catalogUpdatedAt = catalog.updatedAt ?? DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .short)
+            message = updates.isEmpty ? "索引已刷新，所有已安装 Provider 均为最新版本" : "索引已刷新，发现 \(updates.count) 个 Provider 可更新"
+        } catch {
+            message = "刷新赛事 Provider 索引失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func installCatalogEntry(_ entry: FootballLiveCatalogEntry) async {
+        busy = true
+        defer { busy = false }
+        do {
+            let item = try await PluginInstaller.prepare(manifestURL: entry.manifest, origin: catalogURL)
+            try validateProviderManifest(item.manifest)
+            guard item.manifest.id == entry.id else { throw PluginError.install("索引与 manifest 的 Provider ID 不一致") }
+            pending = item
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func prepareCatalogUpdate(_ entry: FootballLiveCatalogEntry, installed: InstalledPlugin) async {
+        busy = true
+        defer { busy = false }
+        do {
+            let item = try await PluginInstaller.prepare(manifestURL: entry.manifest, origin: installed.origin)
+            guard item.manifest.id == installed.id,
+                  item.manifest.type == .live,
+                  PluginManifest.compare(item.manifest.version, installed.manifest.version) > 0 else {
+                throw PluginError.install("索引中的 Provider 没有更新版本，或 ID / 类型不匹配")
+            }
+            try validateProviderManifest(item.manifest)
+            pending = item
+        } catch {
+            message = error.localizedDescription
+        }
     }
 
     private func prepareUpdate(_ plugin: InstalledPlugin, url: String) async {
@@ -267,6 +395,21 @@ struct FootballLiveSourceManagerView: View {
             throw PluginError.install("赛事直播源必须使用 live 类型，并实现 getMatches、matchEvent、getChannels、resolve、getStatus；仅旧版固定 ID 保留 video 兼容")
         }
     }
+}
+
+private struct FootballLiveProviderCatalog: Decodable {
+    let schema: Int
+    let updatedAt: String?
+    let providers: [FootballLiveCatalogEntry]
+}
+
+private struct FootballLiveCatalogEntry: Decodable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let manifest: String
+    let type: String
+    let version: String
+    let description: String?
 }
 
 private struct FootballLiveProviderLogSheet: View {
