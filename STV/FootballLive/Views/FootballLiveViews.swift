@@ -159,7 +159,7 @@ private enum FootballLeagueCatalog {
 /// 赛事直播状态红点：详情页与紧凑比分条共用同一套轻量闪烁动画。
 private struct FootballLivePulseDot: View {
     @State private var isPulsing = false
-n
+
     var size: CGFloat = 6
 
     var body: some View {
