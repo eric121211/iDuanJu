@@ -241,15 +241,14 @@ enum FootballLivePluginBridge {
 
     @MainActor
     static func cachedSources(for match: FootballLiveMatch) -> [Source] {
-        let manager = FootballLiveSourceManager.shared
-        return manager.orderedSources.compactMap { entry in
-            guard entry.isEnabled,
-                  let installed = PluginStore.snapshot(entry.pluginID),
-                  installed.enabled,
-                  FootballLiveProviderCapability.isCompatible(installed),
-                  let cached = cache[cacheKey(for: match, pluginID: entry.pluginID, version: installed.manifest.version)] else { return nil }
-            return refreshed(cached, for: match, pluginID: entry.pluginID)
+        let pluginID = pluginID
+        guard let installed = PluginStore.snapshot(pluginID),
+              installed.enabled,
+              FootballLiveProviderCapability.isCompatible(installed),
+              let cached = cache[cacheKey(for: match, pluginID: pluginID, version: installed.manifest.version)] else {
+            return []
         }
+        return [refreshed(cached, for: match, pluginID: pluginID)]
     }
 }
 
@@ -315,37 +314,26 @@ enum FootballLiveProviderHub {
         forceRefresh: Bool = false,
         onPartial: ((FootballLivePluginBridge.Source) -> Void)? = nil
     ) async -> Result {
-        let manager = FootballLiveSourceManager.shared
-        manager.migrateLegacyProviderIfNeeded(installed: PluginStore.snapshot(FootballLiveProviderCapability.legacyPluginID))
-        manager.reconcileInstalledPlugins(PluginStore.allSnapshot())
-        guard manager.configuration.moduleEnabled else { return Result(sources: [], errors: []) }
-
-        let entries = manager.orderedSources.filter { $0.isEnabled }
-        let order = Dictionary(uniqueKeysWithValues: entries.enumerated().map { ($0.element.pluginID, $0.offset) })
-        let relay = onPartial.map(PartialRelay.init)
-
-        // 结构化并发：父任务取消会取消所有 Provider；每个 Provider 完成即产出结果，慢源不拖住其他线路。
-        var collected: [Outcome] = []
-        await withTaskGroup(of: Outcome.self) { group in
-            for entry in entries {
-                group.addTask {
-                    await fetchOutcome(for: entry, match: match, forceRefresh: forceRefresh, relay: relay)
-                }
-            }
-            for await outcome in group {
-                if Task.isCancelled {
-                    group.cancelAll()
-                    break
-                }
-                collected.append(outcome)
-            }
+        // ESPN remains the only match authority. App calls exactly one football plugin;
+        // JRS/88 aggregation and independent switches belong inside that plugin.
+        let pluginID = FootballLivePluginBridge.pluginID
+        guard let installed = PluginStore.snapshot(pluginID) else {
+            return Result(sources: [], errors: ["足球直播插件尚未安装"])
+        }
+        guard installed.enabled else {
+            return Result(sources: [], errors: ["足球直播插件已在插件管理中停用"])
+        }
+        guard FootballLiveProviderCapability.isCompatible(installed) else {
+            return Result(sources: [], errors: ["足球直播插件版本不兼容，请更新插件"])
         }
 
-        let sources = collected
-            .compactMap(\.source)
-            .sorted { (order[$0.pluginID] ?? Int.max) < (order[$1.pluginID] ?? Int.max) }
-        let errors = collected.compactMap(\.error)
-        return Result(sources: sources, errors: errors)
+        let entry = FootballLiveSourceEntry(pluginID: pluginID, isEnabled: true, sortOrder: 0)
+        let relay = onPartial.map(PartialRelay.init)
+        let outcome = await fetchOutcome(for: entry, match: match, forceRefresh: forceRefresh, relay: relay)
+        return Result(
+            sources: outcome.source.map { [$0] } ?? [],
+            errors: outcome.error.map { [$0] } ?? []
+        )
     }
 
     /// 给单个 Provider 加独立超时。超时或页面取消后立即返回，不再等待无法协作取消的
@@ -413,10 +401,7 @@ enum FootballLiveProviderHub {
             let source = try await FootballLivePluginBridge.fetchDetail(
                 for: match, pluginID: entry.pluginID, forceRefresh: forceRefresh
             )
-            let manager = FootballLiveSourceManager.shared
             guard !Task.isCancelled,
-                  manager.configuration.moduleEnabled,
-                  manager.isEnabled(entry.pluginID),
                   PluginStore.snapshot(entry.pluginID)?.enabled == true else {
                 return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
             }
