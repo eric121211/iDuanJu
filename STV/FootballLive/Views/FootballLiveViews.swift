@@ -181,6 +181,23 @@ private struct FootballGlassIconButton: View {
     }
 }
 
+/// 详情页顶部暖色顶光：与首页背景光同源（25% 处向下扩散的暖橙柔光）。
+private struct FootballWarmTopGlow: View {
+    var body: some View {
+        RadialGradient(
+            stops: [
+                .init(color: STVTheme.accentWarm.opacity(0.16), location: 0),
+                .init(color: STVTheme.accentWarm.opacity(0.06), location: 0.36),
+                .init(color: STVTheme.accentWarm.opacity(0), location: 0.72)
+            ],
+            center: UnitPoint(x: 0.25, y: -0.08),
+            startRadius: 0,
+            endRadius: 380
+        )
+        .allowsHitTesting(false)
+    }
+}
+
 /// 用页面底色填满状态栏安全区，避免滚动内容上滑后与系统状态栏重合。
 private struct FootballStatusBarScrim: View {
     var body: some View {
@@ -1358,14 +1375,23 @@ private struct FootballMatchScoreHero: View {
         .padding(.vertical, 20)
         .background {
             if isLightSurface {
-                ZStack {
-                    // 与首页同一套浅色底：浅灰到白的竖向渐变，直播中叠红、其余叠品牌蓝柔光。
-                    LinearGradient(colors: [STVTheme.bg, STVTheme.surface], startPoint: .top, endPoint: .bottom)
-                    LinearGradient(
-                        colors: [(isLive ? Color.red : STVTheme.accent).opacity(isLive ? 0.08 : 0.05), .clear],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
+                if isFullBleed {
+                    // 详情页由固定头统一绘制背景（状态栏 + 比分头 + 紧凑条共用一层），
+                    // 这里保持透明，避免两层渐变在状态栏与比分卡之间产生接缝。
+                    Color.clear
+                } else {
+                    ZStack {
+                        LinearGradient(colors: [STVTheme.bg, STVTheme.surface], startPoint: .top, endPoint: .bottom)
+                        if isLive {
+                            LinearGradient(
+                                colors: [Color.red.opacity(0.08), .clear],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        } else {
+                            FootballWarmTopGlow()
+                        }
+                    }
                 }
             } else {
                 stadiumBackdrop
@@ -2279,14 +2305,18 @@ struct FootballMatchDetailView: View {
             detailPinnedTabBar
         }
         .background(alignment: .top) {
-            // 与比分头使用同一条 bg→surface 渐变，状态栏区域因此和比分卡连成一体。
+            // 与比分头使用同一条浅灰→白渐变 + 暖色顶光，状态栏、紧凑比分条因此连成一体。
             ZStack {
                 LinearGradient(colors: [STVTheme.bg, STVTheme.surface], startPoint: .top, endPoint: .bottom)
-                LinearGradient(
-                    colors: [(isLiveMatch ? Color.red : STVTheme.accent).opacity(isLiveMatch ? 0.08 : 0.04), .clear],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
+                if isLiveMatch {
+                    LinearGradient(
+                        colors: [Color.red.opacity(0.08), .clear],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                } else {
+                    FootballWarmTopGlow()
+                }
             }
             .ignoresSafeArea(edges: .top)
         }
@@ -2300,7 +2330,7 @@ struct FootballMatchDetailView: View {
     private var detailPinnedTabBar: some View {
         detailTabBar(tabs: detailTabs, active: detailActiveTab)
             .frame(height: detailTabBarHeight)
-            .background(STVTheme.surface)
+            // 透明背景，让固定头的统一渐变贯穿状态栏、比分卡与选项卡。
             .overlay(alignment: .top) {
                 Rectangle()
                     .fill(STVTheme.hairline)
