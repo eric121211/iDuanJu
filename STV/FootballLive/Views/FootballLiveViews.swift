@@ -3509,6 +3509,12 @@ private struct FootballInlineLivePlayer: View {
 
     private var series: HGSeries { source.series }
     private var detail: HGSeriesDetail { source.detail }
+    /// 始终显示 Coordinator 当前实际使用的线路；自动切换/手动切换后同步更新。
+    private var activeLineName: String {
+        coordinator.lines.indices.contains(coordinator.lineIndex)
+            ? coordinator.lines[coordinator.lineIndex].name
+            : line.name
+    }
 
     @StateObject private var coordinator: PlaybackCoordinator
     @State private var fullscreen = false
@@ -3560,9 +3566,10 @@ private struct FootballInlineLivePlayer: View {
                 HStack(spacing: 7) {
                     Image(systemName: "dot.radiowaves.left.and.right")
                         .font(.system(size: 11, weight: .semibold))
-                    Text(line.name.isEmpty ? "直播线路" : line.name)
+                    Text(activeLineName.isEmpty ? "直播线路" : activeLineName)
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
+                        .accessibilityIdentifier("football.inlinePlayer.lineName")
                     Spacer(minLength: 0)
                     controlButton("xmark", identifier: "football.inlinePlayer.close") {
                         // 关闭时立即恢复表面标记，确保 onDisappear 能正常释放播放内核。
@@ -3626,9 +3633,12 @@ private struct FootballInlineLivePlayer: View {
         .fullScreenCover(
             isPresented: $fullscreen,
             onDismiss: {
+                // onSharedExit 只覆盖播放器内的主动退出；系统关闭路径也必须先冻结画面。
+                freezeExitFrameIfNeeded()
                 // 等全屏层完全移除后再恢复内嵌视频表面，避免表面被来回抢占。
                 holdInlineSurface = false
                 fullscreenLocked = false
+                OrientationGate.exitLandscape()
             }
         ) {
             // 复用原播放器全套播控（进度、清晰度、手势、亮度/音量等），共享同一个播放内核。
@@ -3638,8 +3648,8 @@ private struct FootballInlineLivePlayer: View {
                 detail: source.detail,
                 sharedCoordinator: coordinator,
                 onSharedExit: {
-                    // 返回详情页前冻结最后一帧，等全屏层移除后恢复内嵌画面。
-                    exitSnapshot = PlaybackCoordinator.snapshot(coordinator.engine.surface)
+                    // 主动退出时提前冻结；onDismiss 再做兜底但不会覆盖这张快照。
+                    freezeExitFrameIfNeeded()
                     fullscreenLocked = false
                 }
             )
@@ -3660,10 +3670,16 @@ private struct FootballInlineLivePlayer: View {
         }
     }
 
+    private func freezeExitFrameIfNeeded() {
+        // 多个退出回调可能连续触发；只保留本次全屏退出的第一张有效快照。
+        guard exitSnapshot == nil else { return }
+        exitSnapshot = PlaybackCoordinator.snapshot(coordinator.engine.surface)
+    }
+
     private func exitFullscreen() {
         guard fullscreen else { return }
         // 冻结当前画面：全屏层完全消失、视频表面重新挂载前，用它避免黑帧。
-        exitSnapshot = PlaybackCoordinator.snapshot(coordinator.engine.surface)
+        freezeExitFrameIfNeeded()
         fullscreen = false
         fullscreenLocked = false
         // 退出全屏回到竖屏详情页，播放内核保持不变，继续播放。
