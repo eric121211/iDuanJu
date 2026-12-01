@@ -1,5 +1,25 @@
 import Foundation
 
+/// Compatibility gate for the one football plugin exposed to the App.
+/// The fixed ID remains temporary until the published source manifest has migrated to type=live.
+enum FootballLiveProviderCapability {
+    static let legacyPluginID = "com.eric.idj.footballlive"
+    static let requiredLiveCapabilities: Set<String> = [
+        "getMatches", "matchEvent", "getChannels", "resolve", "getStatus"
+    ]
+
+    static func isCompatible(_ plugin: InstalledPlugin) -> Bool {
+        let capabilities = Set(plugin.manifest.capabilities)
+        if plugin.manifest.type == .live {
+            return requiredLiveCapabilities.isSubset(of: capabilities)
+        }
+        return plugin.id == legacyPluginID
+            && plugin.manifest.type == .video
+            && capabilities.contains("detail")
+            && capabilities.contains("play")
+    }
+}
+
 enum FootballLiveSourceRequestAvailability: Equatable {
     case allowed
     case notStarted
@@ -327,9 +347,8 @@ enum FootballLiveProviderHub {
             return Result(sources: [], errors: ["足球直播插件版本不兼容，请更新插件"])
         }
 
-        let entry = FootballLiveSourceEntry(pluginID: pluginID, isEnabled: true, sortOrder: 0)
         let relay = onPartial.map(PartialRelay.init)
-        let outcome = await fetchOutcome(for: entry, match: match, forceRefresh: forceRefresh, relay: relay)
+        let outcome = await fetchOutcome(for: pluginID, match: match, forceRefresh: forceRefresh, relay: relay)
         return Result(
             sources: outcome.source.map { [$0] } ?? [],
             errors: outcome.error.map { [$0] } ?? []
@@ -339,18 +358,18 @@ enum FootballLiveProviderHub {
     /// 给单个 Provider 加独立超时。超时或页面取消后立即返回，不再等待无法协作取消的
     /// QuickJS 任务，避免一个慢 Provider 拖住所有线路；后台任务会被请求取消。
     private static func fetchOutcome(
-        for entry: FootballLiveSourceEntry,
+        for pluginID: String,
         match: FootballLiveMatch,
         forceRefresh: Bool,
         relay: PartialRelay?
     ) async -> Outcome {
-        let name = PluginStore.snapshot(entry.pluginID)?.manifest.name ?? entry.pluginID
-        let cancelledOutcome = Outcome(pluginID: entry.pluginID, source: nil, error: nil)
+        let name = PluginStore.snapshot(pluginID)?.manifest.name ?? pluginID
+        let cancelledOutcome = Outcome(pluginID: pluginID, source: nil, error: nil)
         guard !Task.isCancelled else { return cancelledOutcome }
-        let timeoutOutcome = Outcome(pluginID: entry.pluginID, source: nil, error: "\(name)：请求超时")
+        let timeoutOutcome = Outcome(pluginID: pluginID, source: nil, error: "\(name)：请求超时")
         let gate = SingleResumeGate<Outcome>()
         let loadTask = Task {
-            await loadOutcome(for: entry, match: match, forceRefresh: forceRefresh, relay: relay)
+            await loadOutcome(for: pluginID, match: match, forceRefresh: forceRefresh, relay: relay)
         }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Outcome, Never>) in
@@ -369,55 +388,55 @@ enum FootballLiveProviderHub {
     }
 
     private static func loadOutcome(
-        for entry: FootballLiveSourceEntry,
+        for pluginID: String,
         match: FootballLiveMatch,
         forceRefresh: Bool,
         relay: PartialRelay?
     ) async -> Outcome {
-        guard let plugin = PluginStore.snapshot(entry.pluginID),
+        guard let plugin = PluginStore.snapshot(pluginID),
               plugin.enabled,
               FootballLiveProviderCapability.isCompatible(plugin) else {
-            return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
+            return Outcome(pluginID: pluginID, source: nil, error: nil)
         }
-        PluginLog.add(entry.pluginID, "赛事线路：开始获取比赛 \(match.providerEventID)")
+        PluginLog.add(pluginID, "赛事线路：开始获取比赛 \(match.providerEventID)")
         do {
             if plugin.manifest.type == .live {
                 do {
-                    let status = try await FootballLiveJSProvider.status(pluginID: entry.pluginID)
+                    let status = try await FootballLiveJSProvider.status(pluginID: pluginID)
                     let statusText = PluginOut.s(status["status"], max: 60).nonEmptyOr("状态正常")
-                    PluginLog.add(entry.pluginID, "赛事 Provider 状态：\(statusText)")
+                    PluginLog.add(pluginID, "赛事 Provider 状态：\(statusText)")
                     if status["available"] as? Bool == false || status["ok"] as? Bool == false {
                         // 自报健康状态只作为诊断：仍继续尝试获取线路，避免把可播 Provider 误判为失败。
                         let message = PluginOut.s(status["message"], max: 200).nonEmptyOr("Provider 自报不可用")
-                        PluginLog.add(entry.pluginID, "赛事 Provider 状态异常，继续尝试取线路：\(message)")
+                        PluginLog.add(pluginID, "赛事 Provider 状态异常，继续尝试取线路：\(message)")
                     }
                 } catch is CancellationError {
-                    return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
+                    return Outcome(pluginID: pluginID, source: nil, error: nil)
                 } catch {
                     // 健康检查失败也不阻断线路获取；真正的失败由 fetchDetail 决定。
-                    PluginLog.add(entry.pluginID, "赛事 Provider 状态检查失败，继续尝试取线路：\(error.localizedDescription)")
+                    PluginLog.add(pluginID, "赛事 Provider 状态检查失败，继续尝试取线路：\(error.localizedDescription)")
                 }
             }
             let source = try await FootballLivePluginBridge.fetchDetail(
-                for: match, pluginID: entry.pluginID, forceRefresh: forceRefresh
+                for: match, pluginID: pluginID, forceRefresh: forceRefresh
             )
             guard !Task.isCancelled,
-                  PluginStore.snapshot(entry.pluginID)?.enabled == true else {
-                return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
+                  PluginStore.snapshot(pluginID)?.enabled == true else {
+                return Outcome(pluginID: pluginID, source: nil, error: nil)
             }
             guard !source.detail.lines.isEmpty else {
-                PluginLog.add(entry.pluginID, "赛事线路：返回空线路")
-                return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
+                PluginLog.add(pluginID, "赛事线路：返回空线路")
+                return Outcome(pluginID: pluginID, source: nil, error: nil)
             }
-            PluginLog.add(entry.pluginID, "赛事线路：匹配成功，返回 \(source.detail.lines.count) 条线路")
+            PluginLog.add(pluginID, "赛事线路：匹配成功，返回 \(source.detail.lines.count) 条线路")
             relay?.handler(source)
-            return Outcome(pluginID: entry.pluginID, source: source, error: nil)
+            return Outcome(pluginID: pluginID, source: source, error: nil)
         } catch is CancellationError {
-            return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
+            return Outcome(pluginID: pluginID, source: nil, error: nil)
         } catch {
             let message = error.localizedDescription
-            PluginLog.add(entry.pluginID, "赛事线路异常：\(message)")
-            return Outcome(pluginID: entry.pluginID, source: nil, error: "\(plugin.manifest.name)：\(message)")
+            PluginLog.add(pluginID, "赛事线路异常：\(message)")
+            return Outcome(pluginID: pluginID, source: nil, error: "\(plugin.manifest.name)：\(message)")
         }
     }
 }
