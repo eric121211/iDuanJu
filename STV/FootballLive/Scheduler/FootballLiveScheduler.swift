@@ -55,7 +55,8 @@ final class FootballLiveScheduler {
                 // 完场等不再变化的日期直接沿用已加载数据，不再重复请求；
                 // 直播/未开始的赛程继续轮询以刷新比分与状态。
                 guard Self.needsPolling(store.matches) else { break }
-                let delay = Self.refreshInterval(for: store.matches)
+                // 上一次刷新失败时快速重试，避免首页长时间停留在旧的“未开始”快照。
+                let delay = store.isStale ? 30 : Self.refreshInterval(for: store.matches)
                 do {
                     try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 } catch { break }
@@ -74,10 +75,12 @@ final class FootballLiveScheduler {
         }
     }
 
-    static func refreshInterval(for matches: [FootballLiveMatch]) -> TimeInterval {
+    static func refreshInterval(for matches: [FootballLiveMatch], now: Date = Date()) -> TimeInterval {
         if matches.contains(where: { [.extraTime, .penalties].contains($0.state) }) { return 10 }
         if matches.contains(where: { $0.state == .live }) { return 20 }
         if matches.contains(where: { $0.state == .halftime }) { return 45 }
+        // 已过开球时间但仍标记为未开始的比赛，缩短轮询间隔以便尽快纠正状态。
+        if matches.contains(where: { $0.state == .scheduled && ($0.kickoffAt.map { $0 < now } ?? false) }) { return 60 }
         if matches.contains(where: { $0.state == .scheduled }) { return 180 }
         return 600
     }

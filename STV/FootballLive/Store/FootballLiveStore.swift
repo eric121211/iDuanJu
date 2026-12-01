@@ -294,7 +294,9 @@ final class FootballLiveStore: ObservableObject {
         let requestGeneration = generation
         let requestCacheKey = activeCacheKey
         do {
-            let fetched = try await service.fetchScoreboards(leagueSlugs: [leagueSlug], date: date)
+            // 与首页 queryDate 使用同一编码：本地日历日 → UTC 零点，保证日期查询覆盖该场。
+            let queryDate = date.map { Self.localQueryDate(containing: $0) }
+            let fetched = try await service.fetchScoreboards(leagueSlugs: [leagueSlug], date: queryDate)
             guard generation == requestGeneration, activeCacheKey == requestCacheKey else { return }
             guard let incoming = fetched.first(where: { $0.providerEventID == eventID }) else { return }
             let previous = match(id: incoming.id).map { [$0] } ?? []
@@ -397,6 +399,14 @@ final class FootballLiveStore: ObservableObject {
             }
             return match
         }
+    }
+
+    /// 任意时刻 → “设备本地日历日 + UTC 零点”，与首页 queryDate 的编码保持一致。
+    static func localQueryDate(containing instant: Date, calendar: Calendar = .current) -> Date {
+        let parts = calendar.dateComponents([.year, .month, .day], from: instant)
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        return utc.date(from: parts) ?? instant
     }
 
     static func makeCacheKey(slugs: [String], date: Date?) -> String {
