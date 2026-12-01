@@ -1072,7 +1072,7 @@ private struct FootballMatchCard: View {
                         }
                         .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(STVTheme.text)
-                        if let clock = liveClockText(match) {
+                        if let clock = footballLiveClockText(match) {
                             Text(clock)
                                 .font(.caption.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(statusColor)
@@ -1205,16 +1205,6 @@ private struct FootballMatchCard: View {
         }
     }
 
-    /// 比分下方只显示进行中的比赛时钟，状态统一放在右上角，避免「中场休息」等重复出现。
-    private func liveClockText(_ match: FootballLiveMatch) -> String? {
-        switch match.state {
-        case .live, .extraTime, .penalties:
-            return match.displayClock
-        default:
-            return nil
-        }
-    }
-
     /// 未开始比赛的开球时间，显示在 VS 下方。
     private func kickoffDisplayText(_ match: FootballLiveMatch) -> String {
         guard let kickoff = match.kickoffAt else { return "时间待定" }
@@ -1274,6 +1264,17 @@ private struct FootballMatchCard: View {
 private struct FootballLiveLineSelectionRoute: Hashable {
     let match: FootballLiveMatch
     let detail: FootballLiveMatchDetail?
+}
+
+/// 比分下方只显示进行中的比赛时钟；状态统一放在右上角徽标里，
+/// 避免「中场休息」「完场」等在同一张比分卡上重复出现。
+private func footballLiveClockText(_ match: FootballLiveMatch) -> String? {
+    switch match.state {
+    case .live, .extraTime, .penalties:
+        return match.displayClock
+    default:
+        return nil
+    }
 }
 
 private struct FootballMatchScoreHero: View {
@@ -1394,9 +1395,11 @@ private struct FootballMatchScoreHero: View {
                             .minimumScaleFactor(0.8)
                             .lineLimit(1)
                     }
-                    Text(match.displayClock ?? statusName)
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(isLive ? Color.red : onSurfaceSecondary)
+                    if let clock = footballLiveClockText(match) {
+                        Text(clock)
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(isLive ? Color.red : onSurfaceSecondary)
+                    }
                     if let kickoff = FootballLiveDateFormatter.string(
                         from: match.kickoffAt,
                         pattern: "yyyy-MM-dd HH:mm",
