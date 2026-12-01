@@ -41,6 +41,8 @@ struct PlayerScreen: View {
     let footballMatchData: FootballLiveMatch?
     let footballMatchDetail: FootballLiveMatchDetail?
     private let suppliedDetail: HGSeriesDetail?
+    private let sharedCoordinator: PlaybackCoordinator?
+    var onSharedExit: (() -> Void)? = nil
     var onSwitchSeries: (HGSeries) -> Void = { _ in }
     @StateObject private var co: PlaybackCoordinator
     @State private var seasons: [HGSeries] = []
@@ -174,15 +176,19 @@ struct PlayerScreen: View {
         footballMatchData: FootballLiveMatch? = nil,
         footballMatchDetail: FootballLiveMatchDetail? = nil,
         resolve: ((Int) async throws -> PlaybackCoordinator.Source)? = nil,
+        sharedCoordinator: PlaybackCoordinator? = nil,
+        onSharedExit: (() -> Void)? = nil,
         onSwitchSeries: @escaping (HGSeries) -> Void = { _ in }
     ) {
         self.series = series
         self.startIndex = startIndex
         self.footballMatchData = footballMatchData
         self.footballMatchDetail = footballMatchDetail
+        self.sharedCoordinator = sharedCoordinator
+        self.onSharedExit = onSharedExit
         self.onSwitchSeries = onSwitchSeries
         suppliedDetail = detail
-        _co = StateObject(wrappedValue: PlaybackCoordinator(series: series, resolve: resolve))
+        _co = StateObject(wrappedValue: sharedCoordinator ?? PlaybackCoordinator(series: series, resolve: resolve))
     }
 
     // MARK: Geometry
@@ -292,9 +298,14 @@ struct PlayerScreen: View {
         }
         .onDisappear {
             StatusBarGate.shared.setHidden(false)
-            co.teardown()
+            if sharedCoordinator == nil {
+                co.teardown()
+                OrientationGate.unlock()
+            } else {
+                // 全屏层只是详情页内播放器的临时外壳：保留播放内核，回到详情页继续播放。
+                OrientationGate.exitLandscape()
+            }
             adjuster.restoreBrightness()
-            OrientationGate.unlock()
         }
         .compatOnChange(of: co.notice) { text in
             guard let text else { return }
@@ -851,9 +862,15 @@ struct PlayerScreen: View {
 
     private func exitPlayer() {
         StatusBarGate.shared.setHidden(false)
-        co.teardown()
+        if sharedCoordinator == nil {
+            co.teardown()
+            OrientationGate.unlock()
+        } else {
+            // 共享播放内核：只关闭全屏外壳，通知内嵌播放器冻结最后一帧并恢复画面。
+            onSharedExit?()
+            OrientationGate.exitLandscape()
+        }
         adjuster.restoreBrightness()
-        OrientationGate.unlock()
         dismiss()
     }
 

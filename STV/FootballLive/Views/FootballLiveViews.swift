@@ -207,6 +207,14 @@ private struct FootballDateChipFrameKey: PreferenceKey {
     }
 }
 
+/// 日期条顶边在首页滚动视图中的位置：横滑切日期只从日期条及以下开始，避免联赛标签误触。
+private struct FootballDateStripTopKey: PreferenceKey {
+    static var defaultValue: CGFloat = 260
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
 @MainActor
 struct FootballLiveHomeView: View {
     @StateObject private var store: FootballLiveStore
@@ -221,6 +229,10 @@ struct FootballLiveHomeView: View {
     /// 日期条固定的五天窗口基准；按住拖动选择时不随选中日期跳动。
     @State private var dateStripAnchor = Calendar.current.startOfDay(for: Date())
     @State private var dateChipFrames: [Int: CGRect] = [:]
+    @State private var dateStripTop: CGFloat = 260
+    @State private var hasMeasuredDateStrip = false
+    /// 首页筛选头是否已吸顶；未吸顶时保持透明，让页面暖色环境光连续。
+    @State private var homeHeaderPinned = false
     @State private var didScrubDateStrip = false
     /// 滑动赛事列表时暂时屏蔽比赛卡片点击，避免松手误进详情页。
     @State private var isSwipingList = false
@@ -443,8 +455,6 @@ struct FootballLiveHomeView: View {
                                 .font(.footnote).foregroundStyle(STVTheme.tertiary)
                         }
                     }
-                    // 日期切换手势只作用于赛事列表区域，避免横滑联赛/状态芯片时误切日期。
-                    .simultaneousGesture(dateSwipeGesture)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 28)
                 } header: {
@@ -482,26 +492,56 @@ struct FootballLiveHomeView: View {
                             .coordinateSpace(name: "football.dateStrip")
                             .onPreferenceChange(FootballDateChipFrameKey.self) { dateChipFrames = $0 }
                             .simultaneousGesture(dateStripScrubGesture)
+                            .background {
+                                GeometryReader { proxy in
+                                    Color.clear.preference(
+                                        key: FootballDateStripTopKey.self,
+                                        value: proxy.frame(in: .named("football.home.scroll")).minY
+                                    )
+                                }
+                            }
                             .accessibilityIdentifier("football.home.dateSelector")
                         }
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
                         .padding(.bottom, 10)
                         .background(Color.clear)
-                        Hairline()
                     }
                     .background {
-                        ZStack {
-                            STVTheme.bg
-                            FootballWarmTopGlow()
+                        // 未吸顶时保持透明，让顶部暖色环境光与「赛事中心」标题连成一体；
+                        // 吸顶后才铺底色，遮住滚动到下面的列表内容。
+                        if homeHeaderPinned {
+                            ZStack {
+                                STVTheme.bg
+                                FootballWarmTopGlow()
+                            }
+                            .transition(.opacity)
+                        } else {
+                            Color.clear
                         }
                     }
+                    .animation(.easeInOut(duration: 0.16), value: homeHeaderPinned)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("football.home.stickyHeader")
                 }
             }
         }
         .accessibilityIdentifier("football.home.scrollView")
+        .coordinateSpace(name: "football.home.scroll")
+        .onPreferenceChange(FootballDateStripTopKey.self) { value in
+            guard value.isFinite else { return }
+            if value > 0 {
+                dateStripTop = value
+                hasMeasuredDateStrip = true
+            } else if hasMeasuredDateStrip {
+                dateStripTop = 0
+            }
+            let pinned = hasMeasuredDateStrip && value <= 1
+            if pinned != homeHeaderPinned { homeHeaderPinned = pinned }
+        }
+        // 左右滑动切换日期放在滚动视图上，避免列表内容手势影响纵向滚动；
+        // 手势内部排除日期条以上的联赛标签区域。
+        .simultaneousGesture(dateSwipeGesture)
         .refreshable {
             await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
         }
@@ -729,6 +769,7 @@ struct FootballLiveHomeView: View {
     private var dateSwipeGesture: some Gesture {
         DragGesture(minimumDistance: 10)
             .onChanged { value in
+                guard value.startLocation.y >= dateStripTop - 1 else { return }
                 let horizontal = abs(value.translation.width)
                 let vertical = abs(value.translation.height)
                 // 横向意图明确后临时屏蔽比赛卡片点击，避免滑动松手误触发进入详情页。
@@ -737,6 +778,7 @@ struct FootballLiveHomeView: View {
                 }
             }
             .onEnded { value in
+                guard value.startLocation.y >= dateStripTop - 1 else { return }
                 let horizontal = value.translation.width
                 let vertical = value.translation.height
                 // 日期条上的按住拖动已经切换过日期，避免再叠加一天。
@@ -2447,8 +2489,6 @@ struct FootballMatchDetailView: View {
             )
             .clipped()
 
-            detailPinnedTabBar
-
             if let line = inlineLine,
                let source = inlineSource {
                 FootballInlineLivePlayer(
@@ -2463,6 +2503,9 @@ struct FootballMatchDetailView: View {
                 )
                 .id("\(source.pluginID)#\(line.id)")
             }
+
+            // 播放器位于比分卡下方、Tab 条上方；Tab 条始终贴着内容区顶部。
+            detailPinnedTabBar
         }
         .background(alignment: .top) {
             // 与比分头使用同一条浅灰→白渐变 + 暖色顶光，状态栏、紧凑比分条因此连成一体。
@@ -3585,12 +3628,20 @@ private struct FootballInlineLivePlayer: View {
             onDismiss: {
                 // 等全屏层完全移除后再恢复内嵌视频表面，避免表面被来回抢占。
                 holdInlineSurface = false
+                fullscreenLocked = false
             }
         ) {
-            FootballFullscreenLivePlayer(
-                coordinator: coordinator,
-                lineName: line.name.isEmpty ? "直播线路" : line.name,
-                onExit: { exitFullscreen() }
+            // 复用原播放器全套播控（进度、清晰度、手势、亮度/音量等），共享同一个播放内核。
+            PlayerScreen(
+                series: source.series,
+                startIndex: 0,
+                detail: source.detail,
+                sharedCoordinator: coordinator,
+                onSharedExit: {
+                    // 返回详情页前冻结最后一帧，等全屏层移除后恢复内嵌画面。
+                    exitSnapshot = PlaybackCoordinator.snapshot(coordinator.engine.surface)
+                    fullscreenLocked = false
+                }
             )
         }
     }
@@ -3629,87 +3680,6 @@ private struct FootballInlineLivePlayer: View {
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
-                .background(Color.black.opacity(0.35), in: Circle())
-                .overlay {
-                    Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.6)
-                }
-        }
-        .buttonStyle(PressScale(scale: 0.92))
-        .accessibilityIdentifier(identifier)
-    }
-}
-
-/// 内嵌直播的全屏层：与内嵌播放器共享同一个 `PlaybackCoordinator`。
-/// 返回/退出全屏都只关闭本层，回到详情页继续播放。
-@MainActor
-private struct FootballFullscreenLivePlayer: View {
-    @ObservedObject var coordinator: PlaybackCoordinator
-    let lineName: String
-    var onExit: () -> Void
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            PlayerLayerView(coordinator: coordinator, fill: true, engine: coordinator.engineKind)
-                .ignoresSafeArea()
-            LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
-                .ignoresSafeArea()
-            LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .center, endPoint: .bottom)
-                .ignoresSafeArea()
-            VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    fullscreenButton("chevron.left", identifier: "football.fullscreen.back", action: onExit)
-                    Image(systemName: "dot.radiowaves.left.and.right")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text(lineName)
-                        .font(.system(size: 14, weight: .semibold))
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    fullscreenButton(
-                        "arrow.down.right.and.arrow.up.left",
-                        identifier: "football.fullscreen.exit",
-                        action: onExit
-                    )
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 14)
-                Spacer(minLength: 0)
-                HStack(spacing: 14) {
-                    fullscreenButton(
-                        coordinator.paused ? "play.fill" : "pause.fill",
-                        identifier: "football.fullscreen.playPause"
-                    ) {
-                        coordinator.togglePause()
-                    }
-                    fullscreenButton(
-                        coordinator.muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                        identifier: "football.fullscreen.mute"
-                    ) {
-                        coordinator.setMuted(!coordinator.muted)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 18)
-            }
-            .foregroundStyle(.white)
-        }
-        .preferredColorScheme(.dark)
-        .onAppear { StatusBarGate.shared.setHidden(true) }
-        .onDisappear { StatusBarGate.shared.setHidden(false) }
-        .accessibilityIdentifier("football.fullscreenPlayer")
-    }
-
-    private func fullscreenButton(
-        _ icon: String,
-        identifier: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 40, height: 40)
                 .background(Color.black.opacity(0.35), in: Circle())
                 .overlay {
                     Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.6)
