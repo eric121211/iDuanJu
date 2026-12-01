@@ -217,30 +217,59 @@ enum FootballLiveProviderHub {
         manager.reconcileInstalledPlugins(PluginStore.allSnapshot())
         guard manager.configuration.moduleEnabled else { return Result(sources: [], errors: []) }
 
+        struct Outcome {
+            let pluginID: String
+            let source: FootballLivePluginBridge.Source?
+            let error: String?
+        }
+
+        let entries = manager.orderedSources.filter { $0.isEnabled }
+        // Start all configured providers together. A slow upstream must not delay healthy sources.
+        let tasks: [Task<Outcome, Never>] = entries.map { entry in
+            Task { @MainActor in
+                guard let plugin = PluginStore.snapshot(entry.pluginID),
+                      plugin.enabled,
+                      FootballLiveProviderCapability.isCompatible(plugin) else {
+                    return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
+                }
+                PluginLog.add(entry.pluginID, "赛事线路：开始获取比赛 \(match.providerEventID)")
+                do {
+                    let source = try await FootballLivePluginBridge.fetchDetail(
+                        for: match, pluginID: entry.pluginID, forceRefresh: forceRefresh
+                    )
+                    guard !Task.isCancelled,
+                          manager.configuration.moduleEnabled,
+                          manager.isEnabled(entry.pluginID),
+                          PluginStore.snapshot(entry.pluginID)?.enabled == true else {
+                        return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
+                    }
+                    guard !source.detail.lines.isEmpty else {
+                        PluginLog.add(entry.pluginID, "赛事线路：返回空线路")
+                        return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
+                    }
+                    PluginLog.add(entry.pluginID, "赛事线路：匹配成功，返回 \(source.detail.lines.count) 条线路")
+                    return Outcome(pluginID: entry.pluginID, source: source, error: nil)
+                } catch is CancellationError {
+                    return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
+                } catch {
+                    let message = error.localizedDescription
+                    PluginLog.add(entry.pluginID, "赛事线路异常：\(message)")
+                    return Outcome(pluginID: entry.pluginID, source: nil, error: "\(plugin.manifest.name)：\(message)")
+                }
+            }
+        }
+
         var sources: [FootballLivePluginBridge.Source] = []
         var errors: [String] = []
-        for entry in manager.orderedSources where entry.isEnabled {
-            guard !Task.isCancelled else { break }
-            guard let plugin = PluginStore.snapshot(entry.pluginID),
-                  plugin.enabled,
-                  FootballLiveProviderCapability.isCompatible(plugin) else { continue }
-            PluginLog.add(entry.pluginID, "赛事线路：开始获取比赛 \(match.providerEventID)")
-            do {
-                let source = try await FootballLivePluginBridge.fetchDetail(
-                    for: match, pluginID: entry.pluginID, forceRefresh: forceRefresh
-                )
-                if !source.detail.lines.isEmpty {
-                    sources.append(source)
-                    PluginLog.add(entry.pluginID, "赛事线路：匹配成功，返回 \(source.detail.lines.count) 条线路")
-                } else {
-                    PluginLog.add(entry.pluginID, "赛事线路：返回空线路")
-                }
-            } catch is CancellationError {
+        // Await in configured order so the visible line grouping remains deterministic.
+        for task in tasks {
+            if Task.isCancelled {
+                tasks.forEach { $0.cancel() }
                 break
-            } catch {
-                errors.append("\(plugin.manifest.name)：\(error.localizedDescription)")
-                PluginLog.add(entry.pluginID, "赛事线路异常：\(error.localizedDescription)")
             }
+            let outcome = await task.value
+            if let source = outcome.source { sources.append(source) }
+            if let error = outcome.error { errors.append(error) }
         }
         return Result(sources: sources, errors: errors)
     }
