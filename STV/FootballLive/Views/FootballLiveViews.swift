@@ -60,13 +60,39 @@ private enum FootballLeagueCatalog {
     ]
 }
 
+/// 圆形玻璃图标按钮：首页筛选/日历、详情刷新等统一使用，和全局悬浮控件一致。
+private struct FootballGlassIconButton: View {
+    let icon: String
+    var size: CGFloat = 40
+    let label: String
+    let identifier: String
+    var hint: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: size >= 44 ? 17 : 15, weight: .semibold))
+                .foregroundStyle(STVTheme.secondary)
+                .frame(width: size, height: size)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(STVTheme.glassBorder, lineWidth: 0.8))
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressScale(scale: 0.94))
+        .accessibilityLabel(label)
+        .accessibilityHint(hint ?? "")
+        .accessibilityIdentifier(identifier)
+    }
+}
+
 /// 用页面底色填满状态栏安全区，避免滚动内容上滑后与系统状态栏重合。
 private struct FootballStatusBarScrim: View {
     var body: some View {
         Color.clear
             .frame(height: 0)
             .background {
-                Color(uiColor: .systemGroupedBackground)
+                STVTheme.bg
                     .ignoresSafeArea(edges: .top)
             }
             .allowsHitTesting(false)
@@ -96,6 +122,8 @@ struct FootballLiveHomeView: View {
     @State private var dateStripAnchor = Calendar.current.startOfDay(for: Date())
     @State private var dateChipFrames: [Int: CGRect] = [:]
     @State private var didScrubDateStrip = false
+    /// 滑动赛事列表时暂时屏蔽比赛卡片点击，避免松手误进详情页。
+    @State private var isSwipingList = false
     @State private var isDatePickerPresented = false
     @State private var isLeagueManagerPresented = false
     @State private var leagueOptions = FootballLeagueCatalog.fallback
@@ -172,15 +200,15 @@ struct FootballLiveHomeView: View {
             if live {
                 Circle().fill(Color.red).frame(width: 7, height: 7)
             } else {
-                RoundedRectangle(cornerRadius: 2).fill(Color.accentColor).frame(width: 4, height: 15)
+                RoundedRectangle(cornerRadius: 2).fill(STVTheme.accentLine).frame(width: 4, height: 15)
             }
-            Text(title).font(.subheadline.weight(.bold))
+            Text(title).font(.subheadline.weight(.bold)).foregroundStyle(STVTheme.text)
             Text(count.formatted())
                 .font(.caption2.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(STVTheme.tertiary)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Capsule())
+                .background(STVTheme.glass, in: Capsule())
             Spacer()
         }
         .padding(.top, 5)
@@ -189,10 +217,15 @@ struct FootballLiveHomeView: View {
 
     @ViewBuilder
     private func matchLink(_ match: FootballLiveMatch) -> some View {
-        NavigationLink(value: match) {
+        // 用带守卫的按钮代替 NavigationLink：横向滑动切换日期松手时不会误触发进入详情页。
+        Button {
+            guard !isSwipingList else { return }
+            appNavigationPath.wrappedValue.append(match)
+        } label: {
             FootballMatchCard(match: match)
         }
         .buttonStyle(.plain)
+        .allowsHitTesting(!isSwipingList)
     }
 
     var body: some View {
@@ -204,21 +237,23 @@ struct FootballLiveHomeView: View {
                     HStack(alignment: .center, spacing: 10) {
                         Image(systemName: "soccerball")
                             .font(.system(size: 23, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
-                        Text("赛事中心")
-                            .font(.system(size: 25, weight: .bold, design: .rounded))
-                            .accessibilityIdentifier("football.home.title")
-                        Spacer(minLength: 8)
-                        Button { isLeagueManagerPresented = true } label: {
-                            Image(systemName: "slider.horizontal.3")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 38, height: 38)
-                                .background(.ultraThinMaterial, in: Circle())
-                                .overlay(Circle().strokeBorder(Color.primary.opacity(0.06)))
+                            .foregroundStyle(STVTheme.accent)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("赛事中心")
+                                .font(.system(size: 25, weight: .bold, design: .rounded))
+                                .foregroundStyle(STVTheme.text)
+                                .accessibilityIdentifier("football.home.title")
+                            Text("MATCH CENTER")
+                                .font(.system(size: 10, weight: .semibold))
+                                .tracking(1.6)
+                                .foregroundStyle(STVTheme.tertiary)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("联赛管理")
+                        Spacer(minLength: 8)
+                        FootballGlassIconButton(
+                            icon: "slider.horizontal.3",
+                            label: "联赛管理",
+                            identifier: "football.home.leagueButton"
+                        ) { isLeagueManagerPresented = true }
                     }
 
 
@@ -235,18 +270,18 @@ struct FootballLiveHomeView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 12)
-                .background(Color(uiColor: .systemGroupedBackground))
+                .background(STVTheme.bg)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("football.home.header")
 
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text("赛事列表").font(.headline.weight(.bold))
+                            Text("赛事列表").font(.system(size: 18, weight: .bold)).foregroundStyle(STVTheme.text)
                             Spacer()
                             Text("当前筛选 \(visibleMatches.count) 场")
                                 .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(STVTheme.tertiary)
                             let liveCount = visibleMatches.filter {
                                 [.live, .halftime, .extraTime, .penalties].contains($0.state)
                             }.count
@@ -265,15 +300,20 @@ struct FootballLiveHomeView: View {
                             ProgressView("正在加载赛事…").frame(maxWidth: .infinity).padding(.vertical, 48)
                         } else if visibleMatches.isEmpty {
                             VStack(spacing: 10) {
-                                Image(systemName: "sportscourt.fill").font(.system(size: 36)).foregroundStyle(.tertiary)
+                                Image(systemName: "sportscourt.fill").font(.system(size: 36)).foregroundStyle(STVTheme.tertiary)
                                 Text(selectedMatchFilter == .all ? "当天暂无赛事数据" : "当前筛选下暂无比赛")
                                     .font(.headline)
+                                    .foregroundStyle(STVTheme.text)
                                 Text(selectedMatchFilter == .all ? "可以切换联赛或日期查看赛程" : "试试切换赛事状态或联赛筛选")
-                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .font(.footnote).foregroundStyle(STVTheme.secondary)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 44)
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+                            .background(STVTheme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .strokeBorder(STVTheme.cardBorder, lineWidth: 1)
+                            }
                         } else {
                             LazyVStack(spacing: 12) {
                                 if !liveMatches.isEmpty {
@@ -296,15 +336,17 @@ struct FootballLiveHomeView: View {
                         }
 
                         if let error = store.lastError {
-                            Text("部分赛事数据暂不可用：\(error)").font(.footnote).foregroundStyle(.secondary)
+                            Text("部分赛事数据暂不可用：\(error)").font(.footnote).foregroundStyle(STVTheme.tertiary)
                         }
                         if store.isStale {
                             Label("当前显示缓存数据，正在尝试更新", systemImage: "clock.arrow.circlepath")
-                                .font(.footnote).foregroundStyle(.secondary)
+                                .font(.footnote).foregroundStyle(STVTheme.tertiary)
                         }
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 28)
+                    // 只在赛事列表区域启用左右滑动切换日期，避免在联赛/状态筛选横滑时误切日期。
+                    .simultaneousGesture(dateSwipeGesture)
                 } header: {
                     VStack(spacing: 0) {
                         VStack(alignment: .leading, spacing: 12) {
@@ -326,22 +368,16 @@ struct FootballLiveHomeView: View {
                                         dateChip(day: day, offset: offset)
                                     }
                                 }
-                                Button {
+                                FootballGlassIconButton(
+                                    icon: "calendar",
+                                    size: 44,
+                                    label: "选择比赛日期",
+                                    identifier: "football.home.dateButton",
+                                    hint: "打开日历选择其他比赛日期"
+                                ) {
                                     datePickerDraft = selectedDate
                                     isDatePickerPresented = true
-                                } label: {
-                                    Image(systemName: "calendar")
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 44, height: 44)
-                                        .contentShape(Circle())
-                                        .background(.ultraThinMaterial, in: Circle())
-                                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.06)))
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("选择比赛日期")
-                                .accessibilityIdentifier("football.home.dateButton")
-                                .accessibilityHint("打开日历选择其他比赛日期")
                             }
                             .coordinateSpace(name: "football.dateStrip")
                             .onPreferenceChange(FootballDateChipFrameKey.self) { dateChipFrames = $0 }
@@ -351,22 +387,20 @@ struct FootballLiveHomeView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
                         .padding(.bottom, 10)
-                        .background(Color(uiColor: .systemGroupedBackground))
-                        Divider()
+                        .background(STVTheme.bg)
+                        Hairline()
                     }
-                    .background(Color(uiColor: .systemGroupedBackground))
+                    .background(STVTheme.bg)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("football.home.stickyHeader")
                 }
             }
         }
         .accessibilityIdentifier("football.home.scrollView")
-        // 全屏左右滑动切换日期：左滑前进一天，右滑后退一天。
-        .simultaneousGesture(dateSwipeGesture)
         .refreshable {
             await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(STVTheme.bg)
         .overlay(alignment: .top) {
             FootballStatusBarScrim()
         }
@@ -450,47 +484,61 @@ struct FootballLiveHomeView: View {
     private func leagueChip(_ title: String, value: String) -> some View {
         let selected = selectedLeague == value
         return Button { selectedLeague = value } label: {
-            Text(title).font(.subheadline.weight(.semibold))
-                .foregroundStyle(selected ? Color.white : Color.primary)
+            Text(title).font(.subheadline.weight(selected ? .semibold : .medium))
+                .foregroundStyle(selected ? STVTheme.onAccent : STVTheme.text)
                 .padding(.horizontal, 14).padding(.vertical, 9)
-                .background(Capsule().fill(selected ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground)))
+                .background(Capsule().fill(selected ? STVTheme.accent : STVTheme.glass))
+                .overlay(Capsule().strokeBorder(selected ? .clear : STVTheme.glassBorder, lineWidth: 0.6))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func matchFilterChip(_ filter: FootballMatchListFilter, count: Int) -> some View {
         let selected = selectedMatchFilter == filter
         return Button {
-            withAnimation(.easeInOut(duration: 0.18)) { selectedMatchFilter = filter }
+            withAnimation(DS.select) { selectedMatchFilter = filter }
         } label: {
             HStack(spacing: 5) {
                 if filter == .live {
-                    Circle().fill(selected ? Color.white : Color.red).frame(width: 6, height: 6)
+                    Circle().fill(selected ? STVTheme.onAccent : Color.red).frame(width: 6, height: 6)
                 }
                 Text(filter.title)
                 Text(count.formatted())
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(selected ? Color.white.opacity(0.78) : Color.secondary)
+                    .foregroundStyle(selected ? STVTheme.onAccent.opacity(0.75) : STVTheme.tertiary)
             }
             .font(.caption.weight(.semibold))
-            .foregroundStyle(selected ? Color.white : Color.primary)
+            .foregroundStyle(selected ? STVTheme.onAccent : STVTheme.text)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Capsule().fill(selected ? Color.accentColor : Color(uiColor: .tertiarySystemGroupedBackground)))
+            .background(Capsule().fill(selected ? STVTheme.accent : STVTheme.glass))
+            .overlay(Capsule().strokeBorder(selected ? .clear : STVTheme.glassBorder, lineWidth: 0.6))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    /// 选中某一天；`recenterStrip` 为真时让五天窗口以该天为中心重新展开。
+    /// 选中某一天。日期条默认保持当前五天窗口不动，只有选中日超出窗口时才整体平移一格，
+    /// 避免点击某个星期后整条日期重新居中、导致下一次点击落到错误的日期上。
     private func selectDate(_ date: Date, recenterStrip: Bool) {
-        let start = Calendar.current.startOfDay(for: date)
-        if recenterStrip { dateStripAnchor = start }
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: date)
+        if recenterStrip {
+            dateStripAnchor = start
+        } else if let delta = calendar.dateComponents([.day], from: dateStripAnchor, to: start).day {
+            if delta < -2 {
+                dateStripAnchor = calendar.date(byAdding: .day, value: delta + 2, to: dateStripAnchor) ?? start
+            } else if delta > 2 {
+                dateStripAnchor = calendar.date(byAdding: .day, value: delta - 2, to: dateStripAnchor) ?? start
+            }
+        }
         if start != selectedDate { selectedDate = start }
     }
 
     private func shiftDate(_ offset: Int) {
         if let date = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) {
-            selectDate(date, recenterStrip: true)
+            selectDate(date, recenterStrip: false)
         }
     }
 
@@ -498,24 +546,27 @@ struct FootballLiveHomeView: View {
     private func dateChip(day: Date, offset: Int) -> some View {
         let isSelected = Calendar.current.isDate(day, inSameDayAs: selectedDate)
         return Button {
-            selectDate(day, recenterStrip: true)
+            withAnimation(DS.select) {
+                selectDate(day, recenterStrip: false)
+            }
         } label: {
             VStack(spacing: 4) {
                 Text(Calendar.current.isDateInToday(day) ? "今天" : day.formatted(.dateTime.weekday(.wide)))
                     .font(.caption2.weight(.medium))
+                    .foregroundStyle(isSelected ? STVTheme.onAccent.opacity(0.82) : STVTheme.tertiary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(day.formatted(.dateTime.month(.twoDigits).day(.twoDigits)))
                     .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(isSelected ? STVTheme.onAccent : STVTheme.text)
             }
-            .foregroundStyle(isSelected ? Color.white : Color.primary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
             .background {
                 if isSelected {
                     Capsule(style: .continuous)
                         .fill(Color.clear)
-                        .liquidGlassCapsule(tone: .tinted(Color.accentColor), interactive: true)
+                        .liquidGlassCapsule(tone: .tinted(STVTheme.accent), interactive: true)
                 }
             }
             .contentShape(Capsule())
@@ -569,20 +620,32 @@ struct FootballLiveHomeView: View {
         return Calendar.current.date(byAdding: .day, value: nearest.key, to: dateStripAnchor)
     }
 
-    /// 全屏左右滑动切换日期：左滑看后一天，右滑看前一天。
+    /// 左右滑动赛事列表切换日期：左滑看后一天，右滑看前一天。
     private var dateSwipeGesture: some Gesture {
-        DragGesture(minimumDistance: 24)
+        DragGesture(minimumDistance: 10)
+            .onChanged { value in
+                let horizontal = abs(value.translation.width)
+                let vertical = abs(value.translation.height)
+                // 横向意图明确后临时屏蔽比赛卡片点击，避免滑动松手误触发进入详情页。
+                if !isSwipingList, horizontal > 16, horizontal > vertical * 1.2 {
+                    isSwipingList = true
+                }
+            }
             .onEnded { value in
+                let horizontal = value.translation.width
+                let vertical = value.translation.height
                 // 日期条上的按住拖动已经切换过日期，避免再叠加一天。
                 if didScrubDateStrip {
                     didScrubDateStrip = false
-                    return
+                } else if abs(horizontal) > 56, abs(horizontal) > abs(vertical) * 1.5 {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        shiftDate(horizontal < 0 ? 1 : -1)
+                    }
                 }
-                let horizontal = value.translation.width
-                let vertical = value.translation.height
-                guard abs(horizontal) > 56, abs(horizontal) > abs(vertical) * 1.5 else { return }
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    shiftDate(horizontal < 0 ? 1 : -1)
+                // 延迟复位，确保同一次松手不会在复位后再次触发卡片点击。
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                    isSwipingList = false
                 }
             }
     }
@@ -836,10 +899,10 @@ private struct FootballMatchCard: View {
     private var statusColor: Color {
         if isLive { return .red }
         switch match.state {
-        case .finished: return .secondary
-        case .scheduled: return .accentColor
+        case .finished: return STVTheme.secondary
+        case .scheduled: return STVTheme.secondary
         case .postponed, .cancelled, .suspended: return .orange
-        default: return .secondary
+        default: return STVTheme.secondary
         }
     }
 
@@ -858,23 +921,30 @@ private struct FootballMatchCard: View {
                     if match.state == .scheduled {
                         Text("VS")
                             .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(STVTheme.tertiary)
                         Text(kickoffDisplayText(match))
                             .font(.caption2.weight(.medium).monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(STVTheme.secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     } else {
                         HStack(spacing: 8) {
                             Text(match.homeScore.map(String.init) ?? "–")
-                            Text(":").foregroundStyle(.tertiary)
+                            Text(":").foregroundStyle(STVTheme.tertiary)
                             Text(match.awayScore.map(String.init) ?? "–")
                         }
                         .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(STVTheme.text)
                         Text(scoreStatusText(match))
                             .font(.caption.weight(.bold))
                             .foregroundStyle(statusColor)
+                        if match.state == .finished, let dateText = matchDateText(match) {
+                            Text(dateText)
+                                .font(.caption2.weight(.medium).monospacedDigit())
+                                .foregroundStyle(STVTheme.tertiary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
                     }
                 }
                 .frame(minWidth: 82)
@@ -888,7 +958,7 @@ private struct FootballMatchCard: View {
         .padding(.vertical, 12)
         .background {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                .fill(STVTheme.card.shadow(.drop(color: STVTheme.shadowSoft, radius: 12, y: 7)))
                 .overlay(alignment: .topLeading) {
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
                         .fill(
@@ -902,7 +972,7 @@ private struct FootballMatchCard: View {
         }
         .overlay {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(isLive ? Color.red.opacity(0.24) : Color.primary.opacity(0.055), lineWidth: 1)
+                .strokeBorder(isLive ? Color.red.opacity(0.24) : STVTheme.cardBorder, lineWidth: 1)
         }
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .combine)
@@ -921,7 +991,7 @@ private struct FootballMatchCard: View {
             competitionLogo
             Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name))
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(STVTheme.secondary)
                 .lineLimit(1)
             Spacer(minLength: 4)
             HStack(spacing: 5) {
@@ -949,13 +1019,13 @@ private struct FootballMatchCard: View {
             AsyncImage(url: url) { image in
                 image.resizable().scaledToFit()
             } placeholder: {
-                Image(systemName: "trophy").foregroundStyle(.tertiary)
+                Image(systemName: "trophy").foregroundStyle(STVTheme.tertiary)
             }
             .frame(width: 18, height: 18)
         } else {
             Image(systemName: "trophy")
                 .font(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(STVTheme.tertiary)
         }
     }
 
@@ -965,13 +1035,13 @@ private struct FootballMatchCard: View {
                 AsyncImage(url: url) { image in
                     image.resizable().scaledToFit()
                 } placeholder: {
-                    Image(systemName: "shield.fill").foregroundStyle(.tertiary)
+                    Image(systemName: "shield.fill").foregroundStyle(STVTheme.tertiary)
                 }
                 .frame(width: 38, height: 38)
             } else {
                 Image(systemName: "shield.fill")
                     .font(.system(size: 28))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(STVTheme.tertiary)
                     .frame(width: 38, height: 38)
             }
             HStack(spacing: 4) {
@@ -979,7 +1049,7 @@ private struct FootballMatchCard: View {
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.78)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(STVTheme.text)
                 if redCardCount(for: team) > 0 {
                     HStack(spacing: 2) {
                         Image(systemName: "rectangle.fill")
@@ -1030,13 +1100,22 @@ private struct FootballMatchCard: View {
         return "\(day) \(time)"
     }
 
+    /// 已完赛比赛卡片展示的比赛日期与时间。
+    private func matchDateText(_ match: FootballLiveMatch) -> String? {
+        FootballLiveDateFormatter.string(
+            from: match.kickoffAt,
+            pattern: "MM-dd HH:mm",
+            timeZone: .autoupdatingCurrent
+        )
+    }
+
     private func scoreStatusText(_ match: FootballLiveMatch) -> String {
         switch match.state {
         case .live: "直播中"
         case .halftime: "中场休息"
         case .extraTime: "加时赛"
         case .penalties: "点球大战"
-        case .finished: "全场结束"
+        case .finished: "完场"
         default: statusText(match)
         }
     }
@@ -1116,7 +1195,7 @@ private struct FootballMatchScoreHero: View {
         case .suspended: "比赛中断"
         case .postponed: "比赛延期"
         case .cancelled: "比赛取消"
-        case .finished: "全场结束"
+        case .finished: "完场"
         case .unknown: "状态未知"
         }
     }
@@ -1130,12 +1209,14 @@ private struct FootballMatchScoreHero: View {
                     } placeholder: {
                         Image(systemName: "trophy").foregroundStyle(onSurfaceSecondary)
                     }
-                    .frame(width: 19, height: 19)
+                    .frame(width: 22, height: 22)
                 } else {
-                    Image(systemName: "trophy").foregroundStyle(onSurfaceSecondary)
+                    Image(systemName: "trophy")
+                        .font(.system(size: 16))
+                        .foregroundStyle(onSurfaceSecondary)
                 }
                 Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name))
-                    .font(.caption.weight(.semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(onSurfacePrimary)
                     .lineLimit(1)
                     .accessibilityIdentifier("football.detail.navigationTitle")
@@ -1206,19 +1287,17 @@ private struct FootballMatchScoreHero: View {
             }
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 18)
+        .padding(.vertical, 20)
         .background {
             if isLightSurface {
                 ZStack {
-                    // 与首页直播中的比赛卡使用同一浅色底 + 红色渐变。
-                    Color(uiColor: .secondarySystemGroupedBackground)
-                    if isLive {
-                        LinearGradient(
-                            colors: [Color.red.opacity(0.11), .clear],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    }
+                    // 与首页同一套浅色底：浅灰到白的竖向渐变，直播中叠红、其余叠品牌蓝柔光。
+                    LinearGradient(colors: [STVTheme.bg, STVTheme.surface], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(
+                        colors: [(isLive ? Color.red : STVTheme.accent).opacity(isLive ? 0.08 : 0.05), .clear],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
                 }
             } else {
                 stadiumBackdrop
@@ -1567,6 +1646,7 @@ struct FootballMatchDetailView: View {
                 // 这样上滑收缩时内容自然上移，不会留下展开态的空白。
                 Color.clear
                     .frame(height: (isScoreHeaderCompact ? 58 : max(detailHeaderExpandedHeight, 120)) + detailTabBarHeight)
+                    .animation(DS.select, value: isScoreHeaderCompact)
                 matchDataPanel
             }
             .padding(.bottom, 28)
@@ -1579,14 +1659,14 @@ struct FootballMatchDetailView: View {
                     let dy = value.translation.height
                     guard abs(dy) > abs(value.translation.width) else { return }
                     if dy < -24, !isScoreHeaderCompact {
-                        withAnimation(.snappy(duration: 0.24)) { isScoreHeaderCompact = true }
+                        withAnimation(DS.select) { isScoreHeaderCompact = true }
                     } else if dy > 24, isScoreHeaderCompact {
-                        withAnimation(.snappy(duration: 0.24)) { isScoreHeaderCompact = false }
+                        withAnimation(DS.select) { isScoreHeaderCompact = false }
                     }
                 }
         )
         .scrollIndicators(.hidden)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(STVTheme.bg)
         // 比分卡片固定在顶部，上滑时收缩为紧凑比分条并遮住状态栏底色。
         .overlay(alignment: .top) {
             detailPinnedHeader
@@ -1640,49 +1720,47 @@ struct FootballMatchDetailView: View {
     }
 
     private var liveSourceAvailability: FootballLiveSourceRequestAvailability {
-        FootballLiveSourceRequestPolicy.availability(for: currentMatch)
+        // 已完赛的比赛不再提供直播线路，避免点开已结束的直播信号。
+        if currentMatch.state == .finished { return .postMatchExpired }
+        return FootballLiveSourceRequestPolicy.availability(for: currentMatch)
     }
 
     private var liveSourceSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "play.tv.fill")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
-                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(STVTheme.accent)
+                    .frame(width: 36, height: 36)
+                    .background(STVTheme.accentSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("直播").font(.headline)
+                    Text("直播").font(.system(size: 17, weight: .bold)).foregroundStyle(STVTheme.text)
                     Text(liveSourceCaption)
-                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.caption2).foregroundStyle(STVTheme.tertiary).lineLimit(1)
                 }
                 Spacer()
                 if hasAvailableLiveSourceLines {
                     Text("\(liveSourceDetail?.lines.count ?? 0) 条线路")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .padding(.horizontal, 9).padding(.vertical, 6)
-                        .background(Color.accentColor.opacity(0.10), in: Capsule())
+                        .foregroundStyle(STVTheme.accent)
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .background(STVTheme.accentSoft, in: Capsule())
                 }
                 if liveSourceAvailability == .allowed || liveSourceAvailability == .notStarted {
-                    Button {
+                    FootballGlassIconButton(
+                        icon: "arrow.clockwise",
+                        size: 32,
+                        label: "刷新直播线路",
+                        identifier: "football.liveLinesRetry"
+                    ) {
                         Task {
                             await loadLiveSources(
                                 force: true,
                                 manual: liveSourceAvailability == .notStarted
                             )
                         }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 32, height: 32)
-                            .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
                     }
-                    .buttonStyle(.plain)
                     .disabled(liveSourceLoading)
-                    .accessibilityLabel("刷新直播线路")
-                    .accessibilityIdentifier("football.liveLinesRetry")
                 }
             }
             .padding(.vertical, 10)
@@ -1692,18 +1770,21 @@ struct FootballMatchDetailView: View {
             } else if footballPlugin?.enabled != true {
                 liveStateRow("足球直播插件已停用，请启用后重试", icon: "puzzlepiece.extension")
             } else if liveSourceAvailability == .postMatchExpired {
-                liveStateRow("比赛结束 1 小时后不再请求线路", icon: "clock")
+                liveStateRow(
+                    currentMatch.state == .finished ? "比赛已结束，不再提供直播线路" : "比赛结束 1 小时后不再请求线路",
+                    icon: currentMatch.state == .finished ? "flag.checkered" : "clock"
+                )
             } else if liveSourceAvailability == .kickoffUnknown {
                 liveStateRow("开赛时间待确认，暂不请求线路", icon: "info.circle")
-            } else if liveSourceSeries != nil,
+            } else if let series = liveSourceSeries,
                       let sourceDetail = liveSourceDetail,
                       !sourceDetail.lines.isEmpty {
-                chooseLiveLineButton(sourceDetail)
+                liveLinesList(series: series, lines: sourceDetail.lines)
             } else if liveSourceLoading {
                 liveLoadingRow
             } else if let liveSourceError {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(liveSourceError).font(.footnote).foregroundStyle(.secondary)
+                    Text(liveSourceError).font(.footnote).foregroundStyle(STVTheme.secondary)
                     Button("重新获取") {
                         Task {
                             await loadLiveSources(
@@ -1732,7 +1813,7 @@ struct FootballMatchDetailView: View {
         if liveSourceAvailability == .kickoffUnknown { return "开赛时间待确认" }
         if liveSourceAvailability == .postMatchExpired { return "比赛已结束" }
         if liveSourceLoading { return "正在获取直播线路…" }
-        if hasAvailableLiveSourceLines { return "已匹配直播信号，点击进入线路选择" }
+        if hasAvailableLiveSourceLines { return "已匹配直播信号，点击线路直接播放" }
         if liveSourceError != nil { return "线路获取失败，可点击重试" }
         if liveSourceAvailability == .notStarted { return "未开赛，可手动加载直播线路" }
         return "暂无可用直播线路"
@@ -1742,31 +1823,53 @@ struct FootballMatchDetailView: View {
         liveSourceSeries != nil && !(liveSourceDetail?.lines.isEmpty ?? true)
     }
 
-    private func chooseLiveLineButton(_ sourceDetail: HGSeriesDetail) -> some View {
-        Button {
-            appNavigationPath.wrappedValue.append(
-                FootballLiveLineSelectionRoute(match: currentMatch, detail: detail)
-            )
-        } label: {
-            VStack(spacing: 12) {
-                liveCardMatchSummary
-                HStack(spacing: 6) {
-                    Text("选择直播线路")
-                        .font(.subheadline.weight(.semibold))
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.bold))
-                    Spacer()
-                    Text("共 \(sourceDetail.lines.count) 条")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+    /// 插件匹配出的直播线路（国内线路1、国内线路2…），点击直接进入播放器。
+    private func liveLinesList(series: HGSeries, lines: [HGPlayLine]) -> some View {
+        VStack(spacing: 8) {
+            ForEach(lines) { line in
+                Button {
+                    playLiveLine(line, series: series)
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "play.circle.fill")
+                            .font(.system(size: 22))
+                            .foregroundStyle(STVTheme.accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(line.name.isEmpty ? "直播线路" : line.name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(STVTheme.text)
+                                .lineLimit(1)
+                            Text("点击直接播放")
+                                .font(.caption2)
+                                .foregroundStyle(STVTheme.tertiary)
+                        }
+                        Spacer(minLength: 6)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(STVTheme.tertiary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 11)
+                    .background(STVTheme.glass, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(STVTheme.glassBorder, lineWidth: 0.6)
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
-                .foregroundStyle(Color.accentColor)
+                .buttonStyle(PressScale(scale: 0.985))
+                .accessibilityIdentifier("football.liveLine.\(line.id)")
             }
-            .padding(.bottom, 15)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("football.openLineSelection")
+        .padding(.bottom, 15)
+    }
+
+    private func playLiveLine(_ line: HGPlayLine, series: HGSeries) {
+        guard currentMatch.state != .finished else { return }
+        PlayLinePrefs.set(line.id, for: series)
+        appNavigationPath.wrappedValue.append(
+            Route.footballPlay(series, 0, currentMatch, detail)
+        )
     }
 
     /// 未开赛时允许手动加载线路，不再等待开赛前 2 小时。
@@ -1780,10 +1883,10 @@ struct FootballMatchDetailView: View {
                 Spacer()
                 Text("未开赛可手动加载")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(STVTheme.tertiary)
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(STVTheme.accent)
             .padding(.bottom, 15)
             .contentShape(Rectangle())
         }
@@ -1792,29 +1895,10 @@ struct FootballMatchDetailView: View {
         .accessibilityIdentifier("football.manualLoadLines")
     }
 
-    private var liveCardMatchSummary: some View {
-        HStack(spacing: 10) {
-            teamCompactLogo(currentMatch.homeTeam)
-            VStack(spacing: 2) {
-                Text(currentMatch.homeTeam.shortName ?? currentMatch.homeTeam.name)
-                    .font(.caption.weight(.semibold)).lineLimit(1)
-                Text(currentMatch.state == .scheduled
-                     ? (FootballLiveDateFormatter.string(from: currentMatch.kickoffAt, pattern: "HH:mm", timeZone: .autoupdatingCurrent) ?? "待定")
-                     : "\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
-                    .font(.system(.title3, design: .rounded, weight: .bold).monospacedDigit())
-                Text(currentMatch.awayTeam.shortName ?? currentMatch.awayTeam.name)
-                    .font(.caption.weight(.semibold)).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
-            teamCompactLogo(currentMatch.awayTeam)
-        }
-        .padding(.vertical, 8)
-    }
-
     private func liveStateRow(_ text: String, icon: String) -> some View {
         Label(text, systemImage: icon)
             .font(.footnote)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(STVTheme.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 15)
     }
@@ -1822,7 +1906,7 @@ struct FootballMatchDetailView: View {
     private var liveLoadingRow: some View {
         HStack(spacing: 10) {
             ProgressView()
-            Text("正在获取直播线路…").font(.footnote).foregroundStyle(.secondary)
+            Text("正在获取直播线路…").font(.footnote).foregroundStyle(STVTheme.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.bottom, 15)
@@ -1854,16 +1938,6 @@ struct FootballMatchDetailView: View {
 
     private var matchDataPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("比赛详情").font(.headline)
-                Spacer()
-                if let detail {
-                    Text(detail.receivedAt.formatted(date: .omitted, time: .shortened))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.tertiary)
-                }
-            }
-
             VStack(alignment: .leading, spacing: 20) {
                 switch detailActiveTab {
                 case .live:
@@ -1909,24 +1983,19 @@ struct FootballMatchDetailView: View {
             .accessibilityIdentifier("football.matchDataScroll")
 
             if let detail {
-                if let venue = detail.venueName,
-                   !venue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Label(venue, systemImage: "mappin.and.ellipse")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
                 if let attendance = detail.attendance {
                     Label("现场观众：\(attendance.formatted())", systemImage: "person.2")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(STVTheme.secondary)
                 }
                 if !detail.officials.isEmpty {
                     Label("裁判：\(detail.officials.joined(separator: "、"))", systemImage: "person.fill")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(STVTheme.secondary)
                 }
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(Color(uiColor: .systemBackground))
+        .background(STVTheme.surface)
         .accessibilityIdentifier("football.matchDataPanel")
     }
 
@@ -1940,7 +2009,8 @@ struct FootballMatchDetailView: View {
             VStack(spacing: 10) {
                 Label("详情暂不可用", systemImage: "exclamationmark.triangle")
                     .font(.headline)
-                Text(error).font(.footnote).foregroundStyle(.secondary)
+                    .foregroundStyle(STVTheme.text)
+                Text(error).font(.footnote).foregroundStyle(STVTheme.secondary)
                 Button("重试") { Task { await loadDetail(force: true) } }
                     .font(.footnote.weight(.semibold))
             }
@@ -1984,10 +2054,10 @@ struct FootballMatchDetailView: View {
                         VStack(spacing: 7) {
                             Text(tab.rawValue)
                                 .font(.subheadline.weight(tab == active ? .bold : .regular))
-                                .foregroundStyle(tab == active ? Color.primary : Color.secondary)
+                                .foregroundStyle(tab == active ? STVTheme.text : STVTheme.secondary)
                                 .frame(minWidth: 28)
                             Capsule()
-                                .fill(Color.red)
+                                .fill(STVTheme.accent)
                                 .frame(width: 26, height: 2.5)
                                 .opacity(tab == active ? 1 : 0)
                         }
@@ -2005,13 +2075,13 @@ struct FootballMatchDetailView: View {
     }
 
     private func emptyDetailCard(_ title: String, subtitle: String) -> some View {
-        VStack(spacing: 7) {
-            Image(systemName: "chart.bar.xaxis").font(.title2).foregroundStyle(.tertiary)
-            Text(title).font(.subheadline.weight(.semibold))
-            Text(subtitle).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        VStack(spacing: 8) {
+            Image(systemName: "chart.bar.xaxis").font(.title2).foregroundStyle(STVTheme.tertiary)
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(STVTheme.text)
+            Text(subtitle).font(.caption).foregroundStyle(STVTheme.secondary).multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 28).padding(.horizontal, 16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36).padding(.horizontal, 16)
     }
 
     private func loadLiveSources(force: Bool = false, manual: Bool = false) async {
@@ -2102,21 +2172,26 @@ struct FootballMatchDetailView: View {
     private var detailPinnedHeader: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                if isScoreHeaderCompact {
-                    compactDetailBar
-                        .transition(.opacity)
-                } else {
-                    scoreHeader
-                        .background {
-                            GeometryReader { proxy in
-                                Color.clear.preference(
-                                    key: FootballDetailHeaderHeightKey.self,
-                                    value: proxy.size.height
-                                )
-                            }
+                // 展开态与紧凑态常驻同一容器，用透明度 + 轻微缩放做过渡，避免由大变小瞬间替换。
+                scoreHeader
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: FootballDetailHeaderHeightKey.self,
+                                value: proxy.size.height
+                            )
                         }
-                        .transition(.opacity)
-                }
+                    }
+                    .opacity(isScoreHeaderCompact ? 0 : 1)
+                    .scaleEffect(isScoreHeaderCompact ? 0.94 : 1, anchor: .top)
+                    .allowsHitTesting(!isScoreHeaderCompact)
+                    .accessibilityHidden(isScoreHeaderCompact)
+
+                compactDetailBar
+                    .opacity(isScoreHeaderCompact ? 1 : 0)
+                    .offset(y: isScoreHeaderCompact ? 0 : -8)
+                    .allowsHitTesting(isScoreHeaderCompact)
+                    .accessibilityHidden(!isScoreHeaderCompact)
             }
             .frame(
                 height: isScoreHeaderCompact ? 58 : max(detailHeaderExpandedHeight, 120),
@@ -2127,21 +2202,18 @@ struct FootballMatchDetailView: View {
             detailPinnedTabBar
         }
         .background(alignment: .top) {
-            // 状态栏与比分卡使用同一浅色底，保持当前浅色风格；直播中叠加红色渐变，
-            // 与首页直播中的比赛卡相呼应。
+            // 状态栏与比分卡共用同一浅色面；直播叠红、其余叠品牌蓝柔光，和比分头衔接。
             ZStack {
-                Color(uiColor: .systemBackground)
-                if isLiveMatch {
-                    LinearGradient(
-                        colors: [Color.red.opacity(0.10), .clear],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                }
+                STVTheme.surface
+                LinearGradient(
+                    colors: [(isLiveMatch ? Color.red : STVTheme.accent).opacity(isLiveMatch ? 0.08 : 0.04), .clear],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
             }
             .ignoresSafeArea(edges: .top)
         }
-        .animation(.snappy(duration: 0.24), value: isScoreHeaderCompact)
+        .animation(DS.select, value: isScoreHeaderCompact)
         .onPreferenceChange(FootballDetailHeaderHeightKey.self) { height in
             guard height > 0, abs(height - detailHeaderExpandedHeight) > 0.5 else { return }
             detailHeaderExpandedHeight = height
@@ -2151,45 +2223,40 @@ struct FootballMatchDetailView: View {
     private var detailPinnedTabBar: some View {
         detailTabBar(tabs: detailTabs, active: detailActiveTab)
             .frame(height: detailTabBarHeight)
-            .background(Color(uiColor: .systemBackground))
+            .background(STVTheme.surface)
             .overlay(alignment: .top) {
                 Rectangle()
-                    .fill(Color.primary.opacity(0.05))
+                    .fill(STVTheme.hairline)
                     .frame(height: 0.5)
             }
             .overlay(alignment: .bottom) {
                 Rectangle()
-                    .fill(Color.primary.opacity(0.08))
+                    .fill(STVTheme.hairline)
                     .frame(height: 0.5)
             }
     }
 
-    /// 上滑后固定在顶部的紧凑比分条，随比分头部的滚动进度淡入。
+    /// 上滑后固定在顶部的紧凑比分条，与展开态在同一容器内交叉淡入。
     private var compactDetailBar: some View {
         HStack(spacing: 10) {
-            detailBackButton(iconColor: .primary, accessibilityID: "football.detail.backCompact")
+            detailBackButton(iconColor: STVTheme.text, accessibilityID: "football.detail.backCompact", size: 32)
             compactScoreHeader
                 .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 16)
         .frame(height: 58)
-        .opacity(isScoreHeaderCompact ? 1 : 0)
-        .offset(y: isScoreHeaderCompact ? 0 : -6)
-        .allowsHitTesting(isScoreHeaderCompact)
-        .accessibilityHidden(!isScoreHeaderCompact)
-        .animation(.snappy(duration: 0.22), value: isScoreHeaderCompact)
     }
 
-    private func detailBackButton(iconColor: Color, accessibilityID: String) -> some View {
+    private func detailBackButton(iconColor: Color, accessibilityID: String, size: CGFloat = 36) -> some View {
         Button {
             appNavigationPath.wrappedValue = NavigationPath()
         } label: {
             Image(systemName: "chevron.left")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(iconColor)
-                .frame(width: 34, height: 34)
-                .background(Color(uiColor: .secondarySystemBackground), in: Circle())
-                .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+                .frame(width: size, height: size)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(STVTheme.glassBorder, lineWidth: 0.8))
                 .contentShape(Circle())
         }
         .buttonStyle(PressScale(scale: 0.94))
@@ -2202,11 +2269,11 @@ struct FootballMatchDetailView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(currentMatch.homeTeam.name)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(STVTheme.text)
                     .lineLimit(1)
                 Text(currentMatch.awayTeam.name)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.primary.opacity(0.8))
+                    .foregroundStyle(STVTheme.text.opacity(0.75))
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
@@ -2215,7 +2282,7 @@ struct FootballMatchDetailView: View {
                      ? "VS"
                      : "\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
                     .font(.system(size: 21, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(STVTheme.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 HStack(spacing: 4) {
@@ -2224,7 +2291,7 @@ struct FootballMatchDetailView: View {
                     }
                     Text(currentMatch.displayClock ?? statusName(currentMatch.state))
                         .font(.caption2.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(isLiveMatch ? Color.red : Color.secondary)
+                        .foregroundStyle(isLiveMatch ? Color.red : STVTheme.secondary)
                         .lineLimit(1)
                 }
             }
@@ -2244,13 +2311,13 @@ struct FootballMatchDetailView: View {
             AsyncImage(url: url) { image in
                 image.resizable().scaledToFit()
             } placeholder: {
-                Image(systemName: "shield.fill").foregroundStyle(.tertiary)
+                Image(systemName: "shield.fill").foregroundStyle(STVTheme.tertiary)
             }
             .frame(width: 27, height: 27)
         } else {
             Image(systemName: "shield.fill")
                 .font(.system(size: 22))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(STVTheme.tertiary)
                 .frame(width: 27, height: 27)
         }
     }
@@ -2263,7 +2330,7 @@ struct FootballMatchDetailView: View {
             isLightSurface: true
         )
         .overlay(alignment: .topLeading) {
-            detailBackButton(iconColor: .primary, accessibilityID: "football.detail.back")
+            detailBackButton(iconColor: STVTheme.text, accessibilityID: "football.detail.back")
                 .padding(.leading, 16)
                 .padding(.top, 14)
         }
@@ -2275,7 +2342,8 @@ struct FootballMatchDetailView: View {
             !($0.formation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         }
 
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 16) {
+            overviewSummary(detail)
             if !events.isEmpty {
                 eventsSection(events)
             }
@@ -2286,6 +2354,59 @@ struct FootballMatchDetailView: View {
                 commentarySection(detail.commentary.filter {
                     !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 }.prefix(6).map { $0 })
+            }
+        }
+    }
+
+    /// 概览首屏摘要：双方前三项技术统计，用细线分栏平铺，避免首屏大片留白。
+    @ViewBuilder
+    private func overviewSummary(_ detail: FootballLiveMatchDetail) -> some View {
+        let home = detail.teamStatistics.first { $0.teamID == currentMatch.homeTeam.id }?.statistics ?? []
+        let away = detail.teamStatistics.first { $0.teamID == currentMatch.awayTeam.id }?.statistics ?? []
+        var seen = Set<String>()
+        let names = (home + away).map(\.name).filter { !$0.isEmpty && seen.insert($0).inserted }
+        let picks = Array(names.prefix(3))
+
+        if !picks.isEmpty {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Text(currentMatch.homeTeam.shortName ?? currentMatch.homeTeam.name)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(STVTheme.secondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("比赛摘要")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(STVTheme.tertiary)
+                    Text(currentMatch.awayTeam.shortName ?? currentMatch.awayTeam.name)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(STVTheme.secondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .padding(.bottom, 6)
+
+                ForEach(picks, id: \.self) { name in
+                    Hairline()
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(home.first { $0.name == name }?.displayValue ?? "—")
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(STVTheme.accent)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(name)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(STVTheme.secondary)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Text(away.first { $0.name == name }?.displayValue ?? "—")
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(Color.red)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .padding(.vertical, 9)
+                }
+                Hairline()
             }
         }
     }
@@ -2305,21 +2426,18 @@ struct FootballMatchDetailView: View {
             }
             .map(\.element)
 
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack {
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("比赛事件").font(.headline)
+                    Text("比赛事件").font(.system(size: 17, weight: .bold)).foregroundStyle(STVTheme.text)
                     Text("按比赛时间排列 · 主队在左，客队在右")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(STVTheme.tertiary)
                 }
                 Spacer()
                 Text("\(sortedEvents.count) 项")
                     .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(Color.primary.opacity(0.05), in: Capsule())
+                    .foregroundStyle(STVTheme.tertiary)
             }
 
             VStack(spacing: 0) {
@@ -2351,39 +2469,36 @@ struct FootballMatchDetailView: View {
                         if event.teamID == currentMatch.homeTeam.id ||
                             event.teamID == currentMatch.awayTeam.id {
                             Rectangle()
-                                .fill(Color.secondary.opacity(0.28))
+                                .fill(STVTheme.glassBorder)
                                 .frame(width: 2)
                         }
                     }
                 }
             }
         }
-        .padding(14)
-        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func eventTimelineMarker(_ event: FootballLiveEvent) -> some View {
         VStack(spacing: 5) {
             Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—")
                 .font(.caption2.weight(.bold).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(STVTheme.tertiary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .padding(.horizontal, 3)
                 .padding(.vertical, 3)
-                .background(Color(uiColor: .tertiarySystemGroupedBackground))
 
             ZStack {
                 Circle()
-                    .fill(Color(uiColor: .tertiarySystemGroupedBackground))
+                    .fill(STVTheme.surface)
                 Circle()
-                    .fill(eventColor(event.kind).opacity(0.15))
+                    .fill(eventColor(event.kind).opacity(0.14))
                 Image(systemName: eventIcon(event.kind))
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(eventColor(event.kind))
             }
             .frame(width: 30, height: 30)
-            .overlay(Circle().strokeBorder(eventColor(event.kind).opacity(0.22), lineWidth: 1))
+            .overlay(Circle().strokeBorder(eventColor(event.kind).opacity(0.32), lineWidth: 1))
         }
         .frame(width: 52)
         .accessibilityElement(children: .combine)
@@ -2402,7 +2517,7 @@ struct FootballMatchDetailView: View {
                 if let teamID = event.teamID {
                     Text(teamName(teamID))
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(STVTheme.secondary)
                         .lineLimit(1)
                 }
             }
@@ -2410,7 +2525,7 @@ struct FootballMatchDetailView: View {
             if let detail = eventSubtitle(event) {
                 Text(detail)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(STVTheme.secondary)
                     .multilineTextAlignment(textAlignment)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -2419,18 +2534,14 @@ struct FootballMatchDetailView: View {
             if !event.playerNames.isEmpty {
                 Text(event.playerNames.joined(separator: " · "))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(STVTheme.secondary)
                     .multilineTextAlignment(textAlignment)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: alignment == .trailing ? .trailing : alignment == .center ? .center : .leading)
-        .padding(10)
-        .background(eventColor(event.kind).opacity(0.055), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(eventColor(event.kind).opacity(0.13), lineWidth: 1)
-        }
+        .padding(.vertical, 4)
+        .padding(.horizontal, 2)
     }
 
     private func eventSubtitle(_ event: FootballLiveEvent) -> String? {
@@ -2495,11 +2606,21 @@ struct FootballMatchDetailView: View {
 
     private func commentarySection(_ items: [FootballLiveCommentary]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("文字直播").font(.headline)
+            Text("文字直播").font(.system(size: 17, weight: .bold)).foregroundStyle(STVTheme.text)
             ForEach(items.prefix(40)) { item in
-                HStack(alignment: .top, spacing: 10) {
-                    Text(item.clock ?? " ").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 46, alignment: .leading)
-                    Text(item.text).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+                VStack(spacing: 0) {
+                    Hairline()
+                    HStack(alignment: .top, spacing: 10) {
+                        Text(item.clock ?? " ")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(STVTheme.tertiary)
+                            .frame(width: 46, alignment: .leading)
+                        Text(item.text)
+                            .font(.footnote)
+                            .foregroundStyle(STVTheme.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.vertical, 9)
                 }
             }
         }
@@ -2513,8 +2634,8 @@ struct FootballMatchDetailView: View {
             seenNames.insert(stat.name).inserted ? stat.name : nil
         }
 
-        return VStack(alignment: .leading, spacing: 13) {
-            Text("技术统计").font(.headline)
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("技术统计").font(.system(size: 17, weight: .bold)).foregroundStyle(STVTheme.text)
             HStack(spacing: 8) {
                 teamStatHeader(currentMatch.homeTeam, isHome: true)
                 Spacer(minLength: 4)
@@ -2524,32 +2645,34 @@ struct FootballMatchDetailView: View {
             if statNames.isEmpty {
                 Text("暂无双方可展示的统计数据")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(STVTheme.secondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
             } else {
-                VStack(spacing: 15) {
+                VStack(spacing: 0) {
                     ForEach(statNames, id: \.self) { name in
+                        Hairline()
                         statisticComparisonRow(
                             name,
                             home: homeStats.first { $0.name == name },
                             away: awayStats.first { $0.name == name }
                         )
+                        .padding(.vertical, 10)
                     }
+                    Hairline()
                 }
             }
         }
-        .padding(14)
-        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func teamStatHeader(_ team: FootballLiveTeam, isHome: Bool) -> some View {
         HStack(spacing: 6) {
             Circle()
-                .fill(isHome ? Color.blue : Color.red)
+                .fill(isHome ? STVTheme.accent : Color.red)
                 .frame(width: 7, height: 7)
             Text(team.shortName ?? team.name)
                 .font(.caption.weight(.semibold))
+                .foregroundStyle(STVTheme.text)
                 .lineLimit(1)
         }
     }
@@ -2565,19 +2688,19 @@ struct FootballMatchDetailView: View {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(homeValue)
                     .font(.subheadline.weight(.bold).monospacedDigit())
-                    .foregroundStyle(home == nil ? Color.secondary : Color.blue)
+                    .foregroundStyle(home == nil ? STVTheme.secondary : STVTheme.accent)
                     .frame(minWidth: 44, alignment: .leading)
                 Spacer(minLength: 3)
                 Text(name)
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(STVTheme.secondary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .frame(maxWidth: 116)
                 Spacer(minLength: 3)
                 Text(awayValue)
                     .font(.subheadline.weight(.bold).monospacedDigit())
-                    .foregroundStyle(away == nil ? Color.secondary : Color.red)
+                    .foregroundStyle(away == nil ? STVTheme.secondary : Color.red)
                     .frame(minWidth: 44, alignment: .trailing)
             }
 
@@ -2591,7 +2714,7 @@ struct FootballMatchDetailView: View {
                         HStack {
                             Spacer(minLength: 0)
                             Capsule()
-                                .fill(Color.blue.opacity(0.9))
+                                .fill(STVTheme.accent.opacity(0.9))
                                 .frame(width: halfWidth * left / total)
                         }
                         .frame(width: halfWidth)
@@ -2627,16 +2750,16 @@ struct FootballMatchDetailView: View {
             !(awayFormation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
 
         return VStack(alignment: .leading, spacing: 12) {
-            Text("阵容与球员").font(.headline)
+            Text("阵容与球员").font(.system(size: 17, weight: .bold)).foregroundStyle(STVTheme.text)
 
             if !homeStarters.isEmpty && !awayStarters.isEmpty &&
                 isValidFormation(homeFormation) && isValidFormation(awayFormation) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("首发阵型").font(.subheadline.weight(.semibold))
+                        Text("首发阵型").font(.subheadline.weight(.semibold)).foregroundStyle(STVTheme.text)
                         Spacer()
                         Text("阵型及位置以 ESPN 返回数据为准")
-                            .font(.caption2).foregroundStyle(.tertiary)
+                            .font(.caption2).foregroundStyle(STVTheme.tertiary)
                     }
                     formationPitch(
                         homePlayers: homeStarters,
@@ -2825,7 +2948,7 @@ struct FootballMatchDetailView: View {
 
     private func teamFormationColorDot(isHome: Bool) -> some View {
         Circle()
-            .fill(isHome ? Color.blue : Color.red)
+            .fill(isHome ? STVTheme.accent : Color.red)
             .frame(width: 7, height: 7)
             .overlay(Circle().strokeBorder(Color.white.opacity(0.9), lineWidth: 0.8))
     }
@@ -2917,7 +3040,7 @@ struct FootballMatchDetailView: View {
     }
 
     private func formationPlayerMarker(_ player: FootballLivePlayerDetail) -> some View {
-        let markerColor = player.teamID == currentMatch.homeTeam.id ? Color.blue : Color.red
+        let markerColor = player.teamID == currentMatch.homeTeam.id ? STVTheme.accent : Color.red
         return VStack(spacing: 3) {
             Text(player.jersey ?? "•")
                 .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
@@ -3032,7 +3155,7 @@ struct FootballMatchDetailView: View {
         case .suspended: "比赛中断"
         case .postponed: "比赛延期"
         case .cancelled: "比赛取消"
-        case .finished: "全场结束"
+        case .finished: "完场"
         case .unknown: "状态未知"
         }
     }
