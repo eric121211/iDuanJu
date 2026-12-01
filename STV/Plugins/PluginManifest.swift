@@ -16,6 +16,13 @@ enum PluginType: String, Codable, CaseIterable, Hashable {
 }
 
 enum PluginHomeFeatures {
+    /// The legacy football-live plugin still uses type=video for compatibility with its
+    /// existing runtime contract, but it is a module-only provider and must never become
+    /// a regular 首页 / 搜索 video source.
+    static func isVisibleInHomeVideoSources(id: String, type: PluginType) -> Bool {
+        [.video, .shortdrama].contains(type) && id != "com.eric.idj.footballlive"
+    }
+
     static func has(_ feature: String, in features: [String]?) -> Bool {
         features?.contains(feature) ?? false
     }
