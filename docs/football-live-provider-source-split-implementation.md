@@ -84,3 +84,5 @@
 - 两个 Provider 已补入旧源中独立的球队标准化与别名映射表（包括五大联赛、国家队、中超及日职常见别名），避免 ESPN 英文队名与直播源中文队名无法相互识别；不迁移旧源的比分/赛程 API。
 
 - 已在站源开发分支的 `index.json` 登记两个 live Provider，旧 `com.eric.idj.footballlive` 条目仍保留；索引和 manifest 的 raw URL 均暂指向隔离开发分支，尚未发布到 main。
+
+- 两个 JS Provider 已避免使用 QuickJS 宿主未提供的全局 `URL` 构造器；媒体 HTTPS / 主机 / HLS 白名单检查改为纯字符串与正则校验，符合当前 `PluginPrelude` 暴露的宿主 API 边界。
