@@ -168,6 +168,19 @@ final class FootballLiveStore: ObservableObject {
         await refreshTask?.value
     }
 
+    /// 切换日期/联赛时同步换上内存快照，避免先闪出“暂无赛事”再异步加载。
+    func activate(leagueSlugs: [String], date: Date? = nil) {
+        var seenSlugs = Set<String>()
+        let slugs = leagueSlugs.filter { ESPNFootballProvider.isValidLeagueSlug($0) && seenSlugs.insert($0).inserted }
+        guard !slugs.isEmpty else { return }
+        let key = Self.makeCacheKey(slugs: slugs, date: date)
+        guard activeCacheKey != key, let snapshot = memorySnapshots[key] else { return }
+        activeCacheKey = key
+        matches = snapshot.matches
+        lastReceivedAt = snapshot.savedAt
+        isStale = false
+    }
+
     /// The task is registered before the first suspension, so simultaneous callers coalesce.
     func loadDetail(leagueSlug: String, eventID: String, forceRefresh: Bool = false) async {
         guard ESPNFootballProvider.isValidLeagueSlug(leagueSlug),

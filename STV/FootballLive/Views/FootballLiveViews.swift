@@ -585,6 +585,8 @@ struct FootballLiveHomeView: View {
 
     private func reloadSelection() {
         let slugs = selectedSlugs
+        // 切换日期/联赛时先同步换上已请求过的内存快照，避免出现“暂无赛事”的空档。
+        store.activate(leagueSlugs: slugs, date: queryDate)
         scheduler.configure(leagueSlugs: slugs, date: queryDate)
         if slugs.isEmpty {
             // Clearing every league must also clear the previous query's visible snapshot.
