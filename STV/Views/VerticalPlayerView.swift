@@ -303,6 +303,8 @@ struct PlayerScreen: View {
                 OrientationGate.unlock()
             } else {
                 // 全屏层只是详情页内播放器的临时外壳：保留播放内核，回到详情页继续播放。
+                // 统一覆盖系统关闭/交互式 dismiss 等非按钮退出路径；回调自身必须幂等。
+                onSharedExit?()
                 OrientationGate.exitLandscape()
             }
             adjuster.restoreBrightness()
