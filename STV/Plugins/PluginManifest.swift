@@ -10,7 +10,7 @@ enum PluginType: String, Codable, CaseIterable, Hashable {
         switch self {
         case .video, .shortdrama: ["detail", "play"]
         case .comic: ["detail", "pages"]
-        case .live: ["play"]
+        case .live: ["getMatches", "matchEvent", "getChannels", "resolve", "getStatus"]
         }
     }
 }
