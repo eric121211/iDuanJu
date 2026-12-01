@@ -2410,11 +2410,6 @@ struct FootballMatchDetailView: View {
                             inlineLine = nil
                             inlinePlayerHeight = 0
                         }
-                    },
-                    onFullscreen: {
-                        appNavigationPath.wrappedValue.append(
-                            Route.footballPlay(series, 0, currentMatch, detail)
-                        )
                     }
                 )
                 .id(line.id)
@@ -2469,6 +2464,17 @@ struct FootballMatchDetailView: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 58)
+        .contentShape(Rectangle())
+        // 直播内嵌播放时也允许从顶部紧凑比分条下拉，恢复上方的大比分卡。
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 12)
+                .onEnded { value in
+                    guard isScoreHeaderCompact,
+                          value.translation.height > 40,
+                          abs(value.translation.height) > abs(value.translation.width) else { return }
+                    withAnimation(DS.select) { isScoreHeaderCompact = false }
+                }
+        )
     }
 
     private func detailBackButton(iconColor: Color, accessibilityID: String, size: CGFloat = 36) -> some View {
@@ -3399,6 +3405,7 @@ struct FootballMatchDetailView: View {
 }
 
 /// 详情页吸顶头内的 16:9 直播播放器：复用全局播放内核，支持暂停、静音、全屏与关闭。
+/// 全屏使用同一个播放内核，退出全屏/返回后继续在详情页内播放，不会重新加载。
 @MainActor
 private struct FootballInlineLivePlayer: View {
     let series: HGSeries
@@ -3406,31 +3413,40 @@ private struct FootballInlineLivePlayer: View {
     let line: HGPlayLine
     var onHeight: (CGFloat) -> Void
     var onClose: () -> Void
-    var onFullscreen: () -> Void
 
     @StateObject private var coordinator: PlaybackCoordinator
+    @State private var fullscreen = false
+    /// 通过全屏按钮进入：锁住横屏，直到用户主动退出；旋转进入则不锁定。
+    @State private var fullscreenLocked = false
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.layoutMetrics) private var layoutMetrics
+
+    private var isLandscape: Bool {
+        verticalSizeClass == .compact || (layoutMetrics.isPad && layoutMetrics.isLandscape)
+    }
 
     init(
         series: HGSeries,
         detail: HGSeriesDetail,
         line: HGPlayLine,
         onHeight: @escaping (CGFloat) -> Void,
-        onClose: @escaping () -> Void,
-        onFullscreen: @escaping () -> Void
+        onClose: @escaping () -> Void
     ) {
         self.series = series
         self.detail = detail
         self.line = line
         self.onHeight = onHeight
         self.onClose = onClose
-        self.onFullscreen = onFullscreen
         _coordinator = StateObject(wrappedValue: PlaybackCoordinator(series: series))
     }
 
     var body: some View {
         ZStack {
             Color.black
-            PlayerLayerView(coordinator: coordinator, fill: true, engine: coordinator.engineKind)
+            // 全屏时由全屏层挂载视频表面，避免同一个引擎表面被两处同时挂载。
+            if !fullscreen {
+                PlayerLayerView(coordinator: coordinator, fill: true, engine: coordinator.engineKind)
+            }
             LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
             LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom)
             VStack(spacing: 0) {
@@ -3460,9 +3476,10 @@ private struct FootballInlineLivePlayer: View {
                     Spacer(minLength: 0)
                     controlButton(
                         "arrow.up.left.and.arrow.down.right",
-                        identifier: "football.inlinePlayer.fullscreen",
-                        action: onFullscreen
-                    )
+                        identifier: "football.inlinePlayer.fullscreen"
+                    ) {
+                        enterFullscreen(locked: true)
+                    }
                 }
             }
             .foregroundStyle(.white)
@@ -3472,7 +3489,8 @@ private struct FootballInlineLivePlayer: View {
         .background(Color.black)
         .accessibilityIdentifier("football.inlinePlayer")
         .compatOnSize { size in
-            guard size.height > 0 else { return }
+            // 全屏时该视图被覆盖，不需要把横屏尺寸回填给详情页布局。
+            guard !fullscreen, size.height > 0 else { return }
             onHeight(size.height)
         }
         .task {
@@ -3482,10 +3500,49 @@ private struct FootballInlineLivePlayer: View {
             if !coordinator.episodes.isEmpty {
                 coordinator.select(0)
             }
+            // 播放期间允许设备旋转：转到横屏自动全屏，转回竖屏回到内嵌播放。
+            OrientationGate.applyVideoOrientation(isPortrait: false)
+        }
+        .compatOnChange(of: isLandscape) { landscape in
+            if landscape {
+                if !fullscreen { enterFullscreen(locked: false) }
+            } else if fullscreen, !fullscreenLocked {
+                exitFullscreen()
+            }
         }
         .onDisappear {
+            // 全屏层覆盖时不算离开详情页，保持播放与旋转状态。
+            guard !fullscreen else { return }
             coordinator.teardown()
+            OrientationGate.lockPortrait()
         }
+        .fullScreenCover(isPresented: $fullscreen) {
+            FootballFullscreenLivePlayer(
+                coordinator: coordinator,
+                lineName: line.name.isEmpty ? "直播线路" : line.name,
+                onExit: { exitFullscreen() }
+            )
+        }
+    }
+
+    private func enterFullscreen(locked: Bool) {
+        guard !fullscreen else { return }
+        fullscreenLocked = locked
+        fullscreen = true
+        if locked {
+            // 明确点击全屏按钮：锁住横屏，旋转设备也不会退出。
+            OrientationGate.enterLandscape()
+        } else {
+            OrientationGate.applyVideoOrientation(isPortrait: false)
+        }
+    }
+
+    private func exitFullscreen() {
+        guard fullscreen else { return }
+        fullscreen = false
+        fullscreenLocked = false
+        // 退出全屏回到竖屏详情页，播放内核保持不变，继续播放。
+        OrientationGate.exitLandscape()
     }
 
     private func controlButton(
@@ -3498,6 +3555,87 @@ private struct FootballInlineLivePlayer: View {
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
+                .background(Color.black.opacity(0.35), in: Circle())
+                .overlay {
+                    Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.6)
+                }
+        }
+        .buttonStyle(PressScale(scale: 0.92))
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// 内嵌直播的全屏层：与内嵌播放器共享同一个 `PlaybackCoordinator`。
+/// 返回/退出全屏都只关闭本层，回到详情页继续播放。
+@MainActor
+private struct FootballFullscreenLivePlayer: View {
+    @ObservedObject var coordinator: PlaybackCoordinator
+    let lineName: String
+    var onExit: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            PlayerLayerView(coordinator: coordinator, fill: true, engine: coordinator.engineKind)
+                .ignoresSafeArea()
+            LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
+                .ignoresSafeArea()
+            LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .center, endPoint: .bottom)
+                .ignoresSafeArea()
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    fullscreenButton("chevron.left", identifier: "football.fullscreen.back", action: onExit)
+                    Image(systemName: "dot.radiowaves.left.and.right")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(lineName)
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    fullscreenButton(
+                        "arrow.down.right.and.arrow.up.left",
+                        identifier: "football.fullscreen.exit",
+                        action: onExit
+                    )
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 14)
+                Spacer(minLength: 0)
+                HStack(spacing: 14) {
+                    fullscreenButton(
+                        coordinator.paused ? "play.fill" : "pause.fill",
+                        identifier: "football.fullscreen.playPause"
+                    ) {
+                        coordinator.togglePause()
+                    }
+                    fullscreenButton(
+                        coordinator.muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                        identifier: "football.fullscreen.mute"
+                    ) {
+                        coordinator.setMuted(!coordinator.muted)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 18)
+            }
+            .foregroundStyle(.white)
+        }
+        .preferredColorScheme(.dark)
+        .onAppear { StatusBarGate.shared.setHidden(true) }
+        .onDisappear { StatusBarGate.shared.setHidden(false) }
+        .accessibilityIdentifier("football.fullscreenPlayer")
+    }
+
+    private func fullscreenButton(
+        _ icon: String,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 40, height: 40)
                 .background(Color.black.opacity(0.35), in: Circle())
                 .overlay {
                     Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.6)
