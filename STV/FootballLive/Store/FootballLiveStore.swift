@@ -371,13 +371,6 @@ final class FootballLiveStore: ObservableObject {
         for (id, revision) in revisionsNow where revision > revisionsAtRequestStart[id, default: 0] {
             if let newerMatch = currentByID[id] { result[id] = newerMatch }
         }
-        let fetchedIDs = Set(fetched.map(\\.id))
-        let newlyUpdatedIDs = revisionsNow.keys.filter {
-            revisionsNow[$0, default: 0] > revisionsAtRequestStart[$0, default: 0]
-        }
-        for id in newlyUpdatedIDs where !fetchedIDs.contains(id) {
-            if let newerMatch = currentByID[id] { result[id] = newerMatch }
-        }
         return result.values.sorted { $0.id < $1.id }
     }
 
