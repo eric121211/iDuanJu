@@ -3459,7 +3459,11 @@ private struct FootballInlineLivePlayer: View {
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
                     Spacer(minLength: 0)
-                    controlButton("xmark", identifier: "football.inlinePlayer.close", action: onClose)
+                    controlButton("xmark", identifier: "football.inlinePlayer.close") {
+                        // 关闭时立即恢复表面标记，确保 onDisappear 能正常释放播放内核。
+                        holdInlineSurface = false
+                        onClose()
+                    }
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 10) {
