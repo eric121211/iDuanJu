@@ -265,8 +265,9 @@ final class FootballLiveStore: ObservableObject {
             await running.value
             return
         }
-        let task = Task { [weak self] in
-            await self?.performRefreshMatch(leagueSlug: leagueSlug, eventID: eventID, date: date)
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.performRefreshMatch(leagueSlug: leagueSlug, eventID: eventID, date: date)
         }
         matchRefreshTasks[key] = task
         await task.value
