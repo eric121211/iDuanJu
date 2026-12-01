@@ -947,6 +947,24 @@ final class PluginTests: XCTestCase {
 
     // MARK: Plugin homepage capabilities and response parsing
 
+    func testFootballLiveLegacyPluginIsHiddenFromOrdinaryHomeSources() {
+        XCTAssertFalse(PluginHomeFeatures.isVisibleInHomeVideoSources(
+            id: "com.eric.idj.footballlive", type: .video
+        ), "legacy football plugin must remain module-only even though its manifest type is video")
+        XCTAssertTrue(PluginHomeFeatures.isVisibleInHomeVideoSources(
+            id: "com.example.video", type: .video
+        ))
+        XCTAssertTrue(PluginHomeFeatures.isVisibleInHomeVideoSources(
+            id: "com.example.shortdrama", type: .shortdrama
+        ))
+        XCTAssertFalse(PluginHomeFeatures.isVisibleInHomeVideoSources(
+            id: "com.example.live", type: .live
+        ))
+        XCTAssertFalse(PluginHomeFeatures.isVisibleInHomeVideoSources(
+            id: "com.example.comic", type: .comic
+        ))
+    }
+
     func testPluginHomeFeatureRoutingAndPresentation() {
         XCTAssertTrue(PluginHomeFeatures.usesCategoryShelves(["categoryShelves"]))
         XCTAssertFalse(PluginHomeFeatures.usesCategoryShelves(["featured"]))
