@@ -1941,12 +1941,6 @@ struct FootballMatchDetailView: View {
                         .foregroundStyle(STVTheme.tertiary)
                         .padding(.bottom, 15)
                 }
-            } else if configuredLiveProviders.isEmpty && mockLiveSource == nil {
-                liveEmptyState(
-                    icon: "puzzlepiece.extension",
-                    title: "尚未添加直播源",
-                    message: "请在「我的 → 赛事设置 → 直播线路管理」中添加并启用"
-                )
             } else if liveSourceAvailability == .postMatchExpired {
                 liveEmptyState(
                     icon: currentMatch.state == .finished ? "flag.checkered" : "clock",
@@ -1960,6 +1954,12 @@ struct FootballMatchDetailView: View {
                     icon: "info.circle",
                     title: "开赛时间待确认",
                     message: "确认开赛时间后会自动加载线路"
+                )
+            } else if configuredLiveProviders.isEmpty && mockLiveSource == nil {
+                liveEmptyState(
+                    icon: "puzzlepiece.extension",
+                    title: "尚未添加直播源",
+                    message: "请在「我的 → 赛事设置 → 直播线路管理」中添加并启用"
                 )
             } else if liveSourceLoading {
                 liveLoadingRow
@@ -2334,6 +2334,11 @@ struct FootballMatchDetailView: View {
             liveProviderSources = []
             return
         }
+        // 先同步 Provider 关联状态，保证未开赛比赛的「手动加载」入口也能正确显示。
+        let manager = liveSourceManager
+        manager.migrateLegacyProviderIfNeeded(installed: PluginStore.snapshot(FootballLiveProviderCapability.legacyPluginID))
+        manager.reconcileInstalledPlugins(PluginStore.allSnapshot())
+
         guard !liveSourceLoading || force else { return }
         switch liveSourceAvailability {
         case .notStarted:
@@ -2351,9 +2356,6 @@ struct FootballMatchDetailView: View {
             return
         }
 
-        let manager = liveSourceManager
-        manager.migrateLegacyProviderIfNeeded(installed: PluginStore.snapshot(FootballLiveProviderCapability.legacyPluginID))
-        manager.reconcileInstalledPlugins(PluginStore.allSnapshot())
         guard manager.configuration.moduleEnabled else {
             liveProviderSources = []
             liveSourceError = "赛事直播模块已关闭"
@@ -3495,9 +3497,10 @@ private struct FootballInlineLivePlayer: View {
         self.line = line
         self.onHeight = onHeight
         self.onClose = onClose
-        _coordinator = StateObject(wrappedValue: source.pluginID == FootballLiveMockLines.pluginID
+        let coordinator = source.pluginID == FootballLiveMockLines.pluginID
             ? FootballLiveMockLines.makeCoordinator(series: source.series, line: line)
-            : PlaybackCoordinator(series: source.series))
+            : PlaybackCoordinator(series: source.series)
+        _coordinator = StateObject(wrappedValue: coordinator)
     }
 
     var body: some View {
