@@ -1990,6 +1990,12 @@ struct FootballMatchDetailView: View {
                         ? "已完赛的比赛不再提供直播线路\n可继续查看比赛数据与事件"
                         : "比赛结束 1 小时后不再请求线路"
                 )
+            } else if liveSourceAvailability == .notPlayable {
+                liveEmptyState(
+                    icon: "xmark.circle",
+                    title: currentMatch.state == .cancelled ? "比赛已取消" : "比赛已延期",
+                    message: "本场比赛不提供直播线路\n可继续查看比赛数据与事件"
+                )
             } else if liveSourceAvailability == .kickoffUnknown {
                 liveEmptyState(
                     icon: "info.circle",
@@ -2141,7 +2147,8 @@ struct FootballMatchDetailView: View {
     }
 
     private func playLiveLine(_ line: HGPlayLine, source: FootballLivePluginBridge.Source) {
-        guard !didSwipeDetailTab, currentMatch.state != .finished else { return }
+        guard !didSwipeDetailTab,
+              ![.finished, .cancelled, .postponed].contains(currentMatch.state) else { return }
         guard !line.episodes.isEmpty else { return }
         PlayLinePrefs.set(line.id, for: source.series)
         Catalog.primeDetail(source.detail, for: source.series)
@@ -2394,7 +2401,7 @@ struct FootballMatchDetailView: View {
         case .notStarted:
             // 自动请求仍按开赛前 2 小时；用户手动加载不受该限制，已有线路也保留。
             guard manual else { return }
-        case .kickoffUnknown, .postMatchExpired:
+        case .kickoffUnknown, .postMatchExpired, .notPlayable:
             liveSourceError = nil
             liveProviderSources = []
             return

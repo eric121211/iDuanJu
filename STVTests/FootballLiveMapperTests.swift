@@ -507,6 +507,20 @@ final class FootballLiveMapperTests: XCTestCase {
         )
     }
 
+    func testStreamRequestPolicyDoesNotFetchLinesForCancelledOrPostponedMatches() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let cancelled = makePolicyMatch(state: .cancelled, kickoff: now.addingTimeInterval(-60 * 60))
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: cancelled, now: now),
+            .notPlayable
+        )
+        let postponed = makePolicyMatch(state: .postponed, kickoff: now.addingTimeInterval(-60 * 60))
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: postponed, now: now),
+            .notPlayable
+        )
+    }
+
     private func makePolicyMatch(
         state: FootballLiveMatchState,
         kickoff: Date?,

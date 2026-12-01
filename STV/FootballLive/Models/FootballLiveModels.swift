@@ -101,29 +101,43 @@ struct FootballLiveMatch: Codable, Hashable, Identifiable, Sendable {
 }
 
 enum FootballLiveDateParser {
-    static func parse(_ value: String?) -> Date? {
-        guard let value, !value.isEmpty else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: value) { return date }
-        let standard = ISO8601DateFormatter()
-        standard.formatOptions = [.withInternetDateTime]
-        if let date = standard.date(from: value) { return date }
-
-        let formats = [
-            "yyyy-MM-dd'T'HH:mm:ss.SSSXXXXX",
-            "yyyy-MM-dd'T'HH:mm:ssXXXXX",
-            "yyyy-MM-dd'T'HH:mmXXXXX",
-            "yyyy-MM-dd HH:mm:ssXXXXX",
-            "yyyy-MM-dd HH:mmXXXXX"
-        ]
+    /// DateFormatter / ISO8601DateFormatter 创建成本高且非线程安全，
+    /// 这里复用实例并加锁，避免每场比赛刷新都重新构造。
+    private static let lock = NSLock()
+    private static let fractionalFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    private static let standardFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
+    private static let fallbackFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.isLenient = false
-        for format in formats {
-            formatter.dateFormat = format
-            if let date = formatter.date(from: value) { return date }
+        return formatter
+    }()
+    private static let fallbackFormats = [
+        "yyyy-MM-dd'T'HH:mm:ss.SSSXXXXX",
+        "yyyy-MM-dd'T'HH:mm:ssXXXXX",
+        "yyyy-MM-dd'T'HH:mmXXXXX",
+        "yyyy-MM-dd HH:mm:ssXXXXX",
+        "yyyy-MM-dd HH:mmXXXXX"
+    ]
+
+    static func parse(_ value: String?) -> Date? {
+        guard let value, !value.isEmpty else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        if let date = fractionalFormatter.date(from: value) { return date }
+        if let date = standardFormatter.date(from: value) { return date }
+        for format in fallbackFormats {
+            fallbackFormatter.dateFormat = format
+            if let date = fallbackFormatter.date(from: value) { return date }
         }
         return nil
     }
@@ -132,6 +146,10 @@ enum FootballLiveDateParser {
 /// User-facing kickoff formatting follows the device's current timezone.
 /// The stored Date remains an absolute instant; only its presentation changes.
 enum FootballLiveDateFormatter {
+    private static let lock = NSLock()
+    private static let maxCachedPatterns = 16
+    private static var patternFormatters: [String: DateFormatter] = [:]
+
     static func string(
         from date: Date?,
         dateStyle: DateFormatter.Style = .medium,
@@ -151,10 +169,21 @@ enum FootballLiveDateFormatter {
     /// Stable pattern formatter for tests and machine-facing date values.
     static func string(from date: Date?, pattern: String, timeZone: TimeZone) -> String? {
         guard let date else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = pattern
+        lock.lock()
+        defer { lock.unlock() }
+        let key = pattern + "|" + timeZone.identifier
+        let formatter: DateFormatter
+        if let cached = patternFormatters[key] {
+            formatter = cached
+        } else {
+            let created = DateFormatter()
+            created.locale = Locale(identifier: "en_US_POSIX")
+            created.timeZone = timeZone
+            created.dateFormat = pattern
+            if patternFormatters.count >= maxCachedPatterns { patternFormatters.removeAll() }
+            patternFormatters[key] = created
+            formatter = created
+        }
         return formatter.string(from: date)
     }
 }
