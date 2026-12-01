@@ -234,11 +234,15 @@ struct FootballLiveSourceManagerView: View {
     }
 
     private func validateProviderManifest(_ manifest: PluginManifest) throws {
-        guard manifest.type == .video,
-              manifest.capabilities.contains("detail"),
-              manifest.capabilities.contains("play"),
-              manifest.capabilities.contains(FootballLiveProviderCapability.manifestCapability) else {
-            throw PluginError.install("该插件不是赛事直播 Provider：必须是 video 类型，并声明 detail、play、footballLiveProvider 能力")
+        let capabilities = Set(manifest.capabilities)
+        let isNewLiveProvider = manifest.type == .live
+            && FootballLiveProviderCapability.requiredLiveCapabilities.isSubset(of: capabilities)
+        let isLegacyProvider = manifest.id == FootballLiveProviderCapability.legacyPluginID
+            && manifest.type == .video
+            && capabilities.contains("detail")
+            && capabilities.contains("play")
+        guard isNewLiveProvider || isLegacyProvider else {
+            throw PluginError.install("赛事直播源必须使用 live 类型，并实现 getMatches、matchEvent、getChannels、resolve、getStatus；仅旧版固定 ID 保留 video 兼容")
         }
     }
 }
