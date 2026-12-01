@@ -1761,9 +1761,11 @@ struct FootballMatchDetailView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .refreshable {
+            // 下拉刷新同时更新比分头（比分/状态/时间）与下方内容，避免顶部显示旧比分。
+            async let matchRefresh: Void = refreshCurrentMatch()
             async let detailRefresh: Void = loadDetail(force: true)
             async let sourceRefresh: Void = loadLiveSources(force: true, manual: true)
-            _ = await (detailRefresh, sourceRefresh)
+            _ = await (matchRefresh, detailRefresh, sourceRefresh)
         }
         .onDisappear {
             cancelLiveSourceRequest()
@@ -3238,5 +3240,15 @@ struct FootballMatchDetailView: View {
     private func loadDetail(force: Bool) async {
         guard let slug = currentMatch.leagueSlug else { return }
         await store.loadDetail(leagueSlug: slug, eventID: currentMatch.providerEventID, forceRefresh: force)
+    }
+
+    /// 下拉刷新时一并刷新当前这一场：比分、状态、比赛时间都会同步到顶部比分卡。
+    private func refreshCurrentMatch() async {
+        guard let slug = currentMatch.leagueSlug else { return }
+        await store.refreshMatch(
+            leagueSlug: slug,
+            eventID: currentMatch.providerEventID,
+            date: currentMatch.kickoffAt
+        )
     }
 }
