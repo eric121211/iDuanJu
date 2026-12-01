@@ -271,7 +271,7 @@ struct FootballLiveSourceManagerView: View {
                     let manifest = try PluginManifest.decode(manifestData)
                     try validateProviderManifest(manifest)
                     guard manifest.id == entry.id else {
-                        throw PluginError.install("索引 ID 与 manifest ID 不一致：\\(entry.id)")
+                        throw PluginError.install("索引 ID 与 manifest ID 不一致：\(entry.id)")
                     }
                     versions[entry.id] = manifest.version
                     verifiedEntries.append(entry)
@@ -280,7 +280,7 @@ struct FootballLiveSourceManagerView: View {
                         updates.insert(entry.id)
                     }
                 } catch {
-                    manifestErrors.append("\\(entry.name)：\\(error.localizedDescription)")
+                    manifestErrors.append("\(entry.name)：\(error.localizedDescription)")
                 }
             }
             guard !verifiedEntries.isEmpty else {
@@ -290,12 +290,12 @@ struct FootballLiveSourceManagerView: View {
             latestVersions = versions
             updateAvailable = updates
             catalogUpdatedAt = catalog.updatedAt ?? DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .short)
-            let updateMessage = updates.isEmpty ? "所有已安装 Provider 均为最新版本" : "发现 \\(updates.count) 个 Provider 可更新"
+            let updateMessage = updates.isEmpty ? "所有已安装 Provider 均为最新版本" : "发现 \(updates.count) 个 Provider 可更新"
             message = manifestErrors.isEmpty
-                ? "索引已刷新，\\(updateMessage)"
-                : "索引已刷新（部分 Provider 校验失败：\\(manifestErrors.joined(separator: "；"))）"
+                ? "索引已刷新，\(updateMessage)"
+                : "索引已刷新（部分 Provider 校验失败：\(manifestErrors.joined(separator: "；"))）"
         } catch {
-            message = "刷新赛事 Provider 索引失败：\\(error.localizedDescription)"
+            message = "刷新赛事 Provider 索引失败：\(error.localizedDescription)"
         }
     }
 
@@ -377,7 +377,7 @@ struct FootballLiveSourceManagerView: View {
             if let bundleFile = jsonFiles.first,
                let object = try? JSONSerialization.jsonObject(with: bundleFile.data) as? [String: Any],
                object["manifest"] != nil, object["files"] != nil {
-                let item = try PluginInstaller.prepare(bundle: bundleFile.data, origin: "文件：\\(bundleFile.name)")
+                let item = try PluginInstaller.prepare(bundle: bundleFile.data, origin: "文件：\(bundleFile.name)")
                 try validateProviderManifest(item.manifest)
                 pending = item
                 return
