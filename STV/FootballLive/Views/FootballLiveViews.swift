@@ -1625,6 +1625,7 @@ struct FootballMatchDetailView: View {
     @ObservedObject private var pluginStore = PluginStore.shared
     @State private var liveSourceSeries: HGSeries?
     @State private var liveSourceDetail: HGSeriesDetail?
+    @State private var liveProviderSources: [FootballLivePluginBridge.Source] = []
     @State private var liveSourceLoading = false
     @State private var liveSourceRequestID: UUID?
     @State private var liveSourceError: String?
@@ -1719,10 +1720,18 @@ struct FootballMatchDetailView: View {
         pluginStore.plugins.first { $0.id == FootballLivePluginBridge.pluginID }
     }
 
+    private var configuredLiveProviders: [InstalledPlugin] {
+        let manager = FootballLiveSourceManager.shared
+        return manager.orderedSources.compactMap { entry in
+            guard let plugin = pluginStore.plugins.first(where: { $0.id == entry.pluginID }),
+                  entry.isEnabled, plugin.enabled,
+                  FootballLiveProviderCapability.isCompatible(plugin) else { return nil }
+            return plugin
+        }
+    }
+
     private var liveSourceAvailability: FootballLiveSourceRequestAvailability {
-        // 已完赛的比赛不再提供直播线路，避免点开已结束的直播信号。
-        if currentMatch.state == .finished { return .postMatchExpired }
-        return FootballLiveSourceRequestPolicy.availability(for: currentMatch)
+        FootballLiveSourceRequestPolicy.availability(for: currentMatch)
     }
 
     private var liveSourceSection: some View {
@@ -1740,7 +1749,7 @@ struct FootballMatchDetailView: View {
                 }
                 Spacer()
                 if hasAvailableLiveSourceLines {
-                    Text("\(liveSourceDetail?.lines.count ?? 0) 条线路")
+                    Text("\(liveProviderSources.reduce(0) { $0 + $1.detail.lines.count }) 条线路")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(STVTheme.accent)
                         .padding(.horizontal, 9).padding(.vertical, 5)
@@ -1765,10 +1774,8 @@ struct FootballMatchDetailView: View {
             }
             .padding(.vertical, 10)
 
-            if footballPlugin == nil {
-                liveStateRow("请先在插件中心安装「足球直播」插件", icon: "puzzlepiece.extension")
-            } else if footballPlugin?.enabled != true {
-                liveStateRow("足球直播插件已停用，请启用后重试", icon: "puzzlepiece.extension")
+            if configuredLiveProviders.isEmpty {
+                liveStateRow("请在赛事线路管理中添加并启用直播源", icon: "puzzlepiece.extension")
             } else if liveSourceAvailability == .postMatchExpired {
                 liveStateRow(
                     currentMatch.state == .finished ? "比赛已结束，不再提供直播线路" : "比赛结束 1 小时后不再请求线路",
@@ -1776,10 +1783,16 @@ struct FootballMatchDetailView: View {
                 )
             } else if liveSourceAvailability == .kickoffUnknown {
                 liveStateRow("开赛时间待确认，暂不请求线路", icon: "info.circle")
-            } else if let series = liveSourceSeries,
-                      let sourceDetail = liveSourceDetail,
-                      !sourceDetail.lines.isEmpty {
-                liveLinesList(series: series, lines: sourceDetail.lines)
+            } else if !liveProviderSources.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(liveProviderSources) { source in
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text(pluginStore.plugins.first(where: { $0.id == source.pluginID })?.manifest.name ?? source.pluginID)
+                                .font(.caption.weight(.semibold)).foregroundStyle(STVTheme.secondary)
+                            liveLinesList(source: source)
+                        }
+                    }
+                }
             } else if liveSourceLoading {
                 liveLoadingRow
             } else if let liveSourceError {
@@ -1798,7 +1811,7 @@ struct FootballMatchDetailView: View {
                 .padding(.bottom, 15)
             } else if liveSourceAvailability == .notStarted {
                 manualLiveLoadRow
-            } else if liveSourceDetail != nil {
+            } else if !liveSourceLoading {
                 liveStateRow("暂无可用直播线路", icon: "antenna.radiowaves.left.and.right.slash")
             } else {
                 liveLoadingRow
@@ -1808,27 +1821,26 @@ struct FootballMatchDetailView: View {
     }
 
     private var liveSourceCaption: String {
-        if footballPlugin == nil { return "需要安装足球直播插件" }
-        if footballPlugin?.enabled != true { return "足球直播插件未启用" }
+        if configuredLiveProviders.isEmpty { return "尚未添加可用直播源" }
         if liveSourceAvailability == .kickoffUnknown { return "开赛时间待确认" }
         if liveSourceAvailability == .postMatchExpired { return "比赛已结束" }
         if liveSourceLoading { return "正在获取直播线路…" }
-        if hasAvailableLiveSourceLines { return "已匹配直播信号，点击线路直接播放" }
+        if hasAvailableLiveSourceLines { return "已匹配多个直播源，点击线路直接播放" }
         if liveSourceError != nil { return "线路获取失败，可点击重试" }
         if liveSourceAvailability == .notStarted { return "未开赛，可手动加载直播线路" }
         return "暂无可用直播线路"
     }
 
     private var hasAvailableLiveSourceLines: Bool {
-        liveSourceSeries != nil && !(liveSourceDetail?.lines.isEmpty ?? true)
+        !liveProviderSources.isEmpty
     }
 
     /// 插件匹配出的直播线路（国内线路1、国内线路2…），点击直接进入播放器。
-    private func liveLinesList(series: HGSeries, lines: [HGPlayLine]) -> some View {
+    private func liveLinesList(source: FootballLivePluginBridge.Source) -> some View {
         VStack(spacing: 8) {
-            ForEach(lines) { line in
+            ForEach(source.detail.lines) { line in
                 Button {
-                    playLiveLine(line, series: series)
+                    playLiveLine(line, source: source)
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: "play.circle.fill")
@@ -1864,11 +1876,12 @@ struct FootballMatchDetailView: View {
         .padding(.bottom, 15)
     }
 
-    private func playLiveLine(_ line: HGPlayLine, series: HGSeries) {
+    private func playLiveLine(_ line: HGPlayLine, source: FootballLivePluginBridge.Source) {
         guard currentMatch.state != .finished else { return }
-        PlayLinePrefs.set(line.id, for: series)
+        PlayLinePrefs.set(line.id, for: source.series)
+        Catalog.primeDetail(source.detail, for: source.series)
         appNavigationPath.wrappedValue.append(
-            Route.footballPlay(series, 0, currentMatch, detail)
+            Route.footballPlay(source.series, 0, currentMatch, detail)
         )
     }
 
@@ -2088,39 +2101,44 @@ struct FootballMatchDetailView: View {
         guard !liveSourceLoading || force else { return }
         switch liveSourceAvailability {
         case .notStarted:
-            // 自动请求仍按开赛前 2 小时；用户手动加载不受该限制，已有线路也保留。
             guard manual else { return }
         case .kickoffUnknown, .postMatchExpired:
             liveSourceError = nil
             liveSourceDetail = nil
             liveSourceSeries = nil
+            liveProviderSources = []
             return
         case .allowed:
             break
         }
         guard currentMatch.providerID == "espn" else {
-            liveSourceError = "当前赛事数据源暂不支持直播插件匹配"
+            liveSourceError = "当前赛事数据源暂不支持直播源匹配"
             return
         }
-        guard let plugin = PluginStore.snapshot(FootballLivePluginBridge.pluginID) else {
-            liveSourceError = nil
-            liveSourceDetail = nil
-            liveSourceSeries = nil
+
+        let manager = FootballLiveSourceManager.shared
+        manager.migrateLegacyProviderIfNeeded(installed: PluginStore.snapshot(FootballLiveProviderCapability.legacyPluginID))
+        manager.reconcileInstalledPlugins(PluginStore.allSnapshot())
+        guard manager.configuration.moduleEnabled else {
+            liveProviderSources = []
+            liveSourceError = "赛事直播模块已关闭"
             return
         }
-        guard plugin.enabled else {
+        guard !manager.orderedSources.filter({ $0.isEnabled }).isEmpty else {
+            liveProviderSources = []
             liveSourceError = nil
-            liveSourceDetail = nil
-            liveSourceSeries = nil
             return
         }
-        // 缓存优先：从播放器返回或重新进入详情页时先展示已有线路，不再清空重载。
-        if !force, !manual, let cached = FootballLivePluginBridge.cachedSource(for: currentMatch) {
-            liveSourceSeries = cached.series
-            liveSourceDetail = cached.detail
-            liveSourceError = nil
-            if Date().timeIntervalSince(cached.savedAt) < FootballLivePluginBridge.cacheLifetime { return }
+
+        if !force, !manual {
+            let cached = FootballLivePluginBridge.cachedSources(for: currentMatch)
+            if !cached.isEmpty {
+                liveProviderSources = cached
+                for source in cached { Catalog.primeDetail(source.detail, for: source.series) }
+                if cached.allSatisfy({ Date().timeIntervalSince($0.savedAt) < FootballLivePluginBridge.cacheLifetime }) { return }
+            }
         }
+
         let requestID = UUID()
         liveSourceRequestID = requestID
         liveSourceLoading = true
@@ -2131,26 +2149,23 @@ struct FootballMatchDetailView: View {
                 liveSourceLoading = false
             }
         }
-        do {
-            let result = try await FootballLivePluginBridge.fetchDetail(for: currentMatch, forceRefresh: force || manual)
-            try Task.checkCancellation()
-            guard liveSourceRequestID == requestID else { return }
-            liveSourceSeries = result.series
-            liveSourceDetail = result.detail
-            // 播放器会走 Catalog.detail，写入后点线路不再重复请求插件。
-            Catalog.primeDetail(result.detail, for: result.series)
-        } catch is CancellationError {
-            return
-        } catch {
-            guard liveSourceRequestID == requestID else { return }
-            liveSourceError = error.localizedDescription
+
+        let result = await FootballLiveProviderHub.fetchSources(for: currentMatch, forceRefresh: force || manual)
+        guard !Task.isCancelled, liveSourceRequestID == requestID else { return }
+        liveProviderSources = result.sources
+        liveSourceSeries = result.sources.first?.series
+        liveSourceDetail = result.sources.first?.detail
+        for source in result.sources {
+            Catalog.primeDetail(source.detail, for: source.series)
         }
+        liveSourceError = result.errors.isEmpty ? nil : result.errors.joined(separator: "；")
     }
 
     private func cancelLiveSourceRequest() {
         liveSourceRequestID = nil
         liveSourceLoading = false
         FootballLivePluginBridge.invalidatePendingRequest(for: currentMatch)
+        liveProviderSources = []
     }
 
     private var scoreHeader: some View {
