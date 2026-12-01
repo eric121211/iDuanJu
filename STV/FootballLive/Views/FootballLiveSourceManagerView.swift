@@ -202,6 +202,14 @@ struct FootballLiveSourceManagerView: View {
                 return
             }
             let jsonFiles = files.filter { $0.ext == "json" }
+            if let bundleFile = jsonFiles.first,
+               let object = try? JSONSerialization.jsonObject(with: bundleFile.data) as? [String: Any],
+               object["manifest"] != nil, object["files"] != nil {
+                let item = try PluginInstaller.prepare(bundle: bundleFile.data, origin: "文件：\\(bundleFile.name)")
+                try validateProviderManifest(item.manifest)
+                pending = item
+                return
+            }
             let jsFiles = files.filter { $0.ext == "js" }
             guard let manifestFile = jsonFiles.first, let jsFile = jsFiles.first else {
                 throw PluginError.install("请选择 .idjplugin 包，或同时选择 JS 文件和 manifest.json")
