@@ -90,7 +90,9 @@ final class PluginStore: ObservableObject {
         return snap.values.sorted { $0.installedAt < $1.installedAt }
     }
     nonisolated static func videoSources() -> [DramaSource] {
-        allSnapshot().filter { $0.enabled && [.video, .shortdrama].contains($0.manifest.type) }.map { DramaSource.plugin($0.id) }
+        allSnapshot().filter {
+            $0.enabled && PluginHomeFeatures.isVisibleInHomeVideoSources(id: $0.id, type: $0.manifest.type)
+        }.map { DramaSource.plugin($0.id) }
     }
     nonisolated static func comicSources() -> [MangaSourceID] {
         allSnapshot().filter { $0.enabled && $0.manifest.type == .comic }.map { MangaSourceID.plugin($0.id) }
