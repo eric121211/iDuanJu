@@ -70,3 +70,7 @@
 - 未合并 App 的 `feature/live-source-manager` 到 main。
 
 所有测试仍按既定要求，待全部迁移与静态审查完成后一次性执行。
+
+## App 侧协议适配补充
+
+静态检查发现 QuickJS `PluginInstance` 最初只把普通站源函数写入导出能力集合，导致即使 JS 定义了五个 live 函数，manifest 能力预检也可能判定缺失。已在 `STV/Plugins/PluginRuntime.swift` 将 `getMatches`、`matchEvent`、`getChannels`、`resolve`、`getStatus` 纳入导出识别。该修正已提交到 App 开发分支；尚未运行测试。
