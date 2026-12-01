@@ -106,9 +106,9 @@ enum FootballLivePluginBridge {
     @MainActor
     static func fetchDetail(for match: FootballLiveMatch, pluginID: String, forceRefresh: Bool = false) async throws -> Source {
         let installed = PluginStore.snapshot(pluginID)
-        guard let installed else { throw ProviderError.invalid("直播源未安装：\\(pluginID)") }
-        guard installed.enabled else { throw ProviderError.invalid("直播源已在插件中心停用：\\(installed.manifest.name)") }
-        guard FootballLiveProviderCapability.isCompatible(installed) else { throw ProviderError.invalid("直播源不兼容：\\(installed.manifest.name)") }
+        guard let installed else { throw ProviderError.invalid("直播源未安装：\(pluginID)") }
+        guard installed.enabled else { throw ProviderError.invalid("直播源已在插件中心停用：\(installed.manifest.name)") }
+        guard FootballLiveProviderCapability.isCompatible(installed) else { throw ProviderError.invalid("直播源不兼容：\(installed.manifest.name)") }
         let key = cacheKey(for: match, pluginID: pluginID, version: installed.manifest.version)
         if !forceRefresh, let cached = cache[key],
            Date().timeIntervalSince(cached.savedAt) < cacheLifetime {
@@ -186,5 +186,55 @@ enum FootballLivePluginBridge {
         formatter.timeZone = TimeZone(secondsFromGMT: 8 * 60 * 60)
         formatter.dateFormat = pattern
         return formatter.string(from: date)
+    }
+}
+
+
+    @MainActor
+    static func cachedSources(for match: FootballLiveMatch) -> [Source] {
+        let manager = FootballLiveSourceManager.shared
+        return manager.orderedSources.compactMap { entry in
+            guard entry.isEnabled,
+                  let installed = PluginStore.snapshot(entry.pluginID),
+                  installed.enabled,
+                  FootballLiveProviderCapability.isCompatible(installed) else { return nil }
+            return cache[cacheKey(for: match, pluginID: entry.pluginID, version: installed.manifest.version)]
+        }
+    }
+}
+
+/// ESPN remains the only match-data authority. This hub only aggregates independent provider lines.
+@MainActor
+enum FootballLiveProviderHub {
+    struct Result {
+        var sources: [FootballLivePluginBridge.Source]
+        var errors: [String]
+    }
+
+    static func fetchSources(for match: FootballLiveMatch, forceRefresh: Bool = false) async -> Result {
+        let manager = FootballLiveSourceManager.shared
+        manager.migrateLegacyProviderIfNeeded(installed: PluginStore.snapshot(FootballLiveProviderCapability.legacyPluginID))
+        manager.reconcileInstalledPlugins(PluginStore.allSnapshot())
+        guard manager.configuration.moduleEnabled else { return Result(sources: [], errors: []) }
+
+        var sources: [FootballLivePluginBridge.Source] = []
+        var errors: [String] = []
+        for entry in manager.orderedSources where entry.isEnabled {
+            guard !Task.isCancelled else { break }
+            guard let plugin = PluginStore.snapshot(entry.pluginID),
+                  plugin.enabled,
+                  FootballLiveProviderCapability.isCompatible(plugin) else { continue }
+            do {
+                let source = try await FootballLivePluginBridge.fetchDetail(
+                    for: match, pluginID: entry.pluginID, forceRefresh: forceRefresh
+                )
+                if !source.detail.lines.isEmpty { sources.append(source) }
+            } catch is CancellationError {
+                break
+            } catch {
+                errors.append("\(plugin.manifest.name)：\(error.localizedDescription)")
+            }
+        }
+        return Result(sources: sources, errors: errors)
     }
 }
