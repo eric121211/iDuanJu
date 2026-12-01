@@ -59,13 +59,18 @@
 
 ## 阶段四：真实源迁移与统一回归
 
-状态：已找到真实旧源，拆分审查已完成；独立 Provider 代码迁移尚未完成。
+状态：JRS、88 两个独立 Provider 的首版 JS 与 manifest 已提交到站源仓库的隔离开发分支；尚未发布到站源 main，仍需静态审查、协议核对和最终统一测试。
 
 - 已确认旧源仓库目录：`ericto888/iduanju-sources/sources/com.eric.idj.footballlive`。
 - 旧插件 manifest 为 v0.7.28，类型为 `video`，同时包含 JRS 与 88 两条播放源链路。
 - 已确认 JRS 使用独立赛程索引和 sportsteam 播放页；88 使用 88 看球赛事页、双入口线路发现和播放器解析。
 - ESPN 比分、赛程、联赛和球队事实模型不应迁移到任一 Provider；继续由原生赛事中心统一提供。
 - 已新增真实源拆分审查文档：`docs/football-live-provider-source-split-audit.md`。
-- 下一步分别建立 JRS、88 的 `type=live` manifest 与协议 v1 JS 入口，按最小权限声明域名；旧插件暂时保留兼容。
+- 已在 `ericto888/iduanju-sources` 的 `feature/split-football-live-providers` 分支新增 `com.eric.idj.live.jrs` 与 `com.eric.idj.live.88kanqiu` 两套 `type=live` manifest / main.js。
+- JRS 首版迁移独立赛程索引、赛事候选匹配、sportsteam 频道页、XXTEA 解密和 HLS 解析；不包含 ESPN 比分或赛程事实。
+- 88 首版迁移首页/联赛页赛事索引、双入口线路发现、88player / sportsteam 播放解析；不包含 ESPN 比分或赛程事实。
+- 两个 Provider 均实现 getMatches、matchEvent、getChannels、resolve、getStatus；各自声明独立 HTTP / media 域名权限。
+- 站源开发分支文件尚未发布到 `iduanju-sources/main`，旧插件目录未改动、未删除；App 的旧插件兼容仍保留。
+- 迁移首版尚未通过运行时验证；后续静态审查需重点核对 JRS 队名别名覆盖、88 赛事卡片解析和两者的媒体域名实际命中情况。
 - 两个 Provider 代码迁移完成后，统一执行 XCTest、UI 测试、iOS 构建及赛事/普通短剧/TVBox 回归。
 - 当前未运行测试、未触发 IPA 构建、未合并 main。
