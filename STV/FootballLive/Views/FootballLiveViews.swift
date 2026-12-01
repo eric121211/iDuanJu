@@ -171,8 +171,7 @@ private struct FootballGlassIconButton: View {
                 .font(.system(size: size >= 44 ? 17 : 15, weight: .semibold))
                 .foregroundStyle(STVTheme.secondary)
                 .frame(width: size, height: size)
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(STVTheme.glassBorder, lineWidth: 0.8))
+                .liquidGlass(Circle(), interactive: true)
                 .contentShape(Circle())
         }
         .buttonStyle(PressScale(scale: 0.94))
@@ -441,8 +440,6 @@ struct FootballLiveHomeView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 28)
-                    // 只在赛事列表区域启用左右滑动切换日期，避免在联赛/状态筛选横滑时误切日期。
-                    .simultaneousGesture(dateSwipeGesture)
                 } header: {
                     VStack(spacing: 0) {
                         VStack(alignment: .leading, spacing: 12) {
@@ -493,6 +490,8 @@ struct FootballLiveHomeView: View {
             }
         }
         .accessibilityIdentifier("football.home.scrollView")
+        // 左右滑动切换日期放在滚动视图上，避免给列表内容加手势后影响纵向滚动。
+        .simultaneousGesture(dateSwipeGesture)
         .refreshable {
             await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
         }
@@ -1690,14 +1689,6 @@ private struct FootballDetailHeaderHeightKey: PreferenceKey {
     }
 }
 
-/// 详情内容的下拉距离（仅统计顶部过卷），用于在顶部显示刷新提示。
-private struct FootballDetailPullKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
 @MainActor
 struct FootballMatchDetailView: View {
     let match: FootballLiveMatch
@@ -1713,9 +1704,6 @@ struct FootballMatchDetailView: View {
     @State private var isScoreHeaderCompact = false
     /// 一次滑动手势只切换一个 Tab，避免连续触发。
     @State private var didSwipeDetailTab = false
-    /// 下拉距离与刷新状态：用于在顶部显示下拉刷新提示。
-    @State private var detailPullOffset: CGFloat = 0
-    @State private var isRefreshingDetail = false
     @State private var detailHeaderExpandedHeight: CGFloat = 220
     @Environment(\.appNavigationPath) private var appNavigationPath
 
@@ -1733,23 +1721,9 @@ struct FootballMatchDetailView: View {
                 Color.clear
                     .frame(height: (isScoreHeaderCompact ? 58 : max(detailHeaderExpandedHeight, 120)) + detailTabBarHeight)
                     .animation(DS.select, value: isScoreHeaderCompact)
-                    .background(alignment: .top) {
-                        GeometryReader { proxy in
-                            Color.clear.preference(
-                                key: FootballDetailPullKey.self,
-                                value: max(0, proxy.frame(in: .named("football.detail.scroll")).minY)
-                            )
-                        }
-                    }
                 matchDataPanel
             }
             .padding(.bottom, 28)
-        }
-        .coordinateSpace(name: "football.detail.scroll")
-        .onPreferenceChange(FootballDetailPullKey.self) { value in
-            // 按 6pt 步进更新，避免下拉时每帧重绘整个详情。
-            let stepped = (value / 6).rounded(.down) * 6
-            if stepped != detailPullOffset { detailPullOffset = stepped }
         }
         .accessibilityIdentifier("football.detail.scrollView")
         // 上滑收缩比分卡、下滑恢复；横向滑动在当前手势内稳定切换 Tab。
@@ -1784,23 +1758,13 @@ struct FootballMatchDetailView: View {
         .overlay(alignment: .top) {
             detailPinnedHeader
         }
-        // 刷新提示固定在最顶部，比分卡与选项卡始终保持为一个整体。
-        .overlay(alignment: .top) {
-            detailRefreshIndicator
-                .allowsHitTesting(false)
-        }
         .toolbar(.hidden, for: .navigationBar)
         .refreshable {
             // 下拉刷新同时更新比分头（比分/状态/时间）与下方内容，避免顶部显示旧比分。
-            await MainActor.run { isRefreshingDetail = true }
             async let matchRefresh: Void = refreshCurrentMatch()
             async let detailRefresh: Void = loadDetail(force: true)
             async let sourceRefresh: Void = loadLiveSources(force: true, manual: true)
             _ = await (matchRefresh, detailRefresh, sourceRefresh)
-            await MainActor.run {
-                isRefreshingDetail = false
-                detailPullOffset = 0
-            }
         }
         .onDisappear {
             cancelLiveSourceRequest()
@@ -2315,9 +2279,9 @@ struct FootballMatchDetailView: View {
             detailPinnedTabBar
         }
         .background(alignment: .top) {
-            // 状态栏与比分卡共用同一浅色面；直播叠红、其余叠品牌蓝柔光，和比分头衔接。
+            // 与比分头使用同一条 bg→surface 渐变，状态栏区域因此和比分卡连成一体。
             ZStack {
-                STVTheme.surface
+                LinearGradient(colors: [STVTheme.bg, STVTheme.surface], startPoint: .top, endPoint: .bottom)
                 LinearGradient(
                     colors: [(isLiveMatch ? Color.red : STVTheme.accent).opacity(isLiveMatch ? 0.08 : 0.04), .clear],
                     startPoint: .topLeading,
@@ -2330,34 +2294,6 @@ struct FootballMatchDetailView: View {
         .onPreferenceChange(FootballDetailHeaderHeightKey.self) { height in
             guard height > 0, abs(height - detailHeaderExpandedHeight) > 0.5 else { return }
             detailHeaderExpandedHeight = height
-        }
-    }
-
-    /// 顶部下拉刷新提示：随下拉距离出现，刷新中保持可见；
-    /// 固定在比分卡上方，不拆散比分卡与选项卡。
-    @ViewBuilder
-    private var detailRefreshIndicator: some View {
-        if isRefreshingDetail || detailPullOffset > 6 {
-            let ready = detailPullOffset > 70
-            HStack(spacing: 6) {
-                if isRefreshingDetail {
-                    ProgressView().scaleEffect(0.75)
-                } else {
-                    Image(systemName: "arrow.down")
-                        .font(.system(size: 10, weight: .bold))
-                        .rotationEffect(.degrees(ready ? 180 : 0))
-                }
-                Text(isRefreshingDetail ? "正在刷新…" : (ready ? "松开刷新" : "下拉刷新"))
-                    .font(.caption2.weight(.medium))
-            }
-            .foregroundStyle(STVTheme.secondary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(STVTheme.glassBorder, lineWidth: 0.6))
-            .opacity(isRefreshingDetail ? 1 : min(1, max(0.15, detailPullOffset / 70)))
-            .padding(.top, 6)
-            .transition(.opacity)
         }
     }
 
@@ -2396,8 +2332,7 @@ struct FootballMatchDetailView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(iconColor)
                 .frame(width: size, height: size)
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(STVTheme.glassBorder, lineWidth: 0.8))
+                .liquidGlass(Circle(), interactive: true)
                 .contentShape(Circle())
         }
         .buttonStyle(PressScale(scale: 0.94))
