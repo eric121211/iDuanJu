@@ -181,14 +181,15 @@ private struct FootballGlassIconButton: View {
     }
 }
 
-/// 详情页顶部暖色顶光：与首页背景光同源（25% 处向下扩散的暖橙柔光）。
+/// 详情页顶部暖色顶光：与首页 AmbientGlow 使用同一套颜色。
 private struct FootballWarmTopGlow: View {
     var body: some View {
+        let colors = STVTheme.ambientWarm
         RadialGradient(
             stops: [
-                .init(color: STVTheme.accentWarm.opacity(0.16), location: 0),
-                .init(color: STVTheme.accentWarm.opacity(0.06), location: 0.36),
-                .init(color: STVTheme.accentWarm.opacity(0), location: 0.72)
+                .init(color: colors[0], location: 0),
+                .init(color: colors[1], location: 0.36),
+                .init(color: colors[1].opacity(0), location: 0.72)
             ],
             center: UnitPoint(x: 0.25, y: -0.08),
             startRadius: 0,
@@ -527,14 +528,8 @@ struct FootballLiveHomeView: View {
         .refreshable {
             await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
         }
-        // 与首页同源的暖橙顶光，状态栏与顶部区域连成一体。
-        .background(alignment: .top) {
-            ZStack(alignment: .top) {
-                STVTheme.bg
-                FootballWarmTopGlow()
-            }
-            .ignoresSafeArea()
-        }
+        // 与 App 首页完全同源的暖橙环境光（含状态栏安全区）。
+        .dsAmbient(cool: false)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .navigationBar)
         // 注册在 NavigationStack 内容层；value 导航会写入 Stack(path:) 绑定的路径。
@@ -1870,26 +1865,10 @@ struct FootballMatchDetailView: View {
 
     private var liveSourceSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "play.tv.fill")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(STVTheme.accent)
-                    .frame(width: 36, height: 36)
-                    .background(STVTheme.accentSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("直播").font(.system(size: 17, weight: .bold)).foregroundStyle(STVTheme.text)
-                    Text(liveSourceCaption)
-                        .font(.caption2).foregroundStyle(STVTheme.tertiary).lineLimit(1)
-                }
-                Spacer()
-                if hasAvailableLiveSourceLines {
-                    Text("\(liveSourceDetail?.lines.count ?? 0) 条线路")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(STVTheme.accent)
-                        .padding(.horizontal, 9).padding(.vertical, 5)
-                        .background(STVTheme.accentSoft, in: Capsule())
-                }
-                if liveSourceAvailability == .allowed || liveSourceAvailability == .notStarted {
+            // 仅保留线路列表与刷新入口；比赛状态等提示仍由下方状态行展示。
+            if liveSourceAvailability == .allowed || liveSourceAvailability == .notStarted {
+                HStack {
+                    Spacer()
                     FootballGlassIconButton(
                         icon: "arrow.clockwise",
                         size: 32,
@@ -1905,8 +1884,11 @@ struct FootballMatchDetailView: View {
                     }
                     .disabled(liveSourceLoading)
                 }
+                .padding(.top, 4)
+                .padding(.bottom, 6)
+            } else {
+                Color.clear.frame(height: 6)
             }
-            .padding(.vertical, 10)
 
             if footballPlugin == nil {
                 liveStateRow("请先在插件中心安装「足球直播」插件", icon: "puzzlepiece.extension")
@@ -1948,22 +1930,6 @@ struct FootballMatchDetailView: View {
             }
         }
         .accessibilityIdentifier("football.liveSourcePanel")
-    }
-
-    private var liveSourceCaption: String {
-        if footballPlugin == nil { return "需要安装足球直播插件" }
-        if footballPlugin?.enabled != true { return "足球直播插件未启用" }
-        if liveSourceAvailability == .kickoffUnknown { return "开赛时间待确认" }
-        if liveSourceAvailability == .postMatchExpired { return "比赛已结束" }
-        if liveSourceLoading { return "正在获取直播线路…" }
-        if hasAvailableLiveSourceLines { return "已匹配直播信号，点击线路直接播放" }
-        if liveSourceError != nil { return "线路获取失败，可点击重试" }
-        if liveSourceAvailability == .notStarted { return "未开赛，可手动加载直播线路" }
-        return "暂无可用直播线路"
-    }
-
-    private var hasAvailableLiveSourceLines: Bool {
-        liveSourceSeries != nil && !(liveSourceDetail?.lines.isEmpty ?? true)
     }
 
     /// 插件匹配出的直播线路（国内线路1、国内线路2…），点击直接进入播放器。
