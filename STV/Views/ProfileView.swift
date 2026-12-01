@@ -241,7 +241,7 @@ private struct ProfileLinks: View {
         }
         .task(id: refreshTick) {
             await Task.yield()
-            let plugins = PluginStore.shared.visiblePlugins.count + CMSStore.shared.visibleSites.count
+            let plugins = PluginStore.shared.visiblePlugins.filter { $0.manifest.type != .live }.count + CMSStore.shared.visibleSites.count
             counts = Counts(channels: "\(TGStore.shared.visibleChannels.count) 个",
                             manga: MangaStore.shared.favorites.isEmpty ? nil : "收藏 \(MangaStore.shared.favorites.count)",
                             downloads: TGDownloads.shared.visible.isEmpty ? nil : "\(TGDownloads.shared.visible.count)",
