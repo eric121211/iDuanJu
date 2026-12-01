@@ -1,18 +1,19 @@
 import Foundation
 
-/// 球队英文名 → 中文名映射。命中时界面用中文做主标题，英文原名以小字显示在下方；
-/// 未命中时维持原有英文短名展示，不影响任何数据层与接口字段。
+/// 英文名 → 中文名映射。
+/// 数据来源：
+/// - `football_names_zh.json`：参考 github.com/ddzyx/football-team-names-zh（MIT，球小策）导出的
+///   球队/赛事中文名与别名，随包分发，许可证见 Resources/Licenses/football-team-names-zh-LICENSE.txt；
+/// - 下方内置表：补充常见国家队、短名/别名与联赛标识。
+/// 命中时界面用中文做主标题，英文原名以小字显示在下方；未命中时维持原有英文展示。
 enum FootballTeamNameMap {
-    /// 归一化英文名：忽略大小写、重音、全半角与标点/连字符差异。
+    /// 归一化名称：忽略大小写、重音、全半角与空格/标点差异。
     static func normalize(_ raw: String) -> String {
         let folded = raw.folding(
             options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive],
             locale: Locale(identifier: "en_US")
         )
-        let cleaned = String(folded.map { ch in
-            ch.isLetter || ch.isNumber || ch == " " ? ch : " "
-        })
-        return cleaned.split(separator: " ").joined(separator: " ")
+        return String(folded.filter { $0.isLetter || $0.isNumber }).lowercased()
     }
 
     static func chineseName(for name: String, shortName: String?) -> String? {
@@ -23,11 +24,42 @@ enum FootballTeamNameMap {
         return nil
     }
 
-    private static let lookup: [String: String] = raw.reduce(into: [String: String]()) { result, entry in
-        let key = normalize(entry.key)
-        guard !key.isEmpty, result[key] == nil else { return }
-        result[key] = entry.value
+    /// 联赛名翻译：先按完整名称匹配，再剥离 ESPN 常带的国别前缀后重试。
+    static func chineseLeagueName(for raw: String) -> String? {
+        if let value = resource.leagues[normalize(raw)] { return value }
+        let parts = raw.split(separator: " ", maxSplits: 1).map(String.init)
+        if parts.count == 2, leaguePrefixes.contains(parts[0].lowercased()) {
+            if let value = resource.leagues[normalize(parts[1])] { return value }
+        }
+        return nil
     }
+
+    /// ESPN 联赛名常见的国别/地区形容词前缀。
+    private static let leaguePrefixes: Set<String> = [
+        "english", "spanish", "german", "italian", "french", "dutch", "portuguese", "belgian",
+        "turkish", "scottish", "welsh", "irish", "northern", "brazilian", "argentine", "argentinian",
+        "american", "mexican", "japanese", "korean", "chinese", "australian", "saudi", "danish",
+        "norwegian", "swedish", "finnish", "icelandic", "greek", "swiss", "austrian", "czech",
+        "polish", "russian", "ukrainian", "romanian", "hungarian", "croatian", "serbian", "bulgarian",
+        "slovak", "slovenian", "bosnian", "albanian", "israeli", "cypriot", "egyptian", "moroccan",
+        "tunisian", "algerian", "nigerian", "ghanaian", "cameroonian", "ivorian", "indian", "thai",
+        "vietnamese", "indonesian", "malaysian", "singaporean", "emirati", "qatari", "iranian",
+        "iraqi", "jordanian", "uzbek", "kazakh", "belarusian", "canadian", "costa", "honduran",
+        "panamanian", "paraguayan", "uruguayan", "colombian", "chilean", "peruvian", "ecuadorian",
+        "bolivian", "venezuelan", "kenyan", "senegalese", "south"
+    ]
+
+    private static let resource = FootballNameResource.payload
+
+    private static let lookup: [String: String] = {
+        var map = resource.teams
+        for (key, value) in raw {
+            let normalized = normalize(key)
+            guard !normalized.isEmpty, map[normalized] == nil else { continue }
+            map[normalized] = value
+        }
+        return map
+    }()
 
     private static let raw: [String: String] = [
         // 国家队 / 地区队
@@ -188,6 +220,23 @@ enum FootballTeamNameMap {
         "Boca Juniors": "博卡青年", "River Plate": "河床", "Racing Club": "竞技",
         "Independiente": "独立", "San Lorenzo": "圣洛伦索", "Velez Sarsfield": "萨斯菲尔德"
     ]
+}
+
+/// 随包分发的参考数据：归一化英文名 → 中文名。文件缺失时返回空表，界面回退到内置映射。
+enum FootballNameResource {
+    struct Payload: Decodable {
+        var teams: [String: String]
+        var leagues: [String: String]
+    }
+
+    static let payload: Payload = {
+        guard let url = Bundle.main.url(forResource: "football_names_zh", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode(Payload.self, from: data) else {
+            return Payload(teams: [:], leagues: [:])
+        }
+        return decoded
+    }()
 }
 
 extension FootballLiveTeam {
