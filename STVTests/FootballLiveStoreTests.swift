@@ -164,6 +164,45 @@ final class FootballLiveStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testOverdueScheduledMatchPollsFasterThanScheduled() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var overdue = makeMatch("overdue", state: .scheduled)
+        overdue.kickoffAt = now.addingTimeInterval(-15 * 60)
+        XCTAssertEqual(FootballLiveScheduler.refreshInterval(for: [overdue], now: now), 60)
+
+        var upcoming = makeMatch("upcoming", state: .scheduled)
+        upcoming.kickoffAt = now.addingTimeInterval(2 * 60 * 60)
+        XCTAssertEqual(FootballLiveScheduler.refreshInterval(for: [upcoming], now: now), 180)
+    }
+
+    func testPartialLeagueFailureDoesNotFailWholeScoreboard() async throws {
+        struct PartialStub: FootballLiveScoreboardProviding {
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
+                if leagueSlug == "esp.1" { throw URLError(.timedOut) }
+                return []
+            }
+        }
+        let service = ESPNFootballService(provider: PartialStub())
+        let matches = try await service.fetchScoreboards(leagueSlugs: ["eng.1", "esp.1"])
+        XCTAssertTrue(matches.isEmpty)
+    }
+
+    func testAllLeagueFailuresSurfaceError() async {
+        struct FailingStub: FootballLiveScoreboardProviding {
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
+                throw URLError(.timedOut)
+            }
+        }
+        let service = ESPNFootballService(provider: FailingStub())
+        do {
+            _ = try await service.fetchScoreboards(leagueSlugs: ["eng.1", "esp.1"])
+            XCTFail("所有联赛失败时应向上抛出错误")
+        } catch {
+            // Expected.
+        }
+    }
+
+    @MainActor
     func testFinishObservationTimeStartsAtFirstConfirmedFinishedSnapshot() {
         let firstSeen = Date(timeIntervalSince1970: 1_800_000_000)
         var live = makeMatch("m1", state: .live)

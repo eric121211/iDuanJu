@@ -194,38 +194,41 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
         }
 
         // ESPN's soccer site API has begun rejecting dates=START-END with HTTP 400.
-        // Query individual UTC calendar days instead. Adjacent days protect local-day
-        // filtering for fixtures close to midnight in different device timezones.
-        let queryDates: [Date?] = date.map { Self.adjacentUTCDates(to: $0).map { Optional($0) } } ?? [nil]
-        let batches = await withTaskGroup(of: (Data?, String?).self, returning: [(Data?, String?)].self) { group in
-            for queryDate in queryDates {
-                group.addTask {
-                    do {
-                        let data = try await self.fetchData { host in
-                            try Self.makeRequest(host: host, leagueSlug: leagueSlug, date: queryDate)
-                        }
-                        return (data, nil)
-                    } catch is CancellationError {
-                        return (nil, "cancelled")
-                    } catch {
-                        return (nil, String(describing: error))
-                    }
-                }
+        // Query individual UTC calendar days instead. `date` encodes a local calendar
+        // day as UTC midnight; only query the UTC days that day actually touches.
+        let queryDates: [Date?] = date.map { Self.utcDaysCovering(localDate: $0).map { Optional($0) } } ?? [nil]
+        var batches = await fetchBatches(
+            indices: Array(queryDates.indices),
+            queryDates: queryDates,
+            leagueSlug: leagueSlug
+        )
+        // 单个日期的超时不应直接决定整场刷新结果：失败日期短暂等待后重试一次。
+        let failedIndices = batches.filter { $0.2 != nil }.map(\.0)
+        if !failedIndices.isEmpty, !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            if !Task.isCancelled {
+                let retried = await fetchBatches(
+                    indices: failedIndices,
+                    queryDates: queryDates,
+                    leagueSlug: leagueSlug
+                )
+                var byIndex = Dictionary(uniqueKeysWithValues: batches.map { ($0.0, $0) })
+                for item in retried { byIndex[item.0] = item }
+                batches = queryDates.indices.compactMap { byIndex[$0] }
             }
-            var values: [(Data?, String?)] = []
-            for await value in group { values.append(value) }
-            return values
         }
         try Task.checkCancellation()
 
         var matches: [FootballLiveMatch] = []
         var seen = Set<String>()
         var failures: [String] = []
-        for (data, failure) in batches {
+        var decodableResponses = 0
+        for (_, data, failure) in batches {
             if let failure { failures.append(failure) }
             guard let data else { continue }
             do {
                 let payload = try JSONDecoder().decode(ESPNFootballScoreboardDTO.self, from: data)
+                decodableResponses += 1
                 for match in ESPNFootballMapper.map(payload, leagueSlug: leagueSlug) where seen.insert(match.id).inserted {
                     matches.append(match)
                 }
@@ -233,18 +236,63 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
                 failures.append(String(describing: error))
             }
         }
-        if matches.isEmpty, let failure = failures.last {
+        // 只要有一天成功返回，空结果就表示“该日无赛事”。不能因为相邻日期的请求超时，
+        // 让整个联赛刷新失败并保留旧的“未开始”快照。
+        if decodableResponses == 0, let failure = failures.last {
             throw NSError(domain: "FootballLive.ESPN", code: -1,
                           userInfo: [NSLocalizedDescriptionKey: failure])
         }
         return matches
     }
 
-    private static func adjacentUTCDates(to date: Date) -> [Date] {
+    private func fetchBatches(
+        indices: [Int],
+        queryDates: [Date?],
+        leagueSlug: String
+    ) async -> [(Int, Data?, String?)] {
+        await withTaskGroup(of: (Int, Data?, String?).self, returning: [(Int, Data?, String?)].self) { group in
+            for index in indices {
+                let queryDate = queryDates[index]
+                group.addTask {
+                    do {
+                        let data = try await self.fetchData { host in
+                            try Self.makeRequest(host: host, leagueSlug: leagueSlug, date: queryDate)
+                        }
+                        return (index, data, nil)
+                    } catch is CancellationError {
+                        return (index, nil, "cancelled")
+                    } catch {
+                        return (index, nil, String(describing: error))
+                    }
+                }
+            }
+            var values: [(Int, Data?, String?)] = []
+            for await value in group { values.append(value) }
+            return values
+        }
+    }
+
+    /// 把“本地日历日编码成 UTC 零点”的查询日期展开为覆盖该本地日的 UTC 日期。
+    /// 通常 1–2 天（如 UTC+8 的本地日横跨两个 UTC 日），避免每次都固定多查一天。
+    private static func utcDaysCovering(localDate date: Date) -> [Date] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        let day = calendar.startOfDay(for: date)
-        return [-1, 0, 1].compactMap { calendar.date(byAdding: .day, value: $0, to: day) }
+        let timeZone = TimeZone.autoupdatingCurrent
+        // 本地日区间 = [date - 时区偏移, +24h]。DST 切换日两端偏移可能不同，取并集。
+        let offsetStart = timeZone.secondsFromGMT(for: date)
+        let offsetEnd = timeZone.secondsFromGMT(for: date.addingTimeInterval(86_400))
+        let start = date.addingTimeInterval(-Double(max(offsetStart, offsetEnd)))
+        let end = date.addingTimeInterval(86_400 - 1 - Double(min(offsetStart, offsetEnd)))
+        let first = calendar.startOfDay(for: start)
+        let last = calendar.startOfDay(for: end)
+        var days = [first]
+        var day = first
+        while day < last, days.count < 3 {
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            days.append(next)
+            day = next
+        }
+        return days
     }
 
     func fetchMatchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetail {
