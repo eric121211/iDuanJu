@@ -224,14 +224,14 @@ enum FootballLiveProviderHub {
             guard let plugin = PluginStore.snapshot(entry.pluginID),
                   plugin.enabled,
                   FootballLiveProviderCapability.isCompatible(plugin) else { continue }
-            PluginLog.add(entry.pluginID, "赛事线路：开始获取比赛 \\(match.providerEventID)")
+            PluginLog.add(entry.pluginID, "赛事线路：开始获取比赛 \(match.providerEventID)")
             do {
                 let source = try await FootballLivePluginBridge.fetchDetail(
                     for: match, pluginID: entry.pluginID, forceRefresh: forceRefresh
                 )
                 if !source.detail.lines.isEmpty {
                     sources.append(source)
-                    PluginLog.add(entry.pluginID, "赛事线路：匹配成功，返回 \\(source.detail.lines.count) 条线路")
+                    PluginLog.add(entry.pluginID, "赛事线路：匹配成功，返回 \(source.detail.lines.count) 条线路")
                 } else {
                     PluginLog.add(entry.pluginID, "赛事线路：返回空线路")
                 }
