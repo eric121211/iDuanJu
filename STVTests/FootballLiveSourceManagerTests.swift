@@ -2,7 +2,7 @@ import XCTest
 @testable import STV
 
 @MainActor
-final class FootballLiveSourceManagerTests: XCTestCase {
+final class FootballLivePluginBridgeTests: XCTestCase {
     private func makePlugin(
         id: String,
         type: PluginType = .live,
@@ -31,14 +31,6 @@ final class FootballLiveSourceManagerTests: XCTestCase {
         return InstalledPlugin(manifest: manifest, fileHashes: [:], origin: "unit-test")
     }
 
-    private func makeManager() -> (FootballLiveSourceManager, UserDefaults, String) {
-        let suite = "FootballLiveSourceManagerTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        let key = "sources"
-        defaults.removePersistentDomain(forName: suite)
-        return (FootballLiveSourceManager(defaults: defaults, storageKey: key), defaults, suite)
-    }
-
     func testOnlyExplicitOrKnownLegacyVideoPluginsAreEligible() {
         let explicit = makePlugin(id: "com.example.provider")
         let legacy = makePlugin(id: FootballLiveProviderCapability.legacyPluginID, type: .video, capabilities: ["detail", "play"])
@@ -49,102 +41,6 @@ final class FootballLiveSourceManagerTests: XCTestCase {
         XCTAssertTrue(FootballLiveProviderCapability.isCompatible(legacy))
         XCTAssertFalse(FootballLiveProviderCapability.isCompatible(ordinaryVideo))
         XCTAssertFalse(FootballLiveProviderCapability.isCompatible(liveType))
-    }
-
-    func testAssociationToggleAndRemovalDoNotMutateInstalledPlugin() throws {
-        let (manager, defaults, suite) = makeManager()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let plugin = makePlugin(id: "com.example.provider")
-
-        XCTAssertTrue(manager.add(plugin))
-        XCTAssertFalse(manager.add(plugin))
-        manager.setSourceEnabled(plugin.id, enabled: false)
-        XCTAssertFalse(manager.isEnabled(plugin.id))
-        XCTAssertTrue(plugin.enabled, "Association toggle must not change global PluginStore state")
-
-        manager.setSourceEnabled(plugin.id, enabled: true)
-        XCTAssertTrue(manager.isEnabled(plugin.id))
-        manager.remove(plugin.id)
-        XCTAssertFalse(manager.isEnabled(plugin.id))
-        XCTAssertTrue(plugin.enabled, "Removing association must not uninstall or disable the plugin")
-        XCTAssertEqual(manager.configuration.sources, [])
-    }
-
-    func testModuleSwitchIsIndependentOfSourceSwitch() throws {
-        let (manager, defaults, suite) = makeManager()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let plugin = makePlugin(id: "com.example.provider")
-        XCTAssertTrue(manager.add(plugin))
-        manager.setModuleEnabled(false)
-        XCTAssertFalse(manager.isEnabled(plugin.id))
-        XCTAssertTrue(manager.orderedSources.first?.isEnabled == true)
-        manager.setModuleEnabled(true)
-        XCTAssertTrue(manager.isEnabled(plugin.id))
-    }
-
-    func testOrderPersistsAndMoveClampsDestination() throws {
-        let (manager, defaults, suite) = makeManager()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let a = makePlugin(id: "com.example.a")
-        let b = makePlugin(id: "com.example.b")
-        let c = makePlugin(id: "com.example.c")
-        XCTAssertTrue(manager.add(a))
-        XCTAssertTrue(manager.add(b))
-        XCTAssertTrue(manager.add(c))
-
-        manager.move(c.id, to: 0)
-        XCTAssertEqual(manager.orderedSources.map(\.pluginID), [c.id, a.id, b.id])
-        manager.move(c.id, to: 99)
-        XCTAssertEqual(manager.orderedSources.map(\.pluginID), [a.id, b.id, c.id])
-
-        let reloaded = FootballLiveSourceManager(defaults: defaults, storageKey: "sources")
-        XCTAssertEqual(reloaded.orderedSources.map(\.pluginID), [a.id, b.id, c.id])
-    }
-
-    func testLegacyMigrationIsIdempotentAndRequiresCompatibleManifest() throws {
-        let (manager, defaults, suite) = makeManager()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let legacy = makePlugin(id: FootballLiveProviderCapability.legacyPluginID, type: .video, capabilities: ["detail", "play"])
-        XCTAssertTrue(manager.migrateLegacyProviderIfNeeded(installed: legacy))
-        XCTAssertFalse(manager.migrateLegacyProviderIfNeeded(installed: legacy))
-        XCTAssertEqual(manager.orderedSources.map(\.pluginID), [legacy.id])
-
-        let incompatible = makePlugin(id: legacy.id, type: .video, capabilities: ["play"])
-        XCTAssertFalse(manager.migrateLegacyProviderIfNeeded(installed: incompatible))
-    }
-
-    func testReconcileDropsUninstalledOrIncompatibleSourcesOnly() throws {
-        let (manager, defaults, suite) = makeManager()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let kept = makePlugin(id: "com.example.kept", capabilities: ["detail", "play", "footballLiveProvider"])
-        let previouslyCompatible = makePlugin(id: "com.example.changed", capabilities: ["detail", "play", "footballLiveProvider"])
-        let upgradedIncompatible = makePlugin(id: "com.example.changed", capabilities: ["detail", "play"])
-        let uninstalled = makePlugin(id: "com.example.uninstalled", capabilities: ["detail", "play", "footballLiveProvider"])
-        XCTAssertTrue(manager.add(kept))
-        XCTAssertTrue(manager.add(previouslyCompatible))
-        XCTAssertTrue(manager.add(uninstalled))
-
-        manager.reconcileInstalledPlugins([kept, upgradedIncompatible])
-        XCTAssertEqual(manager.orderedSources.map(\.pluginID), [kept.id])
-        XCTAssertTrue(kept.enabled)
-        XCTAssertTrue(previouslyCompatible.enabled)
-        XCTAssertTrue(upgradedIncompatible.enabled)
-    }
-
-    func testConfigurationDecodingDefaultsAndRejectsUnknownSchemaOnLoad() throws {
-        let legacyJSON = Data("{\"moduleEnabled\":false}".utf8)
-        let decoded = try JSONDecoder().decode(FootballLiveSourceConfiguration.self, from: legacyJSON)
-        XCTAssertEqual(decoded.schema, 0)
-        XCTAssertFalse(decoded.moduleEnabled)
-        XCTAssertTrue(decoded.sources.isEmpty)
-
-        let (manager, defaults, suite) = makeManager()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let unknown = FootballLiveSourceConfiguration(schema: 999, moduleEnabled: false, sources: [])
-        defaults.set(try JSONEncoder().encode(unknown), forKey: "sources")
-        let recovered = FootballLiveSourceManager(defaults: defaults, storageKey: "sources")
-        XCTAssertEqual(recovered.configuration.schema, FootballLiveSourceConfiguration.currentSchema)
-        XCTAssertTrue(recovered.configuration.moduleEnabled)
     }
 
     private func makeMatch(
