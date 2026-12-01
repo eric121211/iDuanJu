@@ -173,7 +173,20 @@ struct FootballLiveSourceManagerView: View {
                 ))
                 .labelsHidden()
                 .tint(STVTheme.accent)
-                .disabled(plugin == nil || plugin?.enabled != true)
+
+            }
+            HStack {
+                Label("插件运行", systemImage: "power")
+                    .font(.caption)
+                    .foregroundStyle(STVTheme.secondary)
+                Spacer()
+                Toggle("启用 Provider", isOn: Binding(
+                    get: { plugin?.enabled ?? false },
+                    set: { store.setEnabled(entry.pluginID, $0) }
+                ))
+                .labelsHidden()
+                .tint(STVTheme.accent)
+                .disabled(plugin == nil)
             }
             HStack(spacing: 14) {
                 Button { logPlugin = plugin } label: {
@@ -236,12 +249,16 @@ struct FootballLiveSourceManagerView: View {
         .dsRow(vertical: 9)
     }
 
+    private func cacheBusted(_ url: String) -> String {
+        url + (url.contains("?") ? "&" : "?") + "_=" + UUID().uuidString
+    }
+
     private func refreshCatalog() async {
         guard !catalogURL.isEmpty else { showURL = true; return }
         busy = true
         defer { busy = false }
         do {
-            let freshCatalogURL = catalogURL + (catalogURL.contains("?") ? "&" : "?") + "_=" + String(Int(Date().timeIntervalSince1970))
+            let freshCatalogURL = cacheBusted(catalogURL)
             let data = try await PluginInstaller.download(freshCatalogURL, limit: 1 << 20)
             let catalog = try JSONDecoder().decode(FootballLiveProviderCatalog.self, from: data)
             guard catalog.schema == 1, !catalog.providers.isEmpty else {
@@ -258,7 +275,7 @@ struct FootballLiveSourceManagerView: View {
             var verifiedEntries: [FootballLiveCatalogEntry] = []
             for entry in entries {
                 do {
-                    let freshManifestURL = entry.manifest + (entry.manifest.contains("?") ? "&" : "?") + "_=" + String(Int(Date().timeIntervalSince1970))
+                    let freshManifestURL = cacheBusted(entry.manifest)
                     let manifestData = try await PluginInstaller.download(freshManifestURL, limit: 2 << 20)
                     let manifest = try PluginManifest.decode(manifestData)
                     try validateProviderManifest(manifest)
@@ -295,7 +312,7 @@ struct FootballLiveSourceManagerView: View {
         busy = true
         defer { busy = false }
         do {
-            let freshManifestURL = entry.manifest + (entry.manifest.contains("?") ? "&" : "?") + "_=" + String(Int(Date().timeIntervalSince1970))
+            let freshManifestURL = cacheBusted(entry.manifest)
             let item = try await PluginInstaller.prepare(manifestURL: freshManifestURL, origin: catalogURL)
             try validateProviderManifest(item.manifest)
             guard item.manifest.id == entry.id else { throw PluginError.install("索引与 manifest 的 Provider ID 不一致") }
@@ -309,7 +326,7 @@ struct FootballLiveSourceManagerView: View {
         busy = true
         defer { busy = false }
         do {
-            let freshManifestURL = entry.manifest + (entry.manifest.contains("?") ? "&" : "?") + "_=" + String(Int(Date().timeIntervalSince1970))
+            let freshManifestURL = cacheBusted(entry.manifest)
             let item = try await PluginInstaller.prepare(manifestURL: freshManifestURL, origin: installed.origin)
             guard item.manifest.id == installed.id,
                   item.manifest.type == .live,
@@ -324,6 +341,9 @@ struct FootballLiveSourceManagerView: View {
     }
 
     private func validateProviderManifest(_ manifest: PluginManifest) throws {
+        let problems = manifest.problems()
+        guard problems.isEmpty else { throw PluginError.invalidManifest(problems) }
+
         let capabilities = Set(manifest.capabilities)
         let isNewLiveProvider = manifest.type == .live
             && FootballLiveProviderCapability.requiredLiveCapabilities.isSubset(of: capabilities)

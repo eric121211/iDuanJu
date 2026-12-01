@@ -337,7 +337,7 @@ struct PluginsView: View {
             }
             Text(s.error ?? s.url).dsFont(11, relativeTo: .caption2).foregroundStyle(s.error == nil ? STVTheme.secondary : STVTheme.accentWarm).lineLimit(1)
                 .padding(.leading, 44).padding(.top, -12)
-            let missing = s.plugins.filter { (!($0.adult ?? true) || gate.unlocked) && store.plugin($0.id) == nil }
+            let missing = s.plugins.filter { $0.type != "live" && (!($0.adult ?? true) || gate.unlocked) && store.plugin($0.id) == nil }
             if missing.count > 1 {
                 HStack {
                     Spacer(minLength: 0)
@@ -346,7 +346,7 @@ struct PluginsView: View {
                 }
                 .padding(.leading, 44)
             }
-            ForEach(s.plugins.filter { !($0.adult ?? true) || gate.unlocked }) { e in
+            ForEach(s.plugins.filter { $0.type != "live" && (!($0.adult ?? true) || gate.unlocked) }) { e in
                 let targetURL = resolvedManifestURL(e.manifest, base: s.url)
                 HStack(spacing: 8) {
                     Text(e.name).dsFont(14, relativeTo: .subheadline).foregroundStyle(STVTheme.text)
