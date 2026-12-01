@@ -1,0 +1,121 @@
+import Foundation
+
+/// Dedicated protocol adapter for PluginType.live. It deliberately does not use the normal
+/// video-plugin detail/play contract. PluginRuntime is reused only for the existing QuickJS
+/// sandbox, network allow-list, cookies, storage and signature/integrity enforcement.
+enum FootballLiveJSProvider {
+    static let protocolVersion = 1
+
+    static func status(pluginID: String) async throws -> [String: Any] {
+        try await PluginRuntime.call(pluginID, "getStatus", ["protocol": protocolVersion]) as? [String: Any] ?? [:]
+    }
+
+    static func detail(_ series: HGSeries, pluginID: String) async throws -> HGSeriesDetail {
+        guard let match = series.liveMatch else {
+            throw ProviderError.invalid("赛事直播 Provider 缺少 ESPN 比赛上下文")
+        }
+        let espnMatch = matchPayload(match)
+        let matchDate = match.matchDate ?? ""
+        let matchesValue = try await PluginRuntime.call(pluginID, "getMatches", [
+            "protocol": protocolVersion,
+            "date": matchDate,
+            "league": match.league ?? "",
+            "status": match.status
+        ])
+        let sourceMatches: [[String: Any]]
+        if let array = matchesValue as? [[String: Any]] {
+            sourceMatches = array
+        } else if let object = matchesValue as? [String: Any] {
+            sourceMatches = (object["matches"] as? [[String: Any]]) ?? (object["items"] as? [[String: Any]]) ?? []
+        } else {
+            sourceMatches = []
+        }
+        guard !sourceMatches.isEmpty else {
+            throw ProviderError.upstream("直播源没有返回可匹配的赛事")
+        }
+
+        let matchResult = try await PluginRuntime.call(pluginID, "matchEvent", [
+            "protocol": protocolVersion,
+            "espnMatch": espnMatch,
+            "matches": sourceMatches
+        ])
+        let matched = matchResult as? [String: Any] ?? [:]
+        let isMatched = matched["matched"] as? Bool ?? !(PluginOut.s(matched["eventId"], max: 160).isEmpty)
+        let eventID = PluginOut.s(matched["eventId"] ?? matched["id"], max: 160)
+        guard isMatched, !eventID.isEmpty else {
+            throw ProviderError.upstream("直播源未匹配到这场 ESPN 比赛")
+        }
+
+        let channelResult = try await PluginRuntime.call(pluginID, "getChannels", [
+            "protocol": protocolVersion,
+            "eventId": eventID,
+            "espnMatch": espnMatch
+        ])
+        let channelObject = channelResult as? [String: Any] ?? [:]
+        let rawLines = (channelObject["lines"] as? [[String: Any]]) ?? []
+        let lines: [HGPlayLine] = rawLines.prefix(30).enumerated().compactMap { lineIndex, rawLine in
+            let lineID = PluginOut.s(rawLine["id"], max: 120).nonEmptyOr("line-\(lineIndex + 1)")
+            let lineName = PluginOut.s(rawLine["name"], max: 60).nonEmptyOr("线路\(lineIndex + 1)")
+            let rawChannels = (rawLine["channels"] as? [[String: Any]]) ?? (rawLine["episodes"] as? [[String: Any]]) ?? []
+            let channels = rawChannels.prefix(3000).enumerated().compactMap { channelIndex, rawChannel -> HGEpisode? in
+                let channelID = PluginOut.s(rawChannel["id"] ?? rawChannel["channelId"], max: 1200)
+                guard !channelID.isEmpty else { return nil }
+                let title = PluginOut.s(rawChannel["name"] ?? rawChannel["title"], max: 100).nonEmptyOr("频道\(channelIndex + 1)")
+                // event ID is carried with the episode so the shared player can resolve it later.
+                return HGEpisode(ep: channelIndex + 1, vid: eventID + "|" + channelID, duration: 0, title: title, page: lineID)
+            }
+            guard !channels.isEmpty else { return nil }
+            return HGPlayLine(id: lineID, name: lineName, episodes: channels)
+        }
+        guard !lines.isEmpty else { throw ProviderError.upstream("直播源没有返回可播放频道") }
+        let channels = lines.first?.episodes ?? []
+        let title = PluginOut.s(channelObject["title"], max: 200).nonEmptyOr(series.title)
+        return HGSeriesDetail(
+            source: series.source,
+            seriesId: series.seriesId,
+            title: title,
+            cover: series.cover,
+            desc: PluginOut.s(channelObject["description"], max: 2000),
+            author: nil,
+            actors: [],
+            onlineTime: 0,
+            totalEps: channels.count,
+            episodes: channels,
+            tags: [],
+            episodeLabel: "直播频道",
+            lines: lines,
+            isLive: true
+        )
+    }
+
+    static func resolve(_ series: HGSeries, episode: HGEpisode, pluginID: String) async throws -> [String: Any] {
+        let components = episode.vid.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+        guard components.count == 2, !components[0].isEmpty, !components[1].isEmpty else {
+            throw ProviderError.invalid("直播频道标识无效")
+        }
+        let match = series.liveMatch.map(matchPayload) ?? [:]
+        return try await PluginRuntime.call(pluginID, "resolve", [
+            "protocol": protocolVersion,
+            "eventId": String(components[0]),
+            "lineId": episode.page ?? "",
+            "channelId": String(components[1]),
+            "espnMatch": match
+        ]) as? [String: Any] ?? [:]
+    }
+
+    private static func matchPayload(_ match: LiveMatchInfo) -> [String: Any] {
+        var home: [String: Any] = ["name": match.home.name]
+        if let logo = match.home.logo { home["logo"] = logo }
+        var away: [String: Any] = ["name": match.away.name]
+        if let logo = match.away.logo { away["logo"] = logo }
+        var result: [String: Any] = [
+            "home": home, "away": away, "status": match.status,
+            "league": match.league ?? "", "date": match.matchDate ?? "",
+            "kickoff": match.kickoff ?? ""
+        ]
+        if let score = match.homeScore { result["homeScore"] = score }
+        if let score = match.awayScore { result["awayScore"] = score }
+        if let clock = match.elapsedTime { result["elapsedTime"] = clock }
+        return result
+    }
+}
