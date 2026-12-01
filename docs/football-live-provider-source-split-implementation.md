@@ -74,3 +74,9 @@
 ## App 侧协议适配补充
 
 静态检查发现 QuickJS `PluginInstance` 最初只把普通站源函数写入导出能力集合，导致即使 JS 定义了五个 live 函数，manifest 能力预检也可能判定缺失。已在 `STV/Plugins/PluginRuntime.swift` 将 `getMatches`、`matchEvent`、`getChannels`、`resolve`、`getStatus` 纳入导出识别。该修正已提交到 App 开发分支；尚未运行测试。
+
+## 本轮补充修正
+
+- 两个匹配器现在允许单一有效维度形成候选；只有候选唯一或明显领先时才接受，弱候选/并列候选拒绝，避免把“候选初筛”误当作“自动认定”。
+- 88 频道 ID 保留原始线路 URL 指纹；resolve 不再仅依赖频道数组序号，避免线路刷新后顺序变化导致错播。
+- QuickJS 导出能力登记已同步补齐五个协议函数；manifest 的 requiredCapabilities 预检才可识别新 Provider 的函数。
