@@ -294,8 +294,7 @@ final class PluginStore: ObservableObject {
     func checkUpdates() async -> [PendingInstall] {
         var out: [PendingInstall] = []
         for p in plugins {
-            guard p.manifest.type != .live,
-                  let u = p.manifest.update?.url, !u.isEmpty else { continue }
+            guard let u = p.manifest.update?.url, !u.isEmpty else { continue }
             do {
                 // raw.githubusercontent 有 CDN 缓存，追加时间戳避免拿到旧的 manifest 版本号。
                 let fresh = u + (u.contains("?") ? "&" : "?") + "_=" + String(Int(Date().timeIntervalSince1970))
