@@ -1739,50 +1739,50 @@ struct FootballMatchDetailView: View {
     }
 
     var body: some View {
-        ScrollView {
-            // 比分卡 + Tab 条作为吸顶 Section header，和赛事首页一样属于页面内容：
-            // 下拉刷新时整页一起下移，系统刷新指示器出现在最顶部。
-            LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
-                Section {
-                    matchDataPanel
-                        .padding(.bottom, 28)
-                } header: {
-                    detailPinnedHeader
-                }
+        VStack(spacing: 0) {
+            // 比分卡 + Tab 条固定在顶部，不参与下拉刷新；只有下方详细内容下拉刷新。
+            detailPinnedHeader
+
+            ScrollView {
+                matchDataPanel
+                    .padding(.bottom, 28)
+                    .compatScrollContent()
             }
-            .compatScrollContent()
-        }
-        .accessibilityIdentifier("football.detail.scrollView")
-        // 上滑收缩比分卡、回到顶部恢复；下拉刷新交给系统 refreshable，不再单独拖动卡片条。
-        .compatOnScrolled(threshold: 24) { scrolled in
-            guard scrolled != isScoreHeaderCompact else { return }
-            withAnimation(DS.select) { isScoreHeaderCompact = scrolled }
-        }
-        // 横向滑动在当前手势内稳定切换 Tab。
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 10)
-                .onChanged { value in
-                    let dx = abs(value.translation.width)
-                    let dy = abs(value.translation.height)
-                    guard dx > 44, dx > dy * 1.4, !didSwipeDetailTab else { return }
-                    didSwipeDetailTab = true
-                    DS.tick()
-                    shiftDetailTab(value.translation.width < 0 ? 1 : -1)
-                    // 手势若未收到 onEnded（被取消或视图重建），兜底复位，避免之后无法再切 Tab。
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 600_000_000)
-                        didSwipeDetailTab = false
+            .accessibilityIdentifier("football.detail.scrollView")
+            // 上滑收缩比分卡、回到顶部恢复；下拉刷新只作用于下方详细内容。
+            .compatOnScrolled(threshold: 24) { scrolled in
+                guard scrolled != isScoreHeaderCompact else { return }
+                withAnimation(DS.select) { isScoreHeaderCompact = scrolled }
+            }
+            // 横向滑动在当前手势内稳定切换 Tab。
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 10)
+                    .onChanged { value in
+                        let dx = abs(value.translation.width)
+                        let dy = abs(value.translation.height)
+                        guard dx > 44, dx > dy * 1.4, !didSwipeDetailTab else { return }
+                        didSwipeDetailTab = true
+                        DS.tick()
+                        shiftDetailTab(value.translation.width < 0 ? 1 : -1)
+                        // 手势若未收到 onEnded（被取消或视图重建），兜底复位，避免之后无法再切 Tab。
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 600_000_000)
+                            didSwipeDetailTab = false
+                        }
                     }
-                }
-                .onEnded { _ in
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 140_000_000)
-                        didSwipeDetailTab = false
+                    .onEnded { _ in
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 140_000_000)
+                            didSwipeDetailTab = false
+                        }
                     }
-                }
-        )
-        .scrollIndicators(.hidden)
-        // 全页统一白底；顶部再铺一层渐变，保证下拉/吸顶时状态栏区域不会露出白块。
+            )
+            .scrollIndicators(.hidden)
+            .refreshable {
+                await refreshCurrentTab()
+            }
+        }
+        // 全页统一白底；顶部再铺一层渐变，保证状态栏区域不会露出白块。
         .background(alignment: .top) {
             ZStack(alignment: .top) {
                 STVTheme.surface
@@ -1792,13 +1792,6 @@ struct FootballMatchDetailView: View {
             .ignoresSafeArea(edges: .top)
         }
         .toolbar(.hidden, for: .navigationBar)
-        .refreshable {
-            // 下拉刷新同时更新比分头（比分/状态/时间）与下方内容，避免顶部显示旧比分。
-            async let matchRefresh: Void = refreshCurrentMatch()
-            async let detailRefresh: Void = loadDetail(force: true)
-            async let sourceRefresh: Void = loadLiveSources(force: true, manual: true)
-            _ = await (matchRefresh, detailRefresh, sourceRefresh)
-        }
         .onDisappear {
             cancelLiveSourceRequest()
             store.cancelDetail(eventID: currentMatch.providerEventID)
@@ -1817,7 +1810,9 @@ struct FootballMatchDetailView: View {
             if state == .finished { closeInlinePlayer() }
         }
         .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(scenePhase == .active)") {
-            await loadDetail(force: false)
+            async let initialDetail: Void = loadDetail(force: false)
+            async let initialMatch: Void = refreshCurrentMatch()
+            _ = await (initialDetail, initialMatch)
             while !Task.isCancelled, scenePhase == .active,
                   let interval = FootballLiveScheduler.detailRefreshInterval(for: currentMatch.state) {
                 do {
@@ -1826,7 +1821,10 @@ struct FootballMatchDetailView: View {
                     break
                 }
                 guard !Task.isCancelled else { break }
-                await loadDetail(force: true)
+                // 详情/事件/文字直播自动更新，同时刷新比分头，保持与首页比分和进行时间一致。
+                async let detailRefresh: Void = loadDetail(force: true)
+                async let matchRefresh: Void = refreshCurrentMatch()
+                _ = await (detailRefresh, matchRefresh)
             }
         }
         .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(currentMatch.kickoffAt?.timeIntervalSince1970 ?? -1):\(scenePhase == .active)") {
@@ -1903,37 +1901,16 @@ struct FootballMatchDetailView: View {
 
     private var liveSourceSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // 「N 条线路」标签与刷新入口：即使没有线路也保留工具行，避免页面显得空旷。
-            HStack(spacing: 10) {
-                if !availableLiveLines.isEmpty {
-                    liveLineCountPill
-                }
-                Spacer(minLength: 0)
-                if liveSourceAvailability == .allowed || liveSourceAvailability == .notStarted
-                    || (FootballLiveMockLines.isEnabled && currentMatch.state != .finished) {
-                    FootballGlassIconButton(
-                        icon: "arrow.clockwise",
-                        size: 32,
-                        label: "刷新直播线路",
-                        identifier: "football.liveLinesRetry"
-                    ) {
-                        Task {
-                            await loadLiveSources(
-                                force: true,
-                                manual: liveSourceAvailability == .notStarted
-                            )
-                        }
-                    }
-                    .disabled(liveSourceLoading)
-                    // 隐藏调试入口：长按刷新按钮开启/关闭 3 条模拟线路。
+            // 直播区不再放独立刷新按钮，下拉详细内容即可刷新；长按线路数量胶囊可切换调试模拟线路。
+            if !availableLiveLines.isEmpty {
+                liveLineCountPill
                     .simultaneousGesture(
                         LongPressGesture(minimumDuration: 1.2)
                             .onEnded { _ in toggleMockLiveLines() }
                     )
-                }
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
             }
-            .padding(.top, 4)
-            .padding(.bottom, 8)
 
             if !effectiveLiveSources.isEmpty {
                 liveProviderGroups
@@ -1966,26 +1943,17 @@ struct FootballMatchDetailView: View {
             } else if liveSourceLoading {
                 liveLoadingRow
             } else if let liveSourceError {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(liveSourceError).font(.footnote).foregroundStyle(STVTheme.secondary)
-                    Button("重新获取") {
-                        Task {
-                            await loadLiveSources(
-                                force: true,
-                                manual: liveSourceAvailability == .notStarted
-                            )
-                        }
-                    }
-                    .font(.footnote.weight(.semibold))
-                }
-                .padding(.bottom, 15)
+                Text(liveSourceError)
+                    .font(.footnote)
+                    .foregroundStyle(STVTheme.secondary)
+                    .padding(.bottom, 15)
             } else if liveSourceAvailability == .notStarted {
                 manualLiveLoadRow
             } else {
                 liveEmptyState(
                     icon: "antenna.radiowaves.left.and.right.slash",
                     title: "暂无可用直播线路",
-                    message: "可以点击右上角刷新重试"
+                    message: "下拉刷新重试"
                 )
             }
         }
@@ -2059,6 +2027,11 @@ struct FootballMatchDetailView: View {
         }
         .padding(.bottom, 15)
         .accessibilityIdentifier("football.liveEmptyState")
+        // 无线路时保留隐藏调试入口：长按空状态开启/关闭模拟线路。
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 1.2)
+                .onEnded { _ in toggleMockLiveLines() }
+        )
     }
 
     /// Provider 匹配出的直播线路（国内线路1、国内线路2…），点击直接在详情页内嵌播放。
@@ -2153,6 +2126,11 @@ struct FootballMatchDetailView: View {
         .buttonStyle(.plain)
         .disabled(liveSourceLoading)
         .accessibilityIdentifier("football.manualLoadLines")
+        // 未开赛手动加载入口也保留隐藏调试开关。
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 1.2)
+                .onEnded { _ in toggleMockLiveLines() }
+        )
     }
 
     private var liveLoadingRow: some View {
@@ -3451,6 +3429,20 @@ struct FootballMatchDetailView: View {
     private func loadDetail(force: Bool) async {
         guard let slug = currentMatch.leagueSlug else { return }
         await store.loadDetail(leagueSlug: slug, eventID: currentMatch.providerEventID, forceRefresh: force)
+    }
+
+    /// 下拉刷新只刷新当前 Tab 需要的数据；顶部比分卡始终同步当前比赛。
+    private func refreshCurrentTab() async {
+        switch detailActiveTab {
+        case .live:
+            async let matchRefresh: Void = refreshCurrentMatch()
+            async let sourceRefresh: Void = loadLiveSources(force: true, manual: true)
+            _ = await (matchRefresh, sourceRefresh)
+        default:
+            async let matchRefresh: Void = refreshCurrentMatch()
+            async let detailRefresh: Void = loadDetail(force: true)
+            _ = await (matchRefresh, detailRefresh)
+        }
     }
 
     /// 下拉刷新时一并刷新当前这一场：比分、状态、比赛时间都会同步到顶部比分卡。
