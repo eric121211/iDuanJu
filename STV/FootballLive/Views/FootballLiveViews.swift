@@ -1877,7 +1877,8 @@ struct FootballMatchDetailView: View {
                     liveLineCountPill
                 }
                 Spacer(minLength: 0)
-                if liveSourceAvailability == .allowed || liveSourceAvailability == .notStarted {
+                if liveSourceAvailability == .allowed || liveSourceAvailability == .notStarted
+                    || (FootballLiveMockLines.isEnabled && currentMatch.state != .finished) {
                     FootballGlassIconButton(
                         icon: "arrow.clockwise",
                         size: 32,
