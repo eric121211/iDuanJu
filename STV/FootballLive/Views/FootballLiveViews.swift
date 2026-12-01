@@ -3416,6 +3416,8 @@ private struct FootballInlineLivePlayer: View {
 
     @StateObject private var coordinator: PlaybackCoordinator
     @State private var fullscreen = false
+    /// 全屏层展示/关闭动画期间隐藏内嵌视频表面，避免同一个引擎表面被两处同时挂载。
+    @State private var holdInlineSurface = false
     /// 通过全屏按钮进入：锁住横屏，直到用户主动退出；旋转进入则不锁定。
     @State private var fullscreenLocked = false
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -3443,8 +3445,8 @@ private struct FootballInlineLivePlayer: View {
     var body: some View {
         ZStack {
             Color.black
-            // 全屏时由全屏层挂载视频表面，避免同一个引擎表面被两处同时挂载。
-            if !fullscreen {
+            // 全屏层挂载期间隐藏内嵌视频表面，避免同一个引擎表面被两处同时挂载。
+            if !holdInlineSurface {
                 PlayerLayerView(coordinator: coordinator, fill: true, engine: coordinator.engineKind)
             }
             LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
@@ -3489,8 +3491,8 @@ private struct FootballInlineLivePlayer: View {
         .background(Color.black)
         .accessibilityIdentifier("football.inlinePlayer")
         .compatOnSize { size in
-            // 全屏时该视图被覆盖，不需要把横屏尺寸回填给详情页布局。
-            guard !fullscreen, size.height > 0 else { return }
+            // 全屏期间该视图被覆盖，不需要把横屏尺寸回填给详情页布局。
+            guard !holdInlineSurface, size.height > 0 else { return }
             onHeight(size.height)
         }
         .task {
@@ -3512,11 +3514,17 @@ private struct FootballInlineLivePlayer: View {
         }
         .onDisappear {
             // 全屏层覆盖时不算离开详情页，保持播放与旋转状态。
-            guard !fullscreen else { return }
+            guard !holdInlineSurface else { return }
             coordinator.teardown()
             OrientationGate.lockPortrait()
         }
-        .fullScreenCover(isPresented: $fullscreen) {
+        .fullScreenCover(
+            isPresented: $fullscreen,
+            onDismiss: {
+                // 等全屏层完全移除后再恢复内嵌视频表面，避免表面被来回抢占。
+                holdInlineSurface = false
+            }
+        ) {
             FootballFullscreenLivePlayer(
                 coordinator: coordinator,
                 lineName: line.name.isEmpty ? "直播线路" : line.name,
@@ -3528,6 +3536,7 @@ private struct FootballInlineLivePlayer: View {
     private func enterFullscreen(locked: Bool) {
         guard !fullscreen else { return }
         fullscreenLocked = locked
+        holdInlineSurface = true
         fullscreen = true
         if locked {
             // 明确点击全屏按钮：锁住横屏，旋转设备也不会退出。
