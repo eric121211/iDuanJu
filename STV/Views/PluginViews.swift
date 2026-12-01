@@ -21,7 +21,7 @@ struct PluginsView: View {
     @State private var bundled: [(name: String, manifest: PluginManifest, data: Data)] = []
 
     var body: some View {
-        let plugins = store.visiblePlugins, recommended = self.recommended
+        let plugins = store.visiblePlugins.filter { $0.manifest.type != .live }, recommended = self.recommended
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 NavigationLink { SourceStoreView() } label: {
@@ -203,8 +203,13 @@ struct PluginsView: View {
     private func prepare(_ work: @escaping () async throws -> PendingInstall) {
         busy = "prepare"; message = nil
         Task {
-            do { let p = try await Task.detached { try await work() }.value; pending = p }
-            catch { message = error.localizedDescription }
+            do {
+                let p = try await Task.detached { try await work() }.value
+                guard p.manifest.type != .live else {
+                    throw PluginError.install("赛事直播 Provider 请从「我的 → 赛事设置 → 直播线路管理」安装和管理")
+                }
+                pending = p
+            } catch { message = error.localizedDescription }
             busy = nil
         }
     }
