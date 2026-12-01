@@ -156,6 +156,24 @@ private enum FootballLeagueCatalog {
     ]
 }
 
+/// 赛事直播状态红点：详情页与紧凑比分条共用同一套轻量闪烁动画。
+private struct FootballLivePulseDot: View {
+    @State private var isPulsing = false
+n
+    var size: CGFloat = 6
+
+    var body: some View {
+        Circle()
+            .fill(Color.red)
+            .frame(width: size, height: size)
+            .opacity(isPulsing ? 0.38 : 1)
+            .scaleEffect(isPulsing ? 0.82 : 1.12)
+            .animation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true), value: isPulsing)
+            .onAppear { isPulsing = true }
+            .accessibilityHidden(true)
+    }
+}
+
 /// 圆形玻璃图标按钮：首页筛选/日历、详情刷新等统一使用，和全局悬浮控件一致。
 private struct FootballGlassIconButton: View {
     let icon: String
@@ -1342,7 +1360,7 @@ private struct FootballMatchScoreHero: View {
                 }
                 Spacer(minLength: 6)
                 HStack(spacing: 5) {
-                    if isLive { Circle().fill(Color.red).frame(width: 6, height: 6) }
+                    if isLive { FootballLivePulseDot(size: 6) }
                     Text(topStatus).font(.caption.weight(.bold)).monospacedDigit()
                 }
                 .foregroundStyle(isLive ? Color.red : onSurfaceSecondary)
@@ -2600,7 +2618,7 @@ struct FootballMatchDetailView: View {
                 .minimumScaleFactor(0.75)
             HStack(spacing: 4) {
                 if [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) {
-                    Circle().fill(Color.red).frame(width: 5, height: 5)
+                    FootballLivePulseDot(size: 5)
                 }
                 Text(currentMatch.displayClock ?? statusName(currentMatch.state))
                     .font(.caption2.weight(.semibold).monospacedDigit())
