@@ -5,8 +5,8 @@ import XCTest
 final class FootballLiveSourceManagerTests: XCTestCase {
     private func makePlugin(
         id: String,
-        type: PluginType = .video,
-        capabilities: [String] = ["detail", "play"]
+        type: PluginType = .live,
+        capabilities: [String] = ["getMatches", "matchEvent", "getChannels", "resolve", "getStatus"]
     ) -> InstalledPlugin {
         let manifest = PluginManifest(
             schema: 1,
@@ -40,9 +40,9 @@ final class FootballLiveSourceManagerTests: XCTestCase {
     }
 
     func testOnlyExplicitOrKnownLegacyVideoPluginsAreEligible() {
-        let explicit = makePlugin(id: "com.example.provider", capabilities: ["detail", "play", "footballLiveProvider"])
-        let legacy = makePlugin(id: FootballLiveProviderCapability.legacyPluginID)
-        let ordinaryVideo = makePlugin(id: "com.example.video")
+        let explicit = makePlugin(id: "com.example.provider")
+        let legacy = makePlugin(id: FootballLiveProviderCapability.legacyPluginID, type: .video, capabilities: ["detail", "play"])
+        let ordinaryVideo = makePlugin(id: "com.example.video", type: .video, capabilities: ["detail", "play"])
         let liveType = makePlugin(id: "com.example.live", type: .live, capabilities: ["play"])
 
         XCTAssertTrue(FootballLiveProviderCapability.isCompatible(explicit))
@@ -104,12 +104,12 @@ final class FootballLiveSourceManagerTests: XCTestCase {
     func testLegacyMigrationIsIdempotentAndRequiresCompatibleManifest() throws {
         let (manager, defaults, suite) = makeManager()
         defer { defaults.removePersistentDomain(forName: suite) }
-        let legacy = makePlugin(id: FootballLiveProviderCapability.legacyPluginID)
+        let legacy = makePlugin(id: FootballLiveProviderCapability.legacyPluginID, type: .video, capabilities: ["detail", "play"])
         XCTAssertTrue(manager.migrateLegacyProviderIfNeeded(installed: legacy))
         XCTAssertFalse(manager.migrateLegacyProviderIfNeeded(installed: legacy))
         XCTAssertEqual(manager.orderedSources.map(\.pluginID), [legacy.id])
 
-        let incompatible = makePlugin(id: legacy.id, capabilities: ["play"])
+        let incompatible = makePlugin(id: legacy.id, type: .video, capabilities: ["play"])
         XCTAssertFalse(manager.migrateLegacyProviderIfNeeded(installed: incompatible))
     }
 
