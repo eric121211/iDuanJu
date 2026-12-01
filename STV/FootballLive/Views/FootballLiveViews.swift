@@ -198,19 +198,6 @@ private struct FootballWarmTopGlow: View {
     }
 }
 
-/// 用页面底色填满状态栏安全区，避免滚动内容上滑后与系统状态栏重合。
-private struct FootballStatusBarScrim: View {
-    var body: some View {
-        Color.clear
-            .frame(height: 0)
-            .background {
-                STVTheme.bg
-                    .ignoresSafeArea(edges: .top)
-            }
-            .allowsHitTesting(false)
-    }
-}
-
 /// 收集日期条中每个日期按钮的布局，用于按住拖动时按位置选择日期。
 private struct FootballDateChipFrameKey: PreferenceKey {
     static var defaultValue: [Int: CGRect] = [:]
@@ -382,7 +369,7 @@ struct FootballLiveHomeView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 12)
-                .background(STVTheme.bg)
+                .background(Color.clear)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("football.home.header")
 
@@ -497,10 +484,15 @@ struct FootballLiveHomeView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
                         .padding(.bottom, 10)
-                        .background(STVTheme.bg)
+                        .background(Color.clear)
                         Hairline()
                     }
-                    .background(STVTheme.bg)
+                    .background {
+                        ZStack {
+                            STVTheme.bg
+                            FootballWarmTopGlow()
+                        }
+                    }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("football.home.stickyHeader")
                 }
@@ -512,9 +504,13 @@ struct FootballLiveHomeView: View {
         .refreshable {
             await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
         }
-        .background(STVTheme.bg)
-        .overlay(alignment: .top) {
-            FootballStatusBarScrim()
+        // 与首页同源的暖橙顶光，状态栏与顶部区域连成一体。
+        .background(alignment: .top) {
+            ZStack(alignment: .top) {
+                STVTheme.bg
+                FootballWarmTopGlow()
+            }
+            .ignoresSafeArea()
         }
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .navigationBar)
@@ -2408,13 +2404,13 @@ struct FootballMatchDetailView: View {
         .layoutPriority(1)
     }
 
-    /// 紧凑比分条里的球队：中文主名 + 小字英文原名，主队在左、客队在右。
+    /// 紧凑比分条里的球队：中文主名 + 下方小字英文原名，主队在前、客队在后。
     @ViewBuilder
     private func compactTeamName(_ team: FootballLiveTeam, isAway: Bool) -> some View {
         VStack(alignment: isAway ? .trailing : .leading, spacing: 0) {
             Text(team.displayName)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(isAway ? STVTheme.text.opacity(0.75) : STVTheme.text)
+                .foregroundStyle(STVTheme.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             if let english = team.displayEnglishName {
@@ -2498,7 +2494,7 @@ struct FootballMatchDetailView: View {
                             .font(.subheadline.weight(.bold).monospacedDigit())
                             .foregroundStyle(STVTheme.accent)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(name)
+                        Text(FootballStatNames.chinese(name))
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(STVTheme.secondary)
                             .multilineTextAlignment(.center)
@@ -2796,7 +2792,7 @@ struct FootballMatchDetailView: View {
                     .foregroundStyle(home == nil ? STVTheme.secondary : STVTheme.accent)
                     .frame(minWidth: 44, alignment: .leading)
                 Spacer(minLength: 3)
-                Text(name)
+                Text(FootballStatNames.chinese(name))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(STVTheme.secondary)
                     .multilineTextAlignment(.center)
