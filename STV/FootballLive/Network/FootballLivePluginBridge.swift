@@ -312,7 +312,7 @@ enum FootballLiveProviderHub {
         var errors: [String]
     }
 
-    /// 单个 Provider 的最长等待时间；超时只影响该 Provider，不阻塞其他线路。
+    /// App 对唯一足球插件调用的总等待上限；JRS/88 各自的超时隔离由插件内部实现。
     private static let providerTimeout: TimeInterval = 12
 
     private struct Outcome: @unchecked Sendable {
@@ -355,8 +355,8 @@ enum FootballLiveProviderHub {
         )
     }
 
-    /// 给单个 Provider 加独立超时。超时或页面取消后立即返回，不再等待无法协作取消的
-    /// QuickJS 任务，避免一个慢 Provider 拖住所有线路；后台任务会被请求取消。
+    /// 给唯一足球插件调用设置总超时。超时或页面取消后立即返回，不再等待无法协作取消的
+    /// QuickJS 任务；JRS/88 单线路故障隔离必须由插件内部聚合器负责。
     private static func fetchOutcome(
         for pluginID: String,
         match: FootballLiveMatch,
