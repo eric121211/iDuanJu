@@ -49,7 +49,7 @@ final class FootballLiveStoreTests: XCTestCase {
             revisionsNow: ["new-fixture": 1]
         )
 
-        XCTAssertEqual(Set(merged.map(\\.id)), Set(["other", "new-fixture"]))
+        XCTAssertEqual(Set(merged.map(\.id)), Set(["other", "new-fixture"]))
         XCTAssertEqual(merged.first(where: { $0.id == "new-fixture" })?.state, .live)
     }
 
