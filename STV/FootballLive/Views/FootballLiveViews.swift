@@ -289,7 +289,10 @@ struct FootballLiveHomeView: View {
     }
 
     private var dayMatches: [FootballLiveMatch] {
-        FootballLiveStore.matches(onLocalDate: selectedDate, from: store.matches)
+        let matches = FootballLiveStore.matches(onLocalDate: selectedDate, from: store.matches)
+        // 缺少开球时间的比赛只归入“今天”，避免切到任意日期都重复出现。
+        guard !Calendar.current.isDateInToday(selectedDate) else { return matches }
+        return matches.filter { $0.kickoffAt != nil }
     }
 
     private var visibleMatches: [FootballLiveMatch] {
@@ -852,6 +855,8 @@ struct FootballLiveHomeView: View {
             if selectedLeague != "all", !known.contains(selectedLeague) { selectedLeague = "all" }
             scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
         } catch {
+            // 允许下次出现时重试（例如 .task 因切页被取消）。
+            hasLoadedLeagueCatalog = false
             // Keep the last-known/offline catalog when ESPN directory is unavailable.
         }
     }

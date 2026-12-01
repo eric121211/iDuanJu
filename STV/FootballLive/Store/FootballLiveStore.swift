@@ -239,6 +239,9 @@ final class FootballLiveStore: ObservableObject {
         let task = Task { [weak self] in
             do {
                 if !forceRefresh, let cached = await cache.readDetail(providerID: providerID, eventID: eventID) {
+                    // 已被取消/替换的旧任务不得用磁盘缓存覆盖更新的详情。
+                    try Task.checkCancellation()
+                    guard self?.detailTaskTokens[eventID] == token else { throw CancellationError() }
                     self?.matchDetails[eventID] = cached.detail
                     if !cached.isStale {
                         if self?.detailTaskTokens[eventID] == token {
@@ -294,14 +297,17 @@ final class FootballLiveStore: ObservableObject {
         let requestGeneration = generation
         let requestCacheKey = activeCacheKey
         do {
-            let fetched = try await service.fetchScoreboards(leagueSlugs: [leagueSlug], date: date)
+            // 与首页一致：把开球时刻归一成“本地日历日 + UTC 零点”，保证日期查询覆盖该场比赛。
+            let queryDate = date.map { Self.localQueryDate(containing: $0) }
+            let fetched = try await service.fetchScoreboards(leagueSlugs: [leagueSlug], date: queryDate)
             guard generation == requestGeneration, activeCacheKey == requestCacheKey else { return }
             guard let incoming = fetched.first(where: { $0.providerEventID == eventID }) else { return }
             let previous = match(id: incoming.id).map { [$0] } ?? []
             let updated = Self.recordingFinishObservation([incoming], previous: previous, known: finishObservations).first ?? incoming
+            // 单场刷新只更新当前查询中的比赛，避免把其他日期的赛事写进活动快照。
+            guard let index = matches.firstIndex(where: { $0.id == updated.id }) else { return }
             matchUpdateRevisions[updated.id, default: 0] &+= 1
-            if let index = matches.firstIndex(where: { $0.id == updated.id }) { matches[index] = updated }
-            else { matches.append(updated) }
+            matches[index] = updated
             if updated.state == .finished, let finishedAt = updated.finishedAt { finishObservations[updated.id] = finishedAt }
 
             // Keep every subscriber (home cards, match detail and player) on the same freshness
@@ -397,6 +403,14 @@ final class FootballLiveStore: ObservableObject {
             }
             return match
         }
+    }
+
+    /// 任意时刻 → “设备本地日历日 + UTC 零点”，与首页 queryDate 的编码保持一致。
+    static func localQueryDate(containing instant: Date, calendar: Calendar = .current) -> Date {
+        let parts = calendar.dateComponents([.year, .month, .day], from: instant)
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        return utc.date(from: parts) ?? instant
     }
 
     static func makeCacheKey(slugs: [String], date: Date?) -> String {
