@@ -103,6 +103,7 @@ struct ProfileView: View {
         }.value
         await HongguoClient.shared.clearResolveCache()
         await FootballLiveCache().removeAll()
+        await MainActor.run { FootballLogoStore.shared.removeAll() }
         URLCache.shared.removeAllCachedResponses()
         message = "缓存已清空"
     }
