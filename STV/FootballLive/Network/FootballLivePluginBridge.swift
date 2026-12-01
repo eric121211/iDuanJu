@@ -187,3 +187,58 @@ enum FootballLivePluginBridge {
         return formatter.string(from: date)
     }
 }
+
+/// 调试用模拟直播线路：没有真实线路时验证 3 条线路列表、内嵌播放与全屏。
+/// 在详情页直播区「长按刷新按钮」开启/关闭；使用公共 HLS 测试流，不代表真实比赛信号。
+@MainActor
+enum FootballLiveMockLines {
+    private static let defaultsKey = "stv.football.mockLiveLines"
+
+    static var isEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: defaultsKey) }
+        set { UserDefaults.standard.set(newValue, forKey: defaultsKey) }
+    }
+
+    /// 公共 HLS 测试流（Mux / Apple / Unified Streaming 样例）。
+    static let streamURLs: [String] = [
+        "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+        "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8",
+        "https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8"
+    ]
+
+    /// 3 条模拟线路，每条线路 1 个频道；`vid` 直接保存测试流地址供播放器解析。
+    static func detail(for match: FootballLiveMatch) -> HGSeriesDetail? {
+        guard let series = FootballLivePluginBridge.makeSeries(for: match) else { return nil }
+        let lines = streamURLs.enumerated().map { index, url in
+            HGPlayLine(
+                id: "mock-line-\(index + 1)",
+                name: "模拟线路 \(index + 1)",
+                episodes: [
+                    HGEpisode(ep: 1, vid: url, duration: 0, title: "模拟信号 \(index + 1)")
+                ]
+            )
+        }
+        guard let first = lines.first else { return nil }
+        return HGSeriesDetail(
+            source: series.source,
+            seriesId: series.seriesId,
+            title: series.title,
+            author: nil,
+            actors: [],
+            onlineTime: 0,
+            totalEps: 1,
+            episodes: first.episodes,
+            episodeLabel: "模拟线路",
+            lines: lines,
+            isLive: true
+        )
+    }
+
+    static func makeCoordinator(series: HGSeries, line: HGPlayLine) -> PlaybackCoordinator {
+        let url = line.episodes.first.flatMap { URL(string: $0.vid) }
+            ?? URL(string: streamURLs[0])!
+        return PlaybackCoordinator(series: series, resolve: { _ in
+            .remote(url, [:])
+        })
+    }
+}

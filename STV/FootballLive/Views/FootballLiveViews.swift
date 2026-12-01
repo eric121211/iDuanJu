@@ -207,14 +207,6 @@ private struct FootballDateChipFrameKey: PreferenceKey {
     }
 }
 
-/// 日期条底边在首页滚动视图中的位置：横滑只在日期条以下（列表区域）切换日期。
-private struct FootballDateStripBottomKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
 @MainActor
 struct FootballLiveHomeView: View {
     @StateObject private var store: FootballLiveStore
@@ -229,7 +221,6 @@ struct FootballLiveHomeView: View {
     /// 日期条固定的五天窗口基准；按住拖动选择时不随选中日期跳动。
     @State private var dateStripAnchor = Calendar.current.startOfDay(for: Date())
     @State private var dateChipFrames: [Int: CGRect] = [:]
-    @State private var dateStripBottom: CGFloat = 0
     @State private var didScrubDateStrip = false
     /// 滑动赛事列表时暂时屏蔽比赛卡片点击，避免松手误进详情页。
     @State private var isSwipingList = false
@@ -452,6 +443,8 @@ struct FootballLiveHomeView: View {
                                 .font(.footnote).foregroundStyle(STVTheme.tertiary)
                         }
                     }
+                    // 日期切换手势只作用于赛事列表区域，避免横滑联赛/状态芯片时误切日期。
+                    .simultaneousGesture(dateSwipeGesture)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 28)
                 } header: {
@@ -489,14 +482,6 @@ struct FootballLiveHomeView: View {
                             .coordinateSpace(name: "football.dateStrip")
                             .onPreferenceChange(FootballDateChipFrameKey.self) { dateChipFrames = $0 }
                             .simultaneousGesture(dateStripScrubGesture)
-                            .background {
-                                GeometryReader { proxy in
-                                    Color.clear.preference(
-                                        key: FootballDateStripBottomKey.self,
-                                        value: proxy.frame(in: .named("football.home.scroll")).maxY
-                                    )
-                                }
-                            }
                             .accessibilityIdentifier("football.home.dateSelector")
                         }
                         .padding(.horizontal, 16)
@@ -517,14 +502,6 @@ struct FootballLiveHomeView: View {
             }
         }
         .accessibilityIdentifier("football.home.scrollView")
-        .coordinateSpace(name: "football.home.scroll")
-        .onPreferenceChange(FootballDateStripBottomKey.self) { value in
-            // 只在位置明显变化时更新，减少滚动过程中首页的重绘。
-            if abs(value - dateStripBottom) >= 2 { dateStripBottom = value }
-        }
-        // 左右滑动切换日期放在滚动视图上，避免给列表内容加手势后影响纵向滚动；
-        // 手势内部再排除日期条以上的筛选区域，防止横滑联赛芯片时误切日期。
-        .simultaneousGesture(dateSwipeGesture)
         .refreshable {
             await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
         }
@@ -752,7 +729,6 @@ struct FootballLiveHomeView: View {
     private var dateSwipeGesture: some Gesture {
         DragGesture(minimumDistance: 10)
             .onChanged { value in
-                guard value.startLocation.y >= dateStripBottom - 1 else { return }
                 let horizontal = abs(value.translation.width)
                 let vertical = abs(value.translation.height)
                 // 横向意图明确后临时屏蔽比赛卡片点击，避免滑动松手误触发进入详情页。
@@ -761,7 +737,6 @@ struct FootballLiveHomeView: View {
                 }
             }
             .onEnded { value in
-                guard value.startLocation.y >= dateStripBottom - 1 else { return }
                 let horizontal = value.translation.width
                 let vertical = value.translation.height
                 // 日期条上的按住拖动已经切换过日期，避免再叠加一天。
@@ -1886,6 +1861,9 @@ struct FootballMatchDetailView: View {
 
     /// 当前可用的直播线路：仅在插件可用且未过期时统计，供「N 条线路」标签使用。
     private var availableLiveLines: [HGPlayLine] {
+        if FootballLiveMockLines.isEnabled, currentMatch.state != .finished {
+            return liveSourceDetail?.lines ?? []
+        }
         guard footballPlugin?.enabled == true,
               liveSourceAvailability != .postMatchExpired else { return [] }
         return liveSourceDetail?.lines ?? []
@@ -1914,12 +1892,23 @@ struct FootballMatchDetailView: View {
                         }
                     }
                     .disabled(liveSourceLoading)
+                    // 隐藏调试入口：长按刷新按钮开启/关闭 3 条模拟线路。
+                    .simultaneousGesture(
+                        LongPressGesture(minimumDuration: 1.2)
+                            .onEnded { _ in toggleMockLiveLines() }
+                    )
                 }
             }
             .padding(.top, 4)
             .padding(.bottom, 8)
 
-            if footballPlugin == nil {
+            if FootballLiveMockLines.isEnabled,
+               currentMatch.state != .finished,
+               let series = liveSourceSeries,
+               let sourceDetail = liveSourceDetail,
+               !sourceDetail.lines.isEmpty {
+                liveLinesList(series: series, lines: sourceDetail.lines)
+            } else if footballPlugin == nil {
                 liveEmptyState(
                     icon: "puzzlepiece.extension",
                     title: "未安装足球直播插件",
@@ -1984,7 +1973,9 @@ struct FootballMatchDetailView: View {
         HStack(spacing: 5) {
             Image(systemName: "dot.radiowaves.left.and.right")
                 .font(.system(size: 11, weight: .semibold))
-            Text("\(availableLiveLines.count) 条线路")
+            Text(FootballLiveMockLines.isEnabled
+                 ? "\(availableLiveLines.count) 条线路 · 模拟"
+                 : "\(availableLiveLines.count) 条线路")
                 .font(.system(size: 11, weight: .semibold))
         }
         .foregroundStyle(STVTheme.accent)
@@ -2083,6 +2074,13 @@ struct FootballMatchDetailView: View {
             inlineLine = nil
             inlinePlayerHeight = 0
         }
+    }
+
+    /// 隐藏调试开关：长按刷新按钮切换模拟线路，用于没有真实直播源时验证 3 条线路与播放。
+    private func toggleMockLiveLines() {
+        closeInlinePlayer()
+        FootballLiveMockLines.isEnabled.toggle()
+        Task { await loadLiveSources(force: true, manual: true) }
     }
 
     /// 未开赛时允许手动加载线路，不再等待开赛前 2 小时。
@@ -2278,6 +2276,18 @@ struct FootballMatchDetailView: View {
     }
 
     private func loadLiveSources(force: Bool = false, manual: Bool = false) async {
+        // 模拟线路优先：用于没有真实直播源时验证 3 条线路与播放流程。
+        if FootballLiveMockLines.isEnabled,
+           currentMatch.state != .finished,
+           let series = FootballLivePluginBridge.makeSeries(for: currentMatch),
+           let mockDetail = FootballLiveMockLines.detail(for: currentMatch) {
+            liveSourceRequestID = nil
+            liveSourceLoading = false
+            liveSourceError = nil
+            liveSourceSeries = series
+            liveSourceDetail = mockDetail
+            return
+        }
         guard !liveSourceLoading || force else { return }
         switch liveSourceAvailability {
         case .notStarted:
@@ -3418,6 +3428,8 @@ private struct FootballInlineLivePlayer: View {
     @State private var fullscreen = false
     /// 全屏层展示/关闭动画期间隐藏内嵌视频表面，避免同一个引擎表面被两处同时挂载。
     @State private var holdInlineSurface = false
+    /// 退出全屏时冻结的最后一帧：视频表面重新挂载前用它过渡，避免出现黑帧。
+    @State private var exitSnapshot: UIImage?
     /// 通过全屏按钮进入：锁住横屏，直到用户主动退出；旋转进入则不锁定。
     @State private var fullscreenLocked = false
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -3439,12 +3451,22 @@ private struct FootballInlineLivePlayer: View {
         self.line = line
         self.onHeight = onHeight
         self.onClose = onClose
-        _coordinator = StateObject(wrappedValue: PlaybackCoordinator(series: series))
+        _coordinator = StateObject(wrappedValue: FootballLiveMockLines.isEnabled
+            ? FootballLiveMockLines.makeCoordinator(series: series, line: line)
+            : PlaybackCoordinator(series: series))
     }
 
     var body: some View {
         ZStack {
             Color.black
+            // 退出全屏后先用最后一帧垫底，视频表面重新挂载后再被实时画面覆盖。
+            if let exitSnapshot {
+                Image(uiImage: exitSnapshot)
+                    .resizable()
+                    .scaledToFill()
+                    .clipped()
+                    .allowsHitTesting(false)
+            }
             // 全屏层挂载期间隐藏内嵌视频表面，避免同一个引擎表面被两处同时挂载。
             if !holdInlineSurface {
                 PlayerLayerView(coordinator: coordinator, fill: true, engine: coordinator.engineKind)
@@ -3493,6 +3515,7 @@ private struct FootballInlineLivePlayer: View {
         }
         .aspectRatio(16.0 / 9.0, contentMode: .fit)
         .background(Color.black)
+        .clipped()
         .accessibilityIdentifier("football.inlinePlayer")
         .compatOnSize { size in
             // 全屏期间该视图被覆盖，不需要把横屏尺寸回填给详情页布局。
@@ -3539,6 +3562,7 @@ private struct FootballInlineLivePlayer: View {
 
     private func enterFullscreen(locked: Bool) {
         guard !fullscreen else { return }
+        exitSnapshot = nil
         fullscreenLocked = locked
         holdInlineSurface = true
         fullscreen = true
@@ -3552,6 +3576,8 @@ private struct FootballInlineLivePlayer: View {
 
     private func exitFullscreen() {
         guard fullscreen else { return }
+        // 冻结当前画面：全屏层完全消失、视频表面重新挂载前，用它避免黑帧。
+        exitSnapshot = PlaybackCoordinator.snapshot(coordinator.engine.surface)
         fullscreen = false
         fullscreenLocked = false
         // 退出全屏回到竖屏详情页，播放内核保持不变，继续播放。
