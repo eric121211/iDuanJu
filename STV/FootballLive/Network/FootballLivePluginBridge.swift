@@ -217,7 +217,7 @@ enum FootballLiveProviderHub {
         manager.reconcileInstalledPlugins(PluginStore.allSnapshot())
         guard manager.configuration.moduleEnabled else { return Result(sources: [], errors: []) }
 
-        struct Outcome {
+        struct Outcome: @unchecked Sendable {
             let pluginID: String
             let source: FootballLivePluginBridge.Source?
             let error: String?
