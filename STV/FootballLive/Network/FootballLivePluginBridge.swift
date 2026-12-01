@@ -157,12 +157,14 @@ enum FootballLivePluginBridge {
     /// Prevent an outstanding request from writing cache after its detail screen is gone.
     @MainActor
     static func invalidatePendingRequest(for match: FootballLiveMatch) {
-        let prefix = match.id + "|"\n        requestTokens = requestTokens.filter { !$0.key.hasPrefix(prefix) }
+        let prefix = match.id + "|"
+        requestTokens = requestTokens.filter { !$0.key.hasPrefix(prefix) }
     }
 
     @MainActor
     static func cachedSource(for match: FootballLiveMatch) -> Source? {
-        guard let installed = PluginStore.snapshot(pluginID) else { return nil }\n        return cache[cacheKey(for: match, pluginID: pluginID, version: installed.manifest.version)]
+        guard let installed = PluginStore.snapshot(pluginID) else { return nil }
+        return cache[cacheKey(for: match, pluginID: pluginID, version: installed.manifest.version)]
     }
 
     private static func resolveAndLoad(_ match: FootballLiveMatch, pluginID: String) async throws -> (HGSeries, HGSeriesDetail) {
