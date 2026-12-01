@@ -1623,6 +1623,7 @@ struct FootballMatchDetailView: View {
     @ObservedObject var store: FootballLiveStore
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var pluginStore = PluginStore.shared
+    @ObservedObject private var liveSourceManager = FootballLiveSourceManager.shared
     @State private var liveSourceSeries: HGSeries?
     @State private var liveSourceDetail: HGSeriesDetail?
     @State private var liveProviderSources: [FootballLivePluginBridge.Source] = []
@@ -1716,13 +1717,8 @@ struct FootballMatchDetailView: View {
         }
     }
 
-    private var footballPlugin: InstalledPlugin? {
-        pluginStore.plugins.first { $0.id == FootballLivePluginBridge.pluginID }
-    }
-
     private var configuredLiveProviders: [InstalledPlugin] {
-        let manager = FootballLiveSourceManager.shared
-        return manager.orderedSources.compactMap { entry in
+        return liveSourceManager.orderedSources.compactMap { entry in
             guard let plugin = pluginStore.plugins.first(where: { $0.id == entry.pluginID }),
                   entry.isEnabled, plugin.enabled,
                   FootballLiveProviderCapability.isCompatible(plugin) else { return nil }
@@ -2116,7 +2112,7 @@ struct FootballMatchDetailView: View {
             return
         }
 
-        let manager = FootballLiveSourceManager.shared
+        let manager = liveSourceManager
         manager.migrateLegacyProviderIfNeeded(installed: PluginStore.snapshot(FootballLiveProviderCapability.legacyPluginID))
         manager.reconcileInstalledPlugins(PluginStore.allSnapshot())
         guard manager.configuration.moduleEnabled else {
