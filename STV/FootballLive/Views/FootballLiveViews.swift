@@ -73,6 +73,14 @@ private struct FootballStatusBarScrim: View {
     }
 }
 
+/// 收集日期条中每个日期按钮的布局，用于按住拖动时按位置选择日期。
+private struct FootballDateChipFrameKey: PreferenceKey {
+    static var defaultValue: [Int: CGRect] = [:]
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 @MainActor
 struct FootballLiveHomeView: View {
     @StateObject private var store: FootballLiveStore
@@ -84,6 +92,10 @@ struct FootballLiveHomeView: View {
     @State private var selectedMatchFilter: FootballMatchListFilter = .all
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
     @State private var datePickerDraft = Calendar.current.startOfDay(for: Date())
+    /// 日期条固定的五天窗口基准；按住拖动选择时不随选中日期跳动。
+    @State private var dateStripAnchor = Calendar.current.startOfDay(for: Date())
+    @State private var dateChipFrames: [Int: CGRect] = [:]
+    @State private var didScrubDateStrip = false
     @State private var isDatePickerPresented = false
     @State private var isLeagueManagerPresented = false
     @State private var leagueOptions = FootballLeagueCatalog.fallback
@@ -293,7 +305,6 @@ struct FootballLiveHomeView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 28)
-                    .simultaneousGesture(dateSwipeGesture)
                 } header: {
                     VStack(spacing: 0) {
                         VStack(alignment: .leading, spacing: 12) {
@@ -311,26 +322,8 @@ struct FootballLiveHomeView: View {
 
                             HStack(spacing: 6) {
                                 ForEach(-2...2, id: \.self) { offset in
-                                    if let day = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) {
-                                        let isSelected = Calendar.current.isDate(day, inSameDayAs: selectedDate)
-                                        Button {
-                                            selectedDate = Calendar.current.startOfDay(for: day)
-                                        } label: {
-                                            VStack(spacing: 4) {
-                                                Text(Calendar.current.isDateInToday(day) ? "今天" : day.formatted(.dateTime.weekday(.abbreviated)))
-                                                    .font(.caption2.weight(.medium))
-                                                Text(day.formatted(.dateTime.month(.twoDigits).day(.twoDigits)))
-                                                    .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
-                                            }
-                                            .foregroundStyle(isSelected ? Color.white : Color.primary)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 8)
-                                            .background {
-                                                Capsule().fill(isSelected ? Color.accentColor : Color.clear)
-                                            }
-                                            .contentShape(Capsule())
-                                        }
-                                        .buttonStyle(.plain)
+                                    if let day = Calendar.current.date(byAdding: .day, value: offset, to: dateStripAnchor) {
+                                        dateChip(day: day, offset: offset)
                                     }
                                 }
                                 Button {
@@ -350,8 +343,10 @@ struct FootballLiveHomeView: View {
                                 .accessibilityIdentifier("football.home.dateButton")
                                 .accessibilityHint("打开日历选择其他比赛日期")
                             }
+                            .coordinateSpace(name: "football.dateStrip")
+                            .onPreferenceChange(FootballDateChipFrameKey.self) { dateChipFrames = $0 }
+                            .simultaneousGesture(dateStripScrubGesture)
                             .accessibilityIdentifier("football.home.dateSelector")
-                            .simultaneousGesture(dateSwipeGesture)
                         }
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
@@ -366,6 +361,8 @@ struct FootballLiveHomeView: View {
             }
         }
         .accessibilityIdentifier("football.home.scrollView")
+        // 全屏左右滑动切换日期：左滑前进一天，右滑后退一天。
+        .simultaneousGesture(dateSwipeGesture)
         .refreshable {
             await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
         }
@@ -406,7 +403,7 @@ struct FootballLiveHomeView: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("确定") {
-                            selectedDate = Calendar.current.startOfDay(for: datePickerDraft)
+                            selectDate(datePickerDraft, recenterStrip: true)
                             isDatePickerPresented = false
                         }
                     }
@@ -484,14 +481,99 @@ struct FootballLiveHomeView: View {
         .buttonStyle(.plain)
     }
 
-    private func shiftDate(_ offset: Int) {
-        if let date = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) { selectedDate = date }
+    /// 选中某一天；`recenterStrip` 为真时让五天窗口以该天为中心重新展开。
+    private func selectDate(_ date: Date, recenterStrip: Bool) {
+        let start = Calendar.current.startOfDay(for: date)
+        if recenterStrip { dateStripAnchor = start }
+        if start != selectedDate { selectedDate = start }
     }
 
-    /// 左右滑动比赛列表切换日期：左滑看后一天，右滑看前一天。
+    private func shiftDate(_ offset: Int) {
+        if let date = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) {
+            selectDate(date, recenterStrip: true)
+        }
+    }
+
+    /// 单个星期按钮；选中态使用 iOS 原生玻璃质感。
+    private func dateChip(day: Date, offset: Int) -> some View {
+        let isSelected = Calendar.current.isDate(day, inSameDayAs: selectedDate)
+        return Button {
+            selectDate(day, recenterStrip: true)
+        } label: {
+            VStack(spacing: 4) {
+                Text(Calendar.current.isDateInToday(day) ? "今天" : day.formatted(.dateTime.weekday(.wide)))
+                    .font(.caption2.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(day.formatted(.dateTime.month(.twoDigits).day(.twoDigits)))
+                    .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
+            }
+            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background {
+                if isSelected {
+                    Capsule(style: .continuous)
+                        .fill(Color.clear)
+                        .liquidGlassCapsule(tone: .tinted(Color.accentColor), interactive: true)
+                }
+            }
+            .contentShape(Capsule())
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: FootballDateChipFrameKey.self,
+                        value: [offset: proxy.frame(in: .named("football.dateStrip"))]
+                    )
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// 按住日期条（尤其是蓝色选中按钮）左右滑动，按手指位置选择日期。
+    private var dateStripScrubGesture: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                let dx = abs(value.translation.width)
+                let dy = abs(value.translation.height)
+                // 纵向滚动优先，避免在日期条上滑动时误切换日期。
+                if dy > 12, dy > dx { return }
+                if dx > 8 { didScrubDateStrip = true }
+                guard let day = dateForScrub(at: value.location.x) else { return }
+                let start = Calendar.current.startOfDay(for: day)
+                if start != selectedDate {
+                    withAnimation(.snappy(duration: 0.14)) { selectedDate = start }
+                }
+            }
+            .onEnded { _ in
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 200_000_000)
+                    didScrubDateStrip = false
+                }
+            }
+    }
+
+    private func dateForScrub(at x: CGFloat) -> Date? {
+        guard !dateChipFrames.isEmpty else { return nil }
+        if let hit = dateChipFrames.first(where: { $0.value.minX <= x && x <= $0.value.maxX }) {
+            return Calendar.current.date(byAdding: .day, value: hit.key, to: dateStripAnchor)
+        }
+        guard let nearest = dateChipFrames.min(by: { abs($0.value.midX - x) < abs($1.value.midX - x) }) else {
+            return nil
+        }
+        return Calendar.current.date(byAdding: .day, value: nearest.key, to: dateStripAnchor)
+    }
+
+    /// 全屏左右滑动切换日期：左滑看后一天，右滑看前一天。
     private var dateSwipeGesture: some Gesture {
         DragGesture(minimumDistance: 24)
             .onEnded { value in
+                // 日期条上的按住拖动已经切换过日期，避免再叠加一天。
+                if didScrubDateStrip {
+                    didScrubDateStrip = false
+                    return
+                }
                 let horizontal = value.translation.width
                 let vertical = value.translation.height
                 guard abs(horizontal) > 56, abs(horizontal) > abs(vertical) * 1.5 else { return }
@@ -771,6 +853,11 @@ private struct FootballMatchCard: View {
                         Text("VS")
                             .font(.system(size: 22, weight: .bold, design: .rounded))
                             .foregroundStyle(.tertiary)
+                        Text(kickoffDisplayText(match))
+                            .font(.caption2.weight(.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     } else {
                         HStack(spacing: 8) {
                             Text(match.homeScore.map(String.init) ?? "–")
@@ -908,11 +995,7 @@ private struct FootballMatchCard: View {
     private func competitionStatusText(_ match: FootballLiveMatch) -> String {
         switch match.state {
         case .scheduled:
-            return FootballLiveDateFormatter.string(
-                from: match.kickoffAt,
-                pattern: "MM-dd HH:mm",
-                timeZone: .autoupdatingCurrent
-            ) ?? "待定"
+            return "未开始"
         case .live, .extraTime, .penalties:
             return match.displayClock ?? statusText(match)
         case .halftime:
@@ -920,6 +1003,25 @@ private struct FootballMatchCard: View {
         default:
             return statusText(match)
         }
+    }
+
+    /// 未开始比赛的开球时间，显示在 VS 下方。
+    private func kickoffDisplayText(_ match: FootballLiveMatch) -> String {
+        guard let kickoff = match.kickoffAt else { return "时间待定" }
+        let calendar = Calendar.current
+        let time = FootballLiveDateFormatter.string(
+            from: kickoff,
+            pattern: "HH:mm",
+            timeZone: .autoupdatingCurrent
+        ) ?? ""
+        if calendar.isDateInToday(kickoff) { return "今天 \(time)" }
+        if calendar.isDateInTomorrow(kickoff) { return "明天 \(time)" }
+        let day = FootballLiveDateFormatter.string(
+            from: kickoff,
+            pattern: "MM-dd",
+            timeZone: .autoupdatingCurrent
+        ) ?? ""
+        return "\(day) \(time)"
     }
 
     private func scoreStatusText(_ match: FootballLiveMatch) -> String {
@@ -990,7 +1092,7 @@ private struct FootballMatchScoreHero: View {
 
     private var topStatus: String {
         switch match.state {
-        case .live: "LIVE"
+        case .live: "直播中"
         case .halftime: "中场"
         case .extraTime: "加时"
         case .penalties: "点球"
@@ -1033,21 +1135,21 @@ private struct FootballMatchScoreHero: View {
                     .accessibilityIdentifier("football.detail.navigationTitle")
                 Spacer(minLength: 6)
                 HStack(spacing: 5) {
-                    if isLive { Circle().fill(Color.green).frame(width: 6, height: 6) }
+                    if isLive { Circle().fill(Color.red).frame(width: 6, height: 6) }
                     Text(topStatus).font(.caption.weight(.bold)).monospacedDigit()
                 }
-                .foregroundStyle(isLive ? Color.green : onSurfaceSecondary)
+                .foregroundStyle(isLive ? Color.red : onSurfaceSecondary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(
-                    (isLive ? Color.green : (isLightSurface ? Color.primary : Color.white))
-                        .opacity(isLightSurface ? 0.07 : 0.14),
+                    (isLive ? Color.red : (isLightSurface ? Color.primary : Color.white))
+                        .opacity(isLive ? 0.12 : (isLightSurface ? 0.07 : 0.14)),
                     in: Capsule()
                 )
                 .overlay(
                     Capsule().strokeBorder(
-                        (isLive ? Color.green : (isLightSurface ? Color.primary : Color.white))
-                            .opacity(isLightSurface ? 0.12 : 0.22),
+                        (isLive ? Color.red : (isLightSurface ? Color.primary : Color.white))
+                            .opacity(isLive ? 0.26 : (isLightSurface ? 0.12 : 0.22)),
                         lineWidth: 0.8
                     )
                 )
@@ -1070,7 +1172,7 @@ private struct FootballMatchScoreHero: View {
                     }
                     Text(match.displayClock ?? statusName)
                         .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(isLive ? Color.green : onSurfaceSecondary)
+                        .foregroundStyle(isLive ? Color.red : onSurfaceSecondary)
                     if let kickoff = FootballLiveDateFormatter.string(
                         from: match.kickoffAt,
                         pattern: "yyyy-MM-dd HH:mm",
@@ -1101,7 +1203,17 @@ private struct FootballMatchScoreHero: View {
         .padding(.vertical, 18)
         .background {
             if isLightSurface {
-                Color(uiColor: .systemBackground)
+                ZStack {
+                    // 与首页直播中的比赛卡使用同一浅色底 + 红色渐变。
+                    Color(uiColor: .secondarySystemGroupedBackground)
+                    if isLive {
+                        LinearGradient(
+                            colors: [Color.red.opacity(0.11), .clear],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    }
+                }
             } else {
                 stadiumBackdrop
             }
@@ -1420,13 +1532,6 @@ private struct FootballDetailHeaderHeightKey: PreferenceKey {
     }
 }
 
-private struct FootballDetailTopScrollOffsetKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
 @MainActor
 struct FootballMatchDetailView: View {
     let match: FootballLiveMatch
@@ -1445,40 +1550,35 @@ struct FootballMatchDetailView: View {
 
     private var currentMatch: FootballLiveMatch { store.match(id: match.id) ?? match }
     private var detail: FootballLiveMatchDetail? { store.matchDetails[currentMatch.providerEventID] }
+    private var isLiveMatch: Bool {
+        [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state)
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // 顶部比分卡和选项卡固定在页面之上，这里只预留展开态的高度。
+                // 顶部比分卡和选项卡固定在页面之上；预留高度随收缩状态同步变化，
+                // 这样上滑收缩时内容自然上移，不会留下展开态的空白。
                 Color.clear
-                    .frame(height: max(detailHeaderExpandedHeight, 120) + detailTabBarHeight)
-                    .overlay(alignment: .top) {
-                        GeometryReader { proxy in
-                            Color.clear.preference(
-                                key: FootballDetailTopScrollOffsetKey.self,
-                                value: proxy.frame(in: .named("football.detail.scroll")).minY
-                            )
-                        }
-                        .frame(height: 1)
-                    }
+                    .frame(height: (isScoreHeaderCompact ? 58 : max(detailHeaderExpandedHeight, 120)) + detailTabBarHeight)
                 matchDataPanel
             }
             .padding(.bottom, 28)
         }
         .accessibilityIdentifier("football.detail.scrollView")
-        .coordinateSpace(name: "football.detail.scroll")
-        .onPreferenceChange(FootballDetailTopScrollOffsetKey.self) { offset in
-            let collapsePoint = 58 - max(detailHeaderExpandedHeight, 120)
-            if offset <= collapsePoint, !isScoreHeaderCompact {
-                withAnimation(.snappy(duration: 0.24)) {
-                    isScoreHeaderCompact = true
+        // 上滑收缩比分卡、下滑恢复；横向位移优先交给选项卡手势。
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 10)
+                .onChanged { value in
+                    let dy = value.translation.height
+                    guard abs(dy) > abs(value.translation.width) else { return }
+                    if dy < -24, !isScoreHeaderCompact {
+                        withAnimation(.snappy(duration: 0.24)) { isScoreHeaderCompact = true }
+                    } else if dy > 24, isScoreHeaderCompact {
+                        withAnimation(.snappy(duration: 0.24)) { isScoreHeaderCompact = false }
+                    }
                 }
-            } else if offset > -8, isScoreHeaderCompact {
-                withAnimation(.snappy(duration: 0.24)) {
-                    isScoreHeaderCompact = false
-                }
-            }
-        }
+        )
         .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
         // 比分卡片固定在顶部，上滑时收缩为紧凑比分条并遮住状态栏底色。
@@ -2021,9 +2121,19 @@ struct FootballMatchDetailView: View {
             detailPinnedTabBar
         }
         .background(alignment: .top) {
-            // 状态栏与比分卡使用同一浅色底，保持当前浅色风格。
-            Color(uiColor: .systemBackground)
-                .ignoresSafeArea(edges: .top)
+            // 状态栏与比分卡使用同一浅色底，保持当前浅色风格；直播中叠加红色渐变，
+            // 与首页直播中的比赛卡相呼应。
+            ZStack {
+                Color(uiColor: .systemBackground)
+                if isLiveMatch {
+                    LinearGradient(
+                        colors: [Color.red.opacity(0.10), .clear],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                }
+            }
+            .ignoresSafeArea(edges: .top)
         }
         .animation(.snappy(duration: 0.24), value: isScoreHeaderCompact)
         .onPreferenceChange(FootballDetailHeaderHeightKey.self) { height in
@@ -2103,12 +2213,12 @@ struct FootballMatchDetailView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 HStack(spacing: 4) {
-                    if [.live, .extraTime, .penalties].contains(currentMatch.state) {
-                        Circle().fill(Color.green).frame(width: 5, height: 5)
+                    if [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) {
+                        Circle().fill(Color.red).frame(width: 5, height: 5)
                     }
                     Text(currentMatch.displayClock ?? statusName(currentMatch.state))
                         .font(.caption2.weight(.semibold).monospacedDigit())
-                        .foregroundStyle([.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) ? Color.green : Color.secondary)
+                        .foregroundStyle(isLiveMatch ? Color.red : Color.secondary)
                         .lineLimit(1)
                 }
             }

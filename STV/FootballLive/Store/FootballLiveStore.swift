@@ -70,6 +70,15 @@ final class FootballLiveStore: ObservableObject {
     /// 跨查询、跨日期保留每场比赛首次确认完场的时间，避免切换赛事/日期后重新计时。
     private var finishObservations: [String: Date] = [:]
 
+    /// 首页按日期保留的内存快照：切换回已请求过的日期时直接展示，避免重复请求。
+    private struct MemorySnapshot {
+        var matches: [FootballLiveMatch]
+        var savedAt: Date
+    }
+    private var memorySnapshots: [String: MemorySnapshot] = [:]
+    /// 含未开始比赛的日期可直接复用内存快照的时长；超过后仅在切换时补一次请求。
+    private static let memorySnapshotFreshness: TimeInterval = 60
+
     init(service: ESPNFootballService = ESPNFootballService(), cache: FootballLiveCache = FootballLiveCache()) {
         self.service = service
         self.cache = cache
@@ -89,7 +98,26 @@ final class FootballLiveStore: ObservableObject {
         let key = Self.makeCacheKey(slugs: slugs, date: date)
         let queryChanged = activeCacheKey != key
         activeCacheKey = key
-        if queryChanged { matches = []; lastReceivedAt = nil; isStale = false }
+        if queryChanged {
+            if let snapshot = memorySnapshots[key] {
+                matches = snapshot.matches
+                lastReceivedAt = snapshot.savedAt
+                isStale = false
+            } else {
+                matches = []; lastReceivedAt = nil; isStale = false
+            }
+        }
+
+        // 已请求过的日期直接使用内存快照：直播中的比分和进行时间仍需刷新，
+        // 已完场等不再变化的赛程不再重复请求。
+        if !forceRefresh, let snapshot = memorySnapshots[key], !snapshot.matches.isEmpty,
+           Self.canServeFromMemory(snapshot) {
+            matches = snapshot.matches
+            lastReceivedAt = snapshot.savedAt
+            isStale = false
+            isLoading = false
+            return
+        }
 
         if !forceRefresh, matches.isEmpty, let cached = await cache.read(providerID: providerID, cacheKey: key) {
             guard requestGeneration == generation else { return }
@@ -126,6 +154,7 @@ final class FootballLiveStore: ObservableObject {
                 }
                 let now = Date()
                 self.lastReceivedAt = now; self.isStale = false; self.isLoading = false; self.refreshTask = nil
+                self.memorySnapshots[key] = MemorySnapshot(matches: self.matches, savedAt: now)
                 await self.cache.write(matches: self.matches, providerID: self.providerID, cacheKey: key,
                                        ttl: Self.cacheTTL(for: self.matches), now: now)
             } catch is CancellationError {
@@ -218,6 +247,7 @@ final class FootballLiveStore: ObservableObject {
             lastReceivedAt = now
             isStale = false
             if let requestCacheKey {
+                memorySnapshots[requestCacheKey] = MemorySnapshot(matches: matches, savedAt: now)
                 await cache.write(
                     matches: matches,
                     providerID: providerID,
@@ -245,6 +275,18 @@ final class FootballLiveStore: ObservableObject {
     }
 
     func match(id: String) -> FootballLiveMatch? { matches.first { $0.id == id } }
+
+    /// 判断某个日期能否直接用内存快照展示而不发起请求。
+    /// 直播中的比分与进行时间必须继续刷新；含未开始比赛的日期在有效期内直接复用。
+    private static func canServeFromMemory(_ snapshot: MemorySnapshot) -> Bool {
+        let liveStates: [FootballLiveMatchState] = [.live, .halftime, .extraTime, .penalties]
+        if snapshot.matches.contains(where: { liveStates.contains($0.state) }) { return false }
+        let canChange = snapshot.matches.contains {
+            $0.state == .scheduled || $0.state == .suspended || $0.state == .unknown
+        }
+        if !canChange { return true }
+        return Date().timeIntervalSince(snapshot.savedAt) < memorySnapshotFreshness
+    }
 
     static func matches(onLocalDate date: Date, from matches: [FootballLiveMatch], calendar: Calendar = .current) -> [FootballLiveMatch] {
         matches.filter { match in

@@ -52,6 +52,9 @@ final class FootballLiveScheduler {
             await store.load(leagueSlugs: slugs, date: selectedDate)
             while !Task.isCancelled {
                 guard self?.isVisible == true, self?.isForeground == true else { break }
+                // 完场等不再变化的日期直接沿用已加载数据，不再重复请求；
+                // 直播/未开始的赛程继续轮询以刷新比分与状态。
+                guard Self.needsPolling(store.matches) else { break }
                 let delay = Self.refreshInterval(for: store.matches)
                 do {
                     try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
@@ -77,5 +80,12 @@ final class FootballLiveScheduler {
         if matches.contains(where: { $0.state == .halftime }) { return 45 }
         if matches.contains(where: { $0.state == .scheduled }) { return 180 }
         return 600
+    }
+
+    /// 只有直播或未开始的赛程才需要持续轮询；全部完场/延期时停止。
+    static func needsPolling(_ matches: [FootballLiveMatch]) -> Bool {
+        matches.contains {
+            [.live, .halftime, .extraTime, .penalties, .scheduled, .suspended].contains($0.state)
+        }
     }
 }
