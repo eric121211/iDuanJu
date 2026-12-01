@@ -147,12 +147,27 @@ final class FootballLiveSourceManager: ObservableObject {
     /// Drop stale associations after uninstall or reject incompatible upgrades; never uninstalls a plugin.
     func reconcileInstalledPlugins(_ plugins: [InstalledPlugin]) {
         let byID = Dictionary(uniqueKeysWithValues: plugins.map { ($0.id, $0) })
-        configuration.sources.removeAll { id in
-            guard let plugin = byID[id.pluginID] else { return true }
-            return !FootballLiveProviderCapability.isCompatible(plugin)
+        let sources = configuration.sources.filter { entry in
+            guard let plugin = byID[entry.pluginID] else { return false }
+            return FootballLiveProviderCapability.isCompatible(plugin)
         }
-        normalizeOrder()
+        let normalized = Self.renumbered(sources)
+        // 每次取直播线路都会调用；内容未变化时不要发布/落盘，避免无谓的 UI 刷新。
+        guard normalized != configuration.sources else { return }
+        configuration.sources = normalized
         persist()
+    }
+
+    private static func renumbered(_ sources: [FootballLiveSourceEntry]) -> [FootballLiveSourceEntry] {
+        sources.sorted {
+            $0.sortOrder == $1.sortOrder ? $0.addedAt < $1.addedAt : $0.sortOrder < $1.sortOrder
+        }
+        .enumerated()
+        .map { index, entry in
+            var item = entry
+            item.sortOrder = index
+            return item
+        }
     }
 
     private static func normalized(_ value: FootballLiveSourceConfiguration) -> FootballLiveSourceConfiguration {
@@ -171,11 +186,7 @@ final class FootballLiveSourceManager: ObservableObject {
     }
 
     private func normalizeOrder() {
-        configuration.sources = orderedSources.enumerated().map { index, entry in
-            var item = entry
-            item.sortOrder = index
-            return item
-        }
+        configuration.sources = Self.renumbered(orderedSources)
     }
 
     private func persist() {

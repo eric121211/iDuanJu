@@ -2,6 +2,11 @@ import CryptoKit
 import SwiftUI
 import UIKit
 
+/// `UIImage` 在 Swift 5 并发检查下没有 Sendable 标注，但解码结果只读且跨线程传递安全。
+private struct DecodedLogo: @unchecked Sendable {
+    let image: UIImage?
+}
+
 /// 球队队徽 / 联赛标识缓存：内存 NSCache + 磁盘缓存 + 请求合并，
 /// 同一图标在列表、详情、切换日期时只下载一次，之后直接读本地。
 @MainActor
@@ -36,11 +41,11 @@ final class FootballLogoStore {
             guard let self else { return nil }
             let file = self.fileURL(for: url)
             if let data = await Self.readData(at: file, maxAge: self.maxAge),
-               let disk = UIImage(data: data) {
+               let disk = await Self.decode(data) {
                 self.memory.setObject(disk, forKey: url as NSURL)
                 return disk
             }
-            guard let data = await self.downloadData(url), let image = UIImage(data: data) else { return nil }
+            guard let data = await self.downloadData(url), let image = await Self.decode(data) else { return nil }
             self.memory.setObject(image, forKey: url as NSURL)
             await Self.writeData(data, to: file)
             await Self.trimCache(directory: self.directory, maxCount: 320)
@@ -94,6 +99,13 @@ final class FootballLogoStore {
                 try? manager.removeItem(at: file)
             }
         }.value
+    }
+
+    /// 图片解码放在后台，避免列表首帧在主线程集中解码队徽。
+    nonisolated private static func decode(_ data: Data) async -> UIImage? {
+        await Task.detached(priority: .utility) {
+            DecodedLogo(image: UIImage(data: data))
+        }.value.image
     }
 
     private func downloadData(_ url: URL) async -> Data? {

@@ -289,7 +289,10 @@ struct FootballLiveHomeView: View {
     }
 
     private var dayMatches: [FootballLiveMatch] {
-        FootballLiveStore.matches(onLocalDate: selectedDate, from: store.matches)
+        let matches = FootballLiveStore.matches(onLocalDate: selectedDate, from: store.matches)
+        // 缺少开球时间的比赛只归入“今天”，避免切到任意日期都重复出现。
+        guard !Calendar.current.isDateInToday(selectedDate) else { return matches }
+        return matches.filter { $0.kickoffAt != nil }
     }
 
     private var visibleMatches: [FootballLiveMatch] {
@@ -852,6 +855,8 @@ struct FootballLiveHomeView: View {
             if selectedLeague != "all", !known.contains(selectedLeague) { selectedLeague = "all" }
             scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
         } catch {
+            // 允许下次出现时重试（例如 .task 因切页被取消）。
+            hasLoadedLeagueCatalog = false
             // Keep the last-known/offline catalog when ESPN directory is unavailable.
         }
     }
@@ -1990,6 +1995,12 @@ struct FootballMatchDetailView: View {
                         ? "已完赛的比赛不再提供直播线路\n可继续查看比赛数据与事件"
                         : "比赛结束 1 小时后不再请求线路"
                 )
+            } else if liveSourceAvailability == .notPlayable {
+                liveEmptyState(
+                    icon: "xmark.circle",
+                    title: currentMatch.state == .cancelled ? "比赛已取消" : "比赛已延期",
+                    message: "本场比赛不提供直播线路\n可继续查看比赛数据与事件"
+                )
             } else if liveSourceAvailability == .kickoffUnknown {
                 liveEmptyState(
                     icon: "info.circle",
@@ -2141,7 +2152,8 @@ struct FootballMatchDetailView: View {
     }
 
     private func playLiveLine(_ line: HGPlayLine, source: FootballLivePluginBridge.Source) {
-        guard !didSwipeDetailTab, currentMatch.state != .finished else { return }
+        guard !didSwipeDetailTab,
+              ![.finished, .cancelled, .postponed].contains(currentMatch.state) else { return }
         guard !line.episodes.isEmpty else { return }
         PlayLinePrefs.set(line.id, for: source.series)
         Catalog.primeDetail(source.detail, for: source.series)
@@ -2394,7 +2406,7 @@ struct FootballMatchDetailView: View {
         case .notStarted:
             // 自动请求仍按开赛前 2 小时；用户手动加载不受该限制，已有线路也保留。
             guard manual else { return }
-        case .kickoffUnknown, .postMatchExpired:
+        case .kickoffUnknown, .postMatchExpired, .notPlayable:
             liveSourceError = nil
             liveProviderSources = []
             return

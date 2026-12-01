@@ -4,6 +4,8 @@ enum FootballLiveSourceRequestAvailability: Equatable {
     case allowed
     case notStarted
     case kickoffUnknown
+    /// 比赛已取消或延期，不再请求任何直播线路。
+    case notPlayable
     case postMatchExpired
 }
 
@@ -23,6 +25,9 @@ enum FootballLiveSourceRequestPolicy {
             // 以接口确认完场的时间为准，避免用开球时间估算导致加时、点球比赛被提前关闭。
             let finishedAt = match.finishedAt ?? match.receivedAt
             return now < finishedAt.addingTimeInterval(postMatchGrace) ? .allowed : .postMatchExpired
+        case .cancelled, .postponed:
+            // 已取消/延期的比赛没有可播信号，不能因为开球时间已过就当作进行中处理。
+            return .notPlayable
         default:
             break
         }
@@ -248,6 +253,38 @@ enum FootballLivePluginBridge {
     }
 }
 
+/// 一次性恢复 continuation 的线程安全闸门，用于让 Provider 结果与超时/取消赛跑。
+private final class SingleResumeGate<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, Never>?
+    private var settledValue: Value?
+    private var isSettled = false
+
+    func attach(_ continuation: CheckedContinuation<Value, Never>) {
+        lock.lock()
+        if isSettled, let value = settledValue {
+            lock.unlock()
+            continuation.resume(returning: value)
+            return
+        }
+        self.continuation = continuation
+        lock.unlock()
+    }
+
+    @discardableResult
+    func settle(_ value: Value) -> Bool {
+        lock.lock()
+        guard !isSettled else { lock.unlock(); return false }
+        isSettled = true
+        settledValue = value
+        let continuation = self.continuation
+        self.continuation = nil
+        lock.unlock()
+        continuation?.resume(returning: value)
+        return true
+    }
+}
+
 /// ESPN remains the only match-data authority. This hub only aggregates independent provider lines.
 @MainActor
 enum FootballLiveProviderHub {
@@ -311,7 +348,8 @@ enum FootballLiveProviderHub {
         return Result(sources: sources, errors: errors)
     }
 
-    /// 给单个 Provider 加独立超时；超时返回错误，不影响其他 Provider。
+    /// 给单个 Provider 加独立超时。超时或页面取消后立即返回，不再等待无法协作取消的
+    /// QuickJS 任务，避免一个慢 Provider 拖住所有线路；后台任务会被请求取消。
     private static func fetchOutcome(
         for entry: FootballLiveSourceEntry,
         match: FootballLiveMatch,
@@ -319,18 +357,26 @@ enum FootballLiveProviderHub {
         relay: PartialRelay?
     ) async -> Outcome {
         let name = PluginStore.snapshot(entry.pluginID)?.manifest.name ?? entry.pluginID
-        let timeout = providerTimeout
-        return await withTaskGroup(of: Outcome?.self) { group in
-            group.addTask { () async -> Outcome? in
-                await loadOutcome(for: entry, match: match, forceRefresh: forceRefresh, relay: relay)
+        let cancelledOutcome = Outcome(pluginID: entry.pluginID, source: nil, error: nil)
+        guard !Task.isCancelled else { return cancelledOutcome }
+        let timeoutOutcome = Outcome(pluginID: entry.pluginID, source: nil, error: "\(name)：请求超时")
+        let gate = SingleResumeGate<Outcome>()
+        let loadTask = Task {
+            await loadOutcome(for: entry, match: match, forceRefresh: forceRefresh, relay: relay)
+        }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Outcome, Never>) in
+                gate.attach(continuation)
+                Task {
+                    gate.settle(await loadTask.value)
+                }
+                Task {
+                    try? await Task.sleep(nanoseconds: UInt64(providerTimeout * 1_000_000_000))
+                    if gate.settle(timeoutOutcome) { loadTask.cancel() }
+                }
             }
-            group.addTask { () async -> Outcome? in
-                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                return nil
-            }
-            let first: Outcome? = await group.next() ?? nil
-            group.cancelAll()
-            return first ?? Outcome(pluginID: entry.pluginID, source: nil, error: "\(name)：请求超时")
+        } onCancel: {
+            if gate.settle(cancelledOutcome) { loadTask.cancel() }
         }
     }
 

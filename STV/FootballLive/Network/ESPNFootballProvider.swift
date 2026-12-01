@@ -421,20 +421,7 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
         for (index, host) in hosts.enumerated() {
             try Task.checkCancellation()
             do {
-                let request = try makeRequest(host)
-                let (data, response) = try await session.data(for: request)
-                guard let http = response as? HTTPURLResponse else {
-                    throw ESPNFootballProviderError.invalidResponse
-                }
-                guard (200..<300).contains(http.statusCode) else {
-                    if http.statusCode == 429,
-                       let retryAfter = http.value(forHTTPHeaderField: "Retry-After"),
-                       let delay = Self.retryDelay(retryAfter), delay > 0 {
-                        try await Task.sleep(nanoseconds: UInt64(min(delay, 30) * 1_000_000_000))
-                    }
-                    throw ESPNFootballProviderError.httpStatus(http.statusCode)
-                }
-                return data
+                return try await fetchData(from: host, makeRequest: makeRequest)
             } catch {
                 if Task.isCancelled { throw CancellationError() }
                 // A 400/404 can be host-specific for ESPN's site API. Try the
@@ -444,6 +431,30 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
             }
         }
         throw lastError ?? ESPNFootballProviderError.invalidResponse
+    }
+
+    /// 命中 429 时按 Retry-After 等待并原地重试一次，再切到备用域名。
+    private func fetchData(
+        from host: URL,
+        makeRequest: (URL) throws -> URLRequest,
+        isRetry: Bool = false
+    ) async throws -> Data {
+        let request = try makeRequest(host)
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw ESPNFootballProviderError.invalidResponse
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            if http.statusCode == 429, !isRetry,
+               let retryAfter = http.value(forHTTPHeaderField: "Retry-After"),
+               let delay = Self.retryDelay(retryAfter), delay > 0 {
+                try await Task.sleep(nanoseconds: UInt64(min(delay, 30) * 1_000_000_000))
+                try Task.checkCancellation()
+                return try await fetchData(from: host, makeRequest: makeRequest, isRetry: true)
+            }
+            throw ESPNFootballProviderError.httpStatus(http.statusCode)
+        }
+        return data
     }
 
     static func makeRequest(host: URL, leagueSlug: String, date: Date?) throws -> URLRequest {

@@ -90,10 +90,11 @@ final class FootballLiveScheduler {
 
     /// 只有直播或未开始的赛程才需要持续轮询；全部完场/延期时停止。
     /// 空结果保持轮询，避免首次请求失败或赛程尚未发布时不再重试。
+    /// `.unknown` 也保留轮询，让状态解析暂时失败的比赛有机会自愈。
     static func needsPolling(_ matches: [FootballLiveMatch]) -> Bool {
         guard !matches.isEmpty else { return true }
         return matches.contains {
-            [.live, .halftime, .extraTime, .penalties, .scheduled, .suspended].contains($0.state)
+            [.live, .halftime, .extraTime, .penalties, .scheduled, .suspended, .unknown].contains($0.state)
         }
     }
 }

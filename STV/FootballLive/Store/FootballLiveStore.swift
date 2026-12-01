@@ -239,6 +239,9 @@ final class FootballLiveStore: ObservableObject {
         let task = Task { [weak self] in
             do {
                 if !forceRefresh, let cached = await cache.readDetail(providerID: providerID, eventID: eventID) {
+                    // 已被取消/替换的旧任务不得用磁盘缓存覆盖更新的详情。
+                    try Task.checkCancellation()
+                    guard self?.detailTaskTokens[eventID] == token else { throw CancellationError() }
                     self?.matchDetails[eventID] = cached.detail
                     if !cached.isStale {
                         if self?.detailTaskTokens[eventID] == token {
@@ -313,9 +316,10 @@ final class FootballLiveStore: ObservableObject {
             guard let incoming = fetched.first(where: { $0.providerEventID == eventID }) else { return }
             let previous = match(id: incoming.id).map { [$0] } ?? []
             let updated = Self.recordingFinishObservation([incoming], previous: previous, known: finishObservations).first ?? incoming
+            // 单场刷新只更新当前查询中的比赛，避免把其他日期的赛事写进活动快照。
+            guard let index = matches.firstIndex(where: { $0.id == updated.id }) else { return }
             matchUpdateRevisions[updated.id, default: 0] &+= 1
-            if let index = matches.firstIndex(where: { $0.id == updated.id }) { matches[index] = updated }
-            else { matches.append(updated) }
+            matches[index] = updated
             if updated.state == .finished, let finishedAt = updated.finishedAt { finishObservations[updated.id] = finishedAt }
 
             // Keep every subscriber (home cards, match detail and player) on the same freshness

@@ -161,6 +161,9 @@ final class FootballLiveStoreTests: XCTestCase {
         XCTAssertEqual(FootballLiveScheduler.detailRefreshInterval(for: .halftime), 120)
         XCTAssertNil(FootballLiveScheduler.detailRefreshInterval(for: .finished))
         XCTAssertNil(FootballLiveScheduler.detailRefreshInterval(for: .scheduled))
+        XCTAssertTrue(FootballLiveScheduler.needsPolling([makeMatch("unknown", state: .unknown)]),
+                      "未知状态需要保留轮询以便自愈")
+        XCTAssertFalse(FootballLiveScheduler.needsPolling([makeMatch("done", state: .finished)]))
     }
 
     @MainActor
