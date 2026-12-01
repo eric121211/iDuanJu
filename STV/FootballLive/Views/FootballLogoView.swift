@@ -34,12 +34,16 @@ final class FootballLogoStore {
 
         let task = Task<UIImage?, Never> { [weak self] in
             guard let self else { return nil }
-            if let disk = self.diskImage(for: url) {
+            let file = self.fileURL(for: url)
+            if let data = await Self.readData(at: file, maxAge: self.maxAge),
+               let disk = UIImage(data: data) {
                 self.memory.setObject(disk, forKey: url as NSURL)
                 return disk
             }
-            guard let image = await self.download(url) else { return nil }
+            guard let data = await self.downloadData(url), let image = UIImage(data: data) else { return nil }
             self.memory.setObject(image, forKey: url as NSURL)
+            await Self.writeData(data, to: file)
+            await Self.trimCache(directory: self.directory, maxCount: 320)
             return image
         }
         inflight[url] = task
@@ -55,26 +59,51 @@ final class FootballLogoStore {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    private func diskImage(for url: URL) -> UIImage? {
-        let file = fileURL(for: url)
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
-              let modified = attributes[.modificationDate] as? Date,
-              Date().timeIntervalSince(modified) < maxAge,
-              let data = try? Data(contentsOf: file),
-              let image = UIImage(data: data) else { return nil }
-        return image
+    /// 磁盘读放在后台，避免主线程按帧读文件。
+    nonisolated private static func readData(at url: URL, maxAge: TimeInterval) async -> Data? {
+        await Task.detached(priority: .utility) {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  let modified = attributes[.modificationDate] as? Date,
+                  Date().timeIntervalSince(modified) < maxAge else { return nil }
+            return try? Data(contentsOf: url)
+        }.value
     }
 
-    private func download(_ url: URL) async -> UIImage? {
+    /// 磁盘写与容量淘汰同样放在后台。
+    nonisolated private static func writeData(_ data: Data, to url: URL) async {
+        await Task.detached(priority: .utility) {
+            try? data.write(to: url, options: .atomic)
+        }.value
+    }
+
+    /// 控制磁盘缓存数量，超出时按修改时间淘汰最旧的文件。
+    nonisolated private static func trimCache(directory: URL, maxCount: Int) async {
+        await Task.detached(priority: .utility) {
+            let manager = FileManager.default
+            guard let files = try? manager.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: [.contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+            ), files.count > maxCount else { return }
+            let sorted = files.sorted {
+                let left = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let right = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return left < right
+            }
+            for file in sorted.prefix(files.count - maxCount) {
+                try? manager.removeItem(at: file)
+            }
+        }.value
+    }
+
+    private func downloadData(_ url: URL) async -> Data? {
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         request.setValue("iDuanJu/FootballLive", forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse,
-              (200..<300).contains(http.statusCode),
-              let image = UIImage(data: data) else { return nil }
-        try? data.write(to: fileURL(for: url), options: .atomic)
-        return image
+              (200..<300).contains(http.statusCode) else { return nil }
+        return data
     }
 
     private func fileURL(for url: URL) -> URL {
@@ -107,10 +136,9 @@ struct FootballLogoView: View {
         }
         .frame(width: size, height: size)
         .task(id: url) {
-            guard let url else {
-                image = nil
-                return
-            }
+            // URL 变化时先清掉旧队标，避免短暂显示上一支球队/联赛的图标。
+            image = nil
+            guard let url else { return }
             if let cached = FootballLogoStore.shared.cachedImage(for: url) {
                 image = cached
                 return

@@ -66,6 +66,8 @@ final class FootballLiveStore: ObservableObject {
     private var refreshTask: Task<Void, Never>?
     private var detailTasks: [String: Task<Void, Never>] = [:]
     private var detailTaskTokens: [String: UUID] = [:]
+    /// 同一场比赛的并发刷新合并成一个请求，避免下拉刷新与定时刷新重复请求。
+    private var matchRefreshTasks: [String: Task<Void, Never>] = [:]
     private var activeCacheKey: String?
     /// 跨查询、跨日期保留每场比赛首次确认完场的时间，避免切换赛事/日期后重新计时。
     private var finishObservations: [String: Date] = [:]
@@ -258,6 +260,20 @@ final class FootballLiveStore: ObservableObject {
     /// Refresh only one fixture without replacing the match-center's selected league query.
     func refreshMatch(leagueSlug: String, eventID: String, date: Date? = nil) async {
         guard ESPNFootballProvider.isValidLeagueSlug(leagueSlug), ESPNFootballProvider.isValidEventID(eventID) else { return }
+        let key = "\(leagueSlug)#\(eventID)"
+        if let running = matchRefreshTasks[key] {
+            await running.value
+            return
+        }
+        let task = Task { [weak self] in
+            await self?.performRefreshMatch(leagueSlug: leagueSlug, eventID: eventID, date: date)
+        }
+        matchRefreshTasks[key] = task
+        await task.value
+        matchRefreshTasks[key] = nil
+    }
+
+    private func performRefreshMatch(leagueSlug: String, eventID: String, date: Date?) async {
         // A player refresh belongs to the query that was active when it started.
         // If the user changes league/date while ESPN is responding, discard the stale response.
         let requestGeneration = generation

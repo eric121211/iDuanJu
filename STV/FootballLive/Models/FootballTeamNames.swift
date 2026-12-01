@@ -225,8 +225,22 @@ enum FootballTeamNameMap {
 /// 随包分发的参考数据：归一化英文名 → 中文名。文件缺失时返回空表，界面回退到内置映射。
 enum FootballNameResource {
     struct Payload: Decodable {
-        var teams: [String: String]
-        var leagues: [String: String]
+        var teams: [String: String] = [:]
+        var leagues: [String: String] = [:]
+
+        init(teams: [String: String] = [:], leagues: [String: String] = [:]) {
+            self.teams = teams
+            self.leagues = leagues
+        }
+
+        private enum CodingKeys: String, CodingKey { case teams, leagues }
+
+        /// 任一字段缺失或类型异常时只丢弃该字段，避免整张映射表一起失效。
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            teams = (try? container.decode([String: String].self, forKey: .teams)) ?? [:]
+            leagues = (try? container.decode([String: String].self, forKey: .leagues)) ?? [:]
+        }
     }
 
     static let payload: Payload = {

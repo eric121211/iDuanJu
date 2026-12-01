@@ -206,6 +206,14 @@ private struct FootballDateChipFrameKey: PreferenceKey {
     }
 }
 
+/// 日期条底边在首页滚动视图中的位置：横滑只在日期条以下（列表区域）切换日期。
+private struct FootballDateStripBottomKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 @MainActor
 struct FootballLiveHomeView: View {
     @StateObject private var store: FootballLiveStore
@@ -220,6 +228,7 @@ struct FootballLiveHomeView: View {
     /// 日期条固定的五天窗口基准；按住拖动选择时不随选中日期跳动。
     @State private var dateStripAnchor = Calendar.current.startOfDay(for: Date())
     @State private var dateChipFrames: [Int: CGRect] = [:]
+    @State private var dateStripBottom: CGFloat = 0
     @State private var didScrubDateStrip = false
     /// 滑动赛事列表时暂时屏蔽比赛卡片点击，避免松手误进详情页。
     @State private var isSwipingList = false
@@ -479,6 +488,14 @@ struct FootballLiveHomeView: View {
                             .coordinateSpace(name: "football.dateStrip")
                             .onPreferenceChange(FootballDateChipFrameKey.self) { dateChipFrames = $0 }
                             .simultaneousGesture(dateStripScrubGesture)
+                            .background {
+                                GeometryReader { proxy in
+                                    Color.clear.preference(
+                                        key: FootballDateStripBottomKey.self,
+                                        value: proxy.frame(in: .named("football.home.scroll")).maxY
+                                    )
+                                }
+                            }
                             .accessibilityIdentifier("football.home.dateSelector")
                         }
                         .padding(.horizontal, 16)
@@ -499,7 +516,13 @@ struct FootballLiveHomeView: View {
             }
         }
         .accessibilityIdentifier("football.home.scrollView")
-        // 左右滑动切换日期放在滚动视图上，避免给列表内容加手势后影响纵向滚动。
+        .coordinateSpace(name: "football.home.scroll")
+        .onPreferenceChange(FootballDateStripBottomKey.self) { value in
+            // 只在位置明显变化时更新，减少滚动过程中首页的重绘。
+            if abs(value - dateStripBottom) >= 2 { dateStripBottom = value }
+        }
+        // 左右滑动切换日期放在滚动视图上，避免给列表内容加手势后影响纵向滚动；
+        // 手势内部再排除日期条以上的筛选区域，防止横滑联赛芯片时误切日期。
         .simultaneousGesture(dateSwipeGesture)
         .refreshable {
             await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
@@ -654,6 +677,8 @@ struct FootballLiveHomeView: View {
     private func dateChip(day: Date, offset: Int) -> some View {
         let isSelected = Calendar.current.isDate(day, inSameDayAs: selectedDate)
         return Button {
+            // 日期条按住拖动时松手也会触发按钮点击，这里跳过，避免刚拖到的日期被弹回起点。
+            guard !didScrubDateStrip else { return }
             withAnimation(DS.select) {
                 selectDate(day, recenterStrip: false)
             }
@@ -732,6 +757,7 @@ struct FootballLiveHomeView: View {
     private var dateSwipeGesture: some Gesture {
         DragGesture(minimumDistance: 10)
             .onChanged { value in
+                guard value.startLocation.y >= dateStripBottom - 1 else { return }
                 let horizontal = abs(value.translation.width)
                 let vertical = abs(value.translation.height)
                 // 横向意图明确后临时屏蔽比赛卡片点击，避免滑动松手误触发进入详情页。
@@ -740,6 +766,7 @@ struct FootballLiveHomeView: View {
                 }
             }
             .onEnded { value in
+                guard value.startLocation.y >= dateStripBottom - 1 else { return }
                 let horizontal = value.translation.width
                 let vertical = value.translation.height
                 // 日期条上的按住拖动已经切换过日期，避免再叠加一天。
@@ -1765,6 +1792,11 @@ struct FootballMatchDetailView: View {
                         didSwipeDetailTab = true
                         DS.tick()
                         shiftDetailTab(value.translation.width < 0 ? 1 : -1)
+                        // 手势若未收到 onEnded（被取消或视图重建），兜底复位，避免之后无法再切 Tab。
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 600_000_000)
+                            didSwipeDetailTab = false
+                        }
                     }
                 }
                 .onEnded { _ in
