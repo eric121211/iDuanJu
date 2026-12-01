@@ -48,12 +48,14 @@
 - 入口：「我的 → 赛事设置 → 直播线路管理」。
 - 模块总开关：关闭后隐藏赛事 Tab，并停止 Hub 请求；不删除配置、缓存或插件。
 - 已关联 Provider：赛事内独立启停、上移/下移排序、移除关联、查看和清空插件诊断日志。
-- 已安装且满足 live 协议能力的插件可直接关联。
+- 已安装且满足 live 协议能力的 Provider 可直接关联；普通插件中心隐藏 live 类型，不把它作为普通站源管理。
+- 每个 Provider 可在赛事线路管理内按 manifest.update.url 检查更新，并继续使用统一权限确认和签名校验流程。
 - HTTPS manifest / .idjplugin URL 通过现有 PluginInstaller 安装预检。
 - 文件支持 .idjplugin / JSON 插件包；也支持同时选择 JS 文件和对应 manifest.json。
 - 安装使用现有 PluginConsentSheet，由用户确认后调用 PluginStore.commit；安装完成后才建立赛事关联。
 - URL 下载仍强制 HTTPS 公网域名、443 端口、禁止内网解析，并使用原有完整性、签名和权限校验。
 - 移除赛事关联不会调用 PluginStore.uninstall；赛事启停不会调用 PluginStore.setEnabled。
+- PluginStore 仅提供通用 QuickJS 沙箱、网络权限和安装完整性基础设施；赛事业务入口与 Provider 协议独立于普通视频插件 detail/play。
 
 ## 阶段四：真实源迁移与统一回归
 
