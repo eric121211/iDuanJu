@@ -119,8 +119,10 @@ final class FootballLiveSourceManagerTests: XCTestCase {
         let kept = makePlugin(id: "com.example.kept", capabilities: ["detail", "play", "footballLiveProvider"])
         let previouslyCompatible = makePlugin(id: "com.example.changed", capabilities: ["detail", "play", "footballLiveProvider"])
         let upgradedIncompatible = makePlugin(id: "com.example.changed", capabilities: ["detail", "play"])
+        let uninstalled = makePlugin(id: "com.example.uninstalled", capabilities: ["detail", "play", "footballLiveProvider"])
         XCTAssertTrue(manager.add(kept))
         XCTAssertTrue(manager.add(previouslyCompatible))
+        XCTAssertTrue(manager.add(uninstalled))
 
         manager.reconcileInstalledPlugins([kept, upgradedIncompatible])
         XCTAssertEqual(manager.orderedSources.map(\.pluginID), [kept.id])
@@ -144,4 +146,57 @@ final class FootballLiveSourceManagerTests: XCTestCase {
         XCTAssertEqual(recovered.configuration.schema, FootballLiveSourceConfiguration.currentSchema)
         XCTAssertTrue(recovered.configuration.moduleEnabled)
     }
+
+    private func makeMatch(
+        state: FootballLiveMatchState,
+        kickoff: Date? = nil,
+        finishedAt: Date? = nil,
+        receivedAt: Date = Date(timeIntervalSince1970: 1_800_000_000)
+    ) -> FootballLiveMatch {
+        FootballLiveMatch(
+            id: "espn:event-1", providerID: "espn", providerEventID: "event-1", leagueSlug: "eng.1",
+            competition: FootballLiveCompetition(id: "league", name: "League", abbreviation: nil, logoURL: nil, seasonYear: nil),
+            kickoffAt: kickoff,
+            homeTeam: FootballLiveTeam(id: "home", name: "Home", shortName: nil, abbreviation: nil, logoURL: nil),
+            awayTeam: FootballLiveTeam(id: "away", name: "Away", shortName: nil, abbreviation: nil, logoURL: nil),
+            homeScore: 1, awayScore: 0, state: state, periodNumber: nil, period: .unknown,
+            elapsedSeconds: nil, displayClock: nil, events: [], homeStatistics: [], awayStatistics: [],
+            venueName: nil, venueCity: nil, rawStatus: nil, sourceUpdatedAt: nil,
+            receivedAt: receivedAt, finishedAt: finishedAt
+        )
+    }
+
+    func testRequestPolicyKeepsAutomaticLeadTimeAndPostMatchGrace() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: makeMatch(state: .scheduled, kickoff: now.addingTimeInterval(3 * 60 * 60)), now: now),
+            .notStarted
+        )
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: makeMatch(state: .scheduled, kickoff: now.addingTimeInterval(60 * 60)), now: now),
+            .allowed
+        )
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: makeMatch(state: .scheduled), now: now),
+            .kickoffUnknown
+        )
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: makeMatch(state: .finished, finishedAt: now.addingTimeInterval(-30 * 60)), now: now),
+            .allowed
+        )
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: makeMatch(state: .finished, finishedAt: now.addingTimeInterval(-61 * 60)), now: now),
+            .postMatchExpired
+        )
+    }
+
+    func testProviderCacheKeySeparatesSourceVersionAndMatchContext() {
+        let match = makeMatch(state: .live, kickoff: Date(timeIntervalSince1970: 1_800_000_000))
+        let first = FootballLivePluginBridge.cacheKey(for: match, pluginID: "com.example.a", version: "1.0.0")
+        let otherSource = FootballLivePluginBridge.cacheKey(for: match, pluginID: "com.example.b", version: "1.0.0")
+        let updatedSource = FootballLivePluginBridge.cacheKey(for: match, pluginID: "com.example.a", version: "1.1.0")
+        XCTAssertNotEqual(first, otherSource)
+        XCTAssertNotEqual(first, updatedSource)
+    }
+
 }
