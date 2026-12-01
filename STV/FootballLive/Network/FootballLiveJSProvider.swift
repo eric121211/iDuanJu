@@ -40,8 +40,8 @@ enum FootballLiveJSProvider {
             "matches": sourceMatches
         ])
         let matched = matchResult as? [String: Any] ?? [:]
-        let isMatched = matched["matched"] as? Bool ?? !(PluginOut.s(matched["eventId"], max: 160).isEmpty)
         let eventID = PluginOut.s(matched["eventId"] ?? matched["id"], max: 160)
+        let isMatched = matched["matched"] as? Bool ?? !eventID.isEmpty
         guard isMatched, !eventID.isEmpty else {
             throw ProviderError.upstream("直播源未匹配到这场 ESPN 比赛")
         }
