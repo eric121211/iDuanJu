@@ -1781,7 +1781,6 @@ struct FootballMatchDetailView: View {
     @ObservedObject var store: FootballLiveStore
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var pluginStore = PluginStore.shared
-    @ObservedObject private var liveSourceManager = FootballLiveSourceManager.shared
     @State private var liveProviderSources: [FootballLivePluginBridge.Source] = []
     @State private var liveSourceLoading = false
     @State private var liveSourceRequestID: UUID?
@@ -1912,15 +1911,12 @@ struct FootballMatchDetailView: View {
         }
     }
 
-    /// 已在「赛事线路管理」中关联并启用的 Provider。
+    /// 当前唯一赛事直播插件；线路提供方由插件内部聚合，不再由 App 单独管理。
     private var configuredLiveProviders: [InstalledPlugin] {
-        liveSourceManager.orderedSources.compactMap { entry in
-            guard entry.isEnabled,
-                  let plugin = pluginStore.plugins.first(where: { $0.id == entry.pluginID }),
-                  plugin.enabled,
-                  FootballLiveProviderCapability.isCompatible(plugin) else { return nil }
-            return plugin
-        }
+        guard let plugin = PluginStore.snapshot(FootballLivePluginBridge.pluginID),
+              plugin.enabled,
+              FootballLiveProviderCapability.isCompatible(plugin) else { return [] }
+        return [plugin]
     }
 
     /// 调试用模拟线路作为一个独立 Provider，与真实 Provider 共用列表和播放器逻辑。
@@ -1935,12 +1931,7 @@ struct FootballMatchDetailView: View {
         guard !configuredLiveProviders.isEmpty,
               liveSourceAvailability == .allowed || liveSourceAvailability == .notStarted else { return [] }
         let enabled = Set(configuredLiveProviders.map(\.id))
-        let order = Dictionary(uniqueKeysWithValues: liveSourceManager.orderedSources.enumerated().map {
-            ($0.element.pluginID, $0.offset)
-        })
-        return liveProviderSources
-            .filter { enabled.contains($0.pluginID) }
-            .sorted { (order[$0.pluginID] ?? Int.max) < (order[$1.pluginID] ?? Int.max) }
+        return liveProviderSources.filter { enabled.contains($0.pluginID) }
     }
 
     private var liveSourceAvailability: FootballLiveSourceRequestAvailability {
@@ -2011,7 +2002,7 @@ struct FootballMatchDetailView: View {
                 liveEmptyState(
                     icon: "puzzlepiece.extension",
                     title: "尚未添加直播源",
-                    message: "请在「我的 → 赛事设置 → 直播线路管理」中添加并启用"
+                    message: "请先在插件中心安装并启用赛事直播插件"
                 )
             } else if liveSourceLoading {
                 liveLoadingRow
@@ -2397,12 +2388,7 @@ struct FootballMatchDetailView: View {
             liveProviderSources = []
             return
         }
-        // 先同步 Provider 关联状态，保证未开赛比赛的「手动加载」入口也能正确显示。
-        let manager = liveSourceManager
-        manager.migrateLegacyProviderIfNeeded(installed: PluginStore.snapshot(FootballLiveProviderCapability.legacyPluginID))
-        manager.reconcileInstalledPlugins(PluginStore.allSnapshot())
-
-        switch liveSourceAvailability {
+移除旧管理器同步        switch liveSourceAvailability {
         case .notStarted:
             // 自动请求仍按开赛前 2 小时；用户手动加载不受该限制，已有线路也保留。
             guard manual else { return }
@@ -2418,14 +2404,19 @@ struct FootballMatchDetailView: View {
             return
         }
 
-        guard manager.configuration.moduleEnabled else {
+        guard let installed = PluginStore.snapshot(FootballLivePluginBridge.pluginID) else {
             liveProviderSources = []
-            liveSourceError = "赛事直播模块已关闭"
+            liveSourceError = "赛事直播插件尚未安装"
             return
         }
-        guard manager.orderedSources.contains(where: { $0.isEnabled }) else {
+        guard installed.enabled else {
             liveProviderSources = []
-            liveSourceError = nil
+            liveSourceError = "赛事直播插件已在插件中心停用"
+            return
+        }
+        guard FootballLiveProviderCapability.isCompatible(installed) else {
+            liveProviderSources = []
+            liveSourceError = "赛事直播插件版本不兼容，请更新插件"
             return
         }
 
