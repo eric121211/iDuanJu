@@ -1746,6 +1746,10 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceError: String?
     @State private var selectedDetailTab: FootballDetailTab = .overview
     @State private var isScoreHeaderCompact = false
+    /// 点击线路后在吸顶头下方内嵌播放的线路；非空即展开 16:9 播放器。
+    @State private var inlineLine: HGPlayLine?
+    /// 内嵌播放器的实际高度，用于给滚动内容预留空间，避免内容被遮挡。
+    @State private var inlinePlayerHeight: CGFloat = 0
     /// 一次滑动手势只切换一个 Tab，避免连续触发。
     @State private var didSwipeDetailTab = false
     @State private var detailHeaderExpandedHeight: CGFloat = 220
@@ -1763,8 +1767,13 @@ struct FootballMatchDetailView: View {
                 // 顶部比分卡和选项卡固定在页面之上；预留高度随收缩状态同步变化，
                 // 这样上滑收缩时内容自然上移，不会留下展开态的空白。
                 Color.clear
-                    .frame(height: (isScoreHeaderCompact ? 58 : max(detailHeaderExpandedHeight, 120)) + detailTabBarHeight)
+                    .frame(
+                        height: (isScoreHeaderCompact ? 58 : max(detailHeaderExpandedHeight, 120))
+                            + detailTabBarHeight
+                            + inlinePlayerHeight
+                    )
                     .animation(DS.select, value: isScoreHeaderCompact)
+                    .animation(DS.select, value: inlinePlayerHeight)
                 matchDataPanel
             }
             .padding(.bottom, 28)
@@ -1802,7 +1811,8 @@ struct FootballMatchDetailView: View {
                 }
         )
         .scrollIndicators(.hidden)
-        .background(STVTheme.bg)
+        // 全页统一白底：内容不足时底部不再露出灰色页面底，与吸顶头的暖色渐变自然衔接。
+        .background(STVTheme.surface)
         // 比分卡片固定在顶部，上滑时收缩为紧凑比分条并遮住状态栏底色。
         .overlay(alignment: .top) {
             detailPinnedHeader
@@ -1821,6 +1831,17 @@ struct FootballMatchDetailView: View {
         }
         .onChange(of: scenePhase) {
             if $0 != .active { cancelLiveSourceRequest() }
+        }
+        // 线路被刷新后若当前内嵌线路已不存在（或比赛已完赛），关闭播放器，避免残留无效播放。
+        .compatOnChange(of: liveSourceDetail) { newDetail in
+            guard let line = inlineLine else { return }
+            guard let newDetail, newDetail.lines.contains(where: { $0.id == line.id }) else {
+                closeInlinePlayer()
+                return
+            }
+        }
+        .compatOnChange(of: currentMatch.state) { state in
+            if state == .finished { closeInlinePlayer() }
         }
         .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(scenePhase == .active)") {
             await loadDetail(force: false)
@@ -1863,12 +1884,22 @@ struct FootballMatchDetailView: View {
         return FootballLiveSourceRequestPolicy.availability(for: currentMatch)
     }
 
+    /// 当前可用的直播线路：仅在插件可用且未过期时统计，供「N 条线路」标签使用。
+    private var availableLiveLines: [HGPlayLine] {
+        guard footballPlugin?.enabled == true,
+              liveSourceAvailability != .postMatchExpired else { return [] }
+        return liveSourceDetail?.lines ?? []
+    }
+
     private var liveSourceSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // 仅保留线路列表与刷新入口；比赛状态等提示仍由下方状态行展示。
-            if liveSourceAvailability == .allowed || liveSourceAvailability == .notStarted {
-                HStack {
-                    Spacer()
+            // 「N 条线路」标签与刷新入口：即使没有线路也保留工具行，避免页面显得空旷。
+            HStack(spacing: 10) {
+                if !availableLiveLines.isEmpty {
+                    liveLineCountPill
+                }
+                Spacer(minLength: 0)
+                if liveSourceAvailability == .allowed || liveSourceAvailability == .notStarted {
                     FootballGlassIconButton(
                         icon: "arrow.clockwise",
                         size: 32,
@@ -1884,23 +1915,36 @@ struct FootballMatchDetailView: View {
                     }
                     .disabled(liveSourceLoading)
                 }
-                .padding(.top, 4)
-                .padding(.bottom, 6)
-            } else {
-                Color.clear.frame(height: 6)
             }
+            .padding(.top, 4)
+            .padding(.bottom, 8)
 
             if footballPlugin == nil {
-                liveStateRow("请先在插件中心安装「足球直播」插件", icon: "puzzlepiece.extension")
+                liveEmptyState(
+                    icon: "puzzlepiece.extension",
+                    title: "未安装足球直播插件",
+                    message: "前往插件中心安装后即可加载直播线路"
+                )
             } else if footballPlugin?.enabled != true {
-                liveStateRow("足球直播插件已停用，请启用后重试", icon: "puzzlepiece.extension")
+                liveEmptyState(
+                    icon: "puzzlepiece.extension",
+                    title: "足球直播插件已停用",
+                    message: "启用插件后点击右上角刷新重试"
+                )
             } else if liveSourceAvailability == .postMatchExpired {
-                liveStateRow(
-                    currentMatch.state == .finished ? "比赛已结束，不再提供直播线路" : "比赛结束 1 小时后不再请求线路",
-                    icon: currentMatch.state == .finished ? "flag.checkered" : "clock"
+                liveEmptyState(
+                    icon: currentMatch.state == .finished ? "flag.checkered" : "clock",
+                    title: currentMatch.state == .finished ? "比赛已结束" : "直播线路已停止更新",
+                    message: currentMatch.state == .finished
+                        ? "已完赛的比赛不再提供直播线路\n可继续查看比赛数据与事件"
+                        : "比赛结束 1 小时后不再请求线路"
                 )
             } else if liveSourceAvailability == .kickoffUnknown {
-                liveStateRow("开赛时间待确认，暂不请求线路", icon: "info.circle")
+                liveEmptyState(
+                    icon: "info.circle",
+                    title: "开赛时间待确认",
+                    message: "确认开赛时间后会自动加载线路"
+                )
             } else if let series = liveSourceSeries,
                       let sourceDetail = liveSourceDetail,
                       !sourceDetail.lines.isEmpty {
@@ -1924,7 +1968,11 @@ struct FootballMatchDetailView: View {
             } else if liveSourceAvailability == .notStarted {
                 manualLiveLoadRow
             } else if liveSourceDetail != nil {
-                liveStateRow("暂无可用直播线路", icon: "antenna.radiowaves.left.and.right.slash")
+                liveEmptyState(
+                    icon: "antenna.radiowaves.left.and.right.slash",
+                    title: "暂无可用直播线路",
+                    message: "可以点击右上角刷新重试"
+                )
             } else {
                 liveLoadingRow
             }
@@ -1932,15 +1980,59 @@ struct FootballMatchDetailView: View {
         .accessibilityIdentifier("football.liveSourcePanel")
     }
 
-    /// 插件匹配出的直播线路（国内线路1、国内线路2…），点击直接进入播放器。
+    private var liveLineCountPill: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "dot.radiowaves.left.and.right")
+                .font(.system(size: 11, weight: .semibold))
+            Text("\(availableLiveLines.count) 条线路")
+                .font(.system(size: 11, weight: .semibold))
+        }
+        .foregroundStyle(STVTheme.accent)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(STVTheme.accentSoft, in: Capsule())
+        .accessibilityIdentifier("football.liveLineCount")
+        .accessibilityLabel("\(availableLiveLines.count) 条线路")
+    }
+
+    /// 无线路/不可用时的空状态：图标 + 标题 + 说明，填充直播区的视觉空白。
+    private func liveEmptyState(icon: String, title: String, message: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 26))
+                .foregroundStyle(STVTheme.tertiary)
+                .padding(.bottom, 2)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(STVTheme.text)
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(STVTheme.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 22)
+        .background(STVTheme.glass, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(STVTheme.glassBorder, lineWidth: 0.6)
+        }
+        .padding(.bottom, 15)
+        .accessibilityIdentifier("football.liveEmptyState")
+    }
+
+    /// 插件匹配出的直播线路（国内线路1、国内线路2…），点击直接在详情页内嵌播放。
     private func liveLinesList(series: HGSeries, lines: [HGPlayLine]) -> some View {
         VStack(spacing: 8) {
             ForEach(lines) { line in
+                let isActive = inlineLine?.id == line.id
                 Button {
                     playLiveLine(line, series: series)
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: "play.circle.fill")
+                        Image(systemName: isActive ? "waveform" : "play.circle.fill")
                             .font(.system(size: 22))
                             .foregroundStyle(STVTheme.accent)
                         VStack(alignment: .leading, spacing: 2) {
@@ -1948,9 +2040,9 @@ struct FootballMatchDetailView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(STVTheme.text)
                                 .lineLimit(1)
-                            Text("点击直接播放")
+                            Text(isActive ? "正在内嵌播放" : "点击直接播放")
                                 .font(.caption2)
-                                .foregroundStyle(STVTheme.tertiary)
+                                .foregroundStyle(isActive ? STVTheme.accent : STVTheme.tertiary)
                         }
                         Spacer(minLength: 6)
                         Image(systemName: "chevron.right")
@@ -1959,10 +2051,12 @@ struct FootballMatchDetailView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 11)
-                    .background(STVTheme.glass, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(isActive ? STVTheme.accentSoft : STVTheme.glass,
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(STVTheme.glassBorder, lineWidth: 0.6)
+                            .strokeBorder(isActive ? STVTheme.accent.opacity(0.5) : STVTheme.glassBorder,
+                                          lineWidth: 0.6)
                     }
                     .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
@@ -1975,10 +2069,20 @@ struct FootballMatchDetailView: View {
 
     private func playLiveLine(_ line: HGPlayLine, series: HGSeries) {
         guard !didSwipeDetailTab, currentMatch.state != .finished else { return }
+        guard !line.episodes.isEmpty else { return }
         PlayLinePrefs.set(line.id, for: series)
-        appNavigationPath.wrappedValue.append(
-            Route.footballPlay(series, 0, currentMatch, detail)
-        )
+        withAnimation(DS.select) {
+            inlineLine = line
+            isScoreHeaderCompact = true
+        }
+    }
+
+    private func closeInlinePlayer() {
+        guard inlineLine != nil else { return }
+        withAnimation(DS.select) {
+            inlineLine = nil
+            inlinePlayerHeight = 0
+        }
     }
 
     /// 未开赛时允许手动加载线路，不再等待开赛前 2 小时。
@@ -2002,14 +2106,6 @@ struct FootballMatchDetailView: View {
         .buttonStyle(.plain)
         .disabled(liveSourceLoading)
         .accessibilityIdentifier("football.manualLoadLines")
-    }
-
-    private func liveStateRow(_ text: String, icon: String) -> some View {
-        Label(text, systemImage: icon)
-            .font(.footnote)
-            .foregroundStyle(STVTheme.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 15)
     }
 
     private var liveLoadingRow: some View {
@@ -2297,6 +2393,32 @@ struct FootballMatchDetailView: View {
             .clipped()
 
             detailPinnedTabBar
+
+            if let line = inlineLine,
+               let series = liveSourceSeries,
+               let sourceDetail = liveSourceDetail {
+                FootballInlineLivePlayer(
+                    series: series,
+                    detail: sourceDetail,
+                    line: line,
+                    onHeight: { height in
+                        guard abs(height - inlinePlayerHeight) > 0.5 else { return }
+                        inlinePlayerHeight = height
+                    },
+                    onClose: {
+                        withAnimation(DS.select) {
+                            inlineLine = nil
+                            inlinePlayerHeight = 0
+                        }
+                    },
+                    onFullscreen: {
+                        appNavigationPath.wrappedValue.append(
+                            Route.footballPlay(series, 0, currentMatch, detail)
+                        )
+                    }
+                )
+                .id(line.id)
+            }
         }
         .background(alignment: .top) {
             // 与比分头使用同一条浅灰→白渐变 + 暖色顶光，状态栏、紧凑比分条因此连成一体。
@@ -2315,6 +2437,7 @@ struct FootballMatchDetailView: View {
             .ignoresSafeArea(edges: .top)
         }
         .animation(DS.select, value: isScoreHeaderCompact)
+        .animation(DS.select, value: inlinePlayerHeight)
         .onPreferenceChange(FootballDetailHeaderHeightKey.self) { height in
             guard height > 0, abs(height - detailHeaderExpandedHeight) > 0.5 else { return }
             detailHeaderExpandedHeight = height
@@ -3272,5 +3395,115 @@ struct FootballMatchDetailView: View {
             eventID: currentMatch.providerEventID,
             date: currentMatch.kickoffAt
         )
+    }
+}
+
+/// 详情页吸顶头内的 16:9 直播播放器：复用全局播放内核，支持暂停、静音、全屏与关闭。
+@MainActor
+private struct FootballInlineLivePlayer: View {
+    let series: HGSeries
+    let detail: HGSeriesDetail
+    let line: HGPlayLine
+    var onHeight: (CGFloat) -> Void
+    var onClose: () -> Void
+    var onFullscreen: () -> Void
+
+    @StateObject private var coordinator: PlaybackCoordinator
+
+    init(
+        series: HGSeries,
+        detail: HGSeriesDetail,
+        line: HGPlayLine,
+        onHeight: @escaping (CGFloat) -> Void,
+        onClose: @escaping () -> Void,
+        onFullscreen: @escaping () -> Void
+    ) {
+        self.series = series
+        self.detail = detail
+        self.line = line
+        self.onHeight = onHeight
+        self.onClose = onClose
+        self.onFullscreen = onFullscreen
+        _coordinator = StateObject(wrappedValue: PlaybackCoordinator(series: series))
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black
+            PlayerLayerView(coordinator: coordinator, fill: true, engine: coordinator.engineKind)
+            LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
+            LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom)
+            VStack(spacing: 0) {
+                HStack(spacing: 7) {
+                    Image(systemName: "dot.radiowaves.left.and.right")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(line.name.isEmpty ? "直播线路" : line.name)
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    controlButton("xmark", identifier: "football.inlinePlayer.close", action: onClose)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 10) {
+                    controlButton(
+                        coordinator.paused ? "play.fill" : "pause.fill",
+                        identifier: "football.inlinePlayer.playPause"
+                    ) {
+                        coordinator.togglePause()
+                    }
+                    controlButton(
+                        coordinator.muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                        identifier: "football.inlinePlayer.mute"
+                    ) {
+                        coordinator.setMuted(!coordinator.muted)
+                    }
+                    Spacer(minLength: 0)
+                    controlButton(
+                        "arrow.up.left.and.arrow.down.right",
+                        identifier: "football.inlinePlayer.fullscreen",
+                        action: onFullscreen
+                    )
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(10)
+        }
+        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+        .background(Color.black)
+        .accessibilityIdentifier("football.inlinePlayer")
+        .compatOnSize { size in
+            guard size.height > 0 else { return }
+            onHeight(size.height)
+        }
+        .task {
+            coordinator.start()
+            coordinator.detail = detail
+            coordinator.adoptPreferredLine()
+            if !coordinator.episodes.isEmpty {
+                coordinator.select(0)
+            }
+        }
+        .onDisappear {
+            coordinator.teardown()
+        }
+    }
+
+    private func controlButton(
+        _ icon: String,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(Color.black.opacity(0.35), in: Circle())
+                .overlay {
+                    Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.6)
+                }
+        }
+        .buttonStyle(PressScale(scale: 0.92))
+        .accessibilityIdentifier(identifier)
     }
 }
