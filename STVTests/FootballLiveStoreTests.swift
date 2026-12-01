@@ -16,6 +16,43 @@ final class FootballLiveStoreTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testOlderFullScoreboardCannotOverwriteNewerSingleFixtureRefresh() {
+        var stale = makeMatch("fixture", state: .scheduled)
+        stale.homeScore = nil
+        var fresh = makeMatch("fixture", state: .live)
+        fresh.homeScore = 2
+        fresh.awayScore = 1
+
+        let merged = FootballLiveStore.preservingNewerFixtureUpdates(
+            [stale],
+            current: [fresh],
+            revisionsAtRequestStart: ["fixture": 4],
+            revisionsNow: ["fixture": 5]
+        )
+
+        XCTAssertEqual(merged.count, 1)
+        XCTAssertEqual(merged.first?.state, .live)
+        XCTAssertEqual(merged.first?.homeScore, 2)
+        XCTAssertEqual(merged.first?.awayScore, 1)
+    }
+
+    @MainActor
+    func testNewerSingleFixtureUpdateMissingFromFullResponseIsPreserved() {
+        let staleOther = makeMatch("other", state: .scheduled)
+        let fresh = makeMatch("new-fixture", state: .live)
+
+        let merged = FootballLiveStore.preservingNewerFixtureUpdates(
+            [staleOther],
+            current: [staleOther, fresh],
+            revisionsAtRequestStart: [:],
+            revisionsNow: ["new-fixture": 1]
+        )
+
+        XCTAssertEqual(Set(merged.map(\\.id)), Set(["other", "new-fixture"]))
+        XCTAssertEqual(merged.first(where: { $0.id == "new-fixture" })?.state, .live)
+    }
+
     func testCacheRoundTripsAndSeparatesProviderAndQueryKeys() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
