@@ -6,45 +6,44 @@
 - 专用分支：`feature/live-source-manager`
 - 基准分支：`feature/live-match-score-card`
 - 不合并 main；不改动基准分支。
-- 测试策略：所有代码阶段完成后，统一执行完整测试与构建回归。
+- 测试策略：全部开发阶段完成后统一执行完整测试与构建回归。
 
 ## 阶段一：独立配置模型与 Provider 准入
 
-状态：代码已提交；待最终统一测试。
+状态：已提交，待最终统一测试。
+
+- 独立 UserDefaults 配置、schema 版本、模块开关、Provider 关联、独立启停和排序。
+- 关联移除不卸载插件；赛事内启停不改变 PluginStore 全局状态。
+- 新 Provider 要求 `type=video`、`detail`、`play` 和 `footballLiveProvider` capability。
+- 旧固定足球直播插件 ID 有窄范围兼容迁移。
+- 插件卸载或 manifest 升级后不再满足能力要求时，清理失效关联。
+- 新增配置管理器单元测试文件，未执行。
+
+## 阶段二：Provider-scoped Bridge、Hub 与详情页聚合
+
+状态：核心代码已提交，待最终统一测试。
 
 ### 已实现
 
-- 新增 `FootballLiveSourceManager`，用独立 UserDefaults key 保存赛事模块开关和 Provider 关联。
-- 配置使用 schema 版本号；启动读取时规范化排序、去重，遇到未知 schema 安全回退到默认配置。
-- Provider 关联保存独立启停和顺序，不修改 PluginStore 的全局 enabled 状态。
-- 移除关联只修改赛事配置，不删除插件目录、不清除凭证、不调用 PluginStore.uninstall。
-- Provider 准入要求 `type=video`、`detail`、`play`，并显式声明 `footballLiveProvider` capability。
-- 对已安装的旧足球直播插件 ID 保留窄范围兼容例外，且仍要求满足原 detail/play 契约。
-- 提供旧固定 Provider 幂等迁移入口；提供卸载/不兼容更新后的关联清理入口。
-- 新增单元测试覆盖能力筛选、关联开关隔离、模块开关、排序持久化、旧插件迁移和关联清理。
+1. `FootballLivePluginBridge` 支持显式传入 pluginID；每个 Provider 都用自己的插件身份构造 `HGSeries`，后续仍由现有 `JSVideoProvider.detail/resolve` 处理。
+2. 新增 `FootballLiveProviderHub`：从赛事关联配置按顺序读取 Provider，检查安装、全局启用状态和 manifest 能力；单个 Provider 抛错会记录在本轮结果中并继续下一个 Provider。
+3. 缓存从单一 match ID 扩展为比赛 ID、Provider ID、插件版本、开赛时间、球队、比分和赛事状态的组合键。
+4. 请求失效按比赛 ID 前缀清理该场赛事的所有 Provider 请求 token。
+5. 详情页按 Provider 分组展示线路；点击线路时将对应 Provider 的 `HGSeries` 和 `HGSeriesDetail` 传入原有 Catalog/Route 播放流程，避免线路聚合后丢失解析归属。
+6. 仍以 ESPN 为唯一赛事事实来源；Provider 不覆盖比分、赛程、球队和联赛信息。
+7. 沿用原有开赛前 2 小时自动加载策略、手动加载入口和完场后 1 小时线路请求窗口。
 
-### 文件
+### 相关文件
 
-- `STV/FootballLive/Store/FootballLiveSourceManager.swift`
-- `STVTests/FootballLiveSourceManagerTests.swift`
+- `STV/FootballLive/Network/FootballLivePluginBridge.swift`
+- `STV/FootballLive/Views/FootballLiveViews.swift`
 
-### 本阶段边界
+### 当前限制 / 下一步修正
 
-- 现有赛事详情页仍使用旧桥接，尚未切换到多 Provider Hub。
-- 管理 UI、文件/URL 导入、JRS/88 源拆分尚未实施。
-- 未执行测试或构建；按要求留待全部开发完成后统一执行。
-
-## 阶段二：Provider Hub 与播放线路聚合
-
-实施要求：
-
-1. Hub 只读取赛事独立关联配置，并校验 PluginStore 安装状态、全局 enabled 状态和 manifest 准入能力。
-2. 每个 Provider 独立执行，单个 Provider 超时、异常、空线路不阻断其他 Provider。
-3. 结果必须保留 Provider 与其 `HGSeries` / `HGSeriesDetail` 的绑定，不能只合并线路数组后丢失解析归属；点击线路时必须使用对应 Provider 的 series/detail。
-4. 缓存键包含 ESPN match ID、Provider ID、插件版本、规范化比赛上下文和配置版本。
-5. 请求取消和 generation token 覆盖页面离开、配置变化、插件启停/卸载/更新和模块关闭。
-6. 保持 ESPN 为唯一赛事事实来源；Provider 仅提供线路和播放解析。
-7. 不改普通视频、短剧、TVBox、小说、漫画和播放器核心。
+- Hub 目前按用户顺序串行调度，单源错误隔离已具备；后续需要评估并补充每个 Provider 的明确请求时限与并发调度，避免慢源拖延后续线路。
+- 赛事设置管理 UI 尚未完成，因此目前只有旧 Provider 自动迁移入口，尚无完整的手动添加/移除/排序入口。
+- 真实 JRS、88 源代码仍需用户提供或从安装包/订阅中取得，不能假设它们已迁移。
+- Provider 请求日志和按源诊断面板尚未完成。
 
 ## 阶段三：赛事线路管理 UI 与安装入口
 
@@ -56,6 +55,6 @@
 
 ## 阶段四：真实源迁移与统一回归
 
-- 先取得旧足球直播插件真实 manifest/JS，再识别 JRS、88 的真实代码与权限声明。
+- 获取旧足球直播插件真实 manifest/JS，识别 JRS、88 的真实实现和权限声明。
 - 完成多源匹配与解析迁移后，执行 XCTest、UI 测试、iOS 构建和赛事/普通视频播放器回归。
 - 未实际运行的测试不得标记通过。
