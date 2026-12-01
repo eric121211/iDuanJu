@@ -2388,7 +2388,7 @@ struct FootballMatchDetailView: View {
             liveProviderSources = []
             return
         }
-移除旧管理器同步        switch liveSourceAvailability {
+        switch liveSourceAvailability {
         case .notStarted:
             // 自动请求仍按开赛前 2 小时；用户手动加载不受该限制，已有线路也保留。
             guard manual else { return }
