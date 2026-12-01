@@ -15,6 +15,7 @@
 - 独立 UserDefaults 配置、schema 版本、模块开关、Provider 关联、独立启停和排序。
 - 关联移除不卸载插件；赛事内启停不改变 PluginStore 全局状态。
 - 新 Provider 使用 `PluginType.live`，要求 getMatches、matchEvent、getChannels、resolve、getStatus 五项能力。
+- 静态审查发现 QuickJS 实例最初只登记普通插件导出函数，已在 `STV/Plugins/PluginRuntime.swift` 将五个 live 协议函数加入导出能力集合，使 manifest 能力预检与运行时导出识别一致。
 - 仅旧固定足球直播插件 ID 保留 `type=video + detail/play` 兼容。
 - 插件卸载或 manifest 升级后不再满足能力要求时，清理失效关联。
 - 配置、迁移、启停、排序、能力筛选、请求策略和缓存隔离的测试已编写，未执行。
