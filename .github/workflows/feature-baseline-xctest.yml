@@ -53,7 +53,10 @@ jobs:
       - name: Run all STVTests and STVUITests
         shell: bash
         run: |
-          set -o pipefail
+          set -euo pipefail
+          # SwiftPM can restore stale/colliding binary artifact archives from the cache.
+          # Keep the repository/source cache, but force XCFramework artifacts to be fetched cleanly.
+          rm -rf "$HOME/Library/Caches/org.swift.swiftpm/artifacts"
           xcodebuild \
             -project STV.xcodeproj \
             -scheme STV \
