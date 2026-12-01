@@ -1718,6 +1718,8 @@ struct FootballMatchDetailView: View {
     @State private var liveProviderSources: [FootballLivePluginBridge.Source] = []
     @State private var liveSourceLoading = false
     @State private var liveSourceRequestID: UUID?
+    /// 当前线路加载任务；刷新、切换页面或离场时显式取消，避免旧 Provider 请求继续占用资源。
+    @State private var liveSourceLoadTask: Task<Void, Never>?
     @State private var liveSourceError: String?
     @State private var selectedDetailTab: FootballDetailTab = .overview
     @State private var isScoreHeaderCompact = false
@@ -2328,7 +2330,17 @@ struct FootballMatchDetailView: View {
         .padding(.vertical, 36).padding(.horizontal, 16)
     }
 
+    /// 串行化线路加载：新的加载会取消上一次，页面离场/后台时也会取消。
     private func loadLiveSources(force: Bool = false, manual: Bool = false) async {
+        liveSourceLoadTask?.cancel()
+        liveSourceRequestID = nil
+        let task = Task { await performLoadLiveSources(force: force, manual: manual) }
+        liveSourceLoadTask = task
+        await task.value
+    }
+
+    private func performLoadLiveSources(force: Bool = false, manual: Bool = false) async {
+        guard !Task.isCancelled else { return }
         // 模拟线路优先：包装成独立 Source，与真实 Provider 共用展示和播放逻辑。
         if FootballLiveMockLines.isEnabled,
            currentMatch.state != .finished,
@@ -2344,7 +2356,6 @@ struct FootballMatchDetailView: View {
         manager.migrateLegacyProviderIfNeeded(installed: PluginStore.snapshot(FootballLiveProviderCapability.legacyPluginID))
         manager.reconcileInstalledPlugins(PluginStore.allSnapshot())
 
-        guard !liveSourceLoading || force else { return }
         switch liveSourceAvailability {
         case .notStarted:
             // 自动请求仍按开赛前 2 小时；用户手动加载不受该限制，已有线路也保留。
@@ -2411,6 +2422,8 @@ struct FootballMatchDetailView: View {
     }
 
     private func cancelLiveSourceRequest() {
+        liveSourceLoadTask?.cancel()
+        liveSourceLoadTask = nil
         liveSourceRequestID = nil
         liveSourceLoading = false
         FootballLivePluginBridge.invalidatePendingRequest(for: currentMatch)

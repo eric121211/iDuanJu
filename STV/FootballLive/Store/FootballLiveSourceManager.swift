@@ -23,7 +23,7 @@ enum FootballLiveProviderCapability {
     }
 }
 
-struct FootballLiveSourceEntry: Codable, Hashable, Identifiable {
+struct FootballLiveSourceEntry: Codable, Hashable, Identifiable, Sendable {
     var pluginID: String
     var isEnabled: Bool
     var sortOrder: Int

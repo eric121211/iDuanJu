@@ -256,6 +256,23 @@ enum FootballLiveProviderHub {
         var errors: [String]
     }
 
+    /// 单个 Provider 的最长等待时间；超时只影响该 Provider，不阻塞其他线路。
+    private static let providerTimeout: TimeInterval = 12
+
+    private struct Outcome: @unchecked Sendable {
+        let pluginID: String
+        let source: FootballLivePluginBridge.Source?
+        let error: String?
+    }
+
+    /// 把可能捕获 @State 的回调包成 Sendable 句柄，回调本身仍在 MainActor 上执行。
+    private final class PartialRelay: @unchecked Sendable {
+        let handler: (FootballLivePluginBridge.Source) -> Void
+        init(_ handler: @escaping (FootballLivePluginBridge.Source) -> Void) {
+            self.handler = handler
+        }
+    }
+
     static func fetchSources(
         for match: FootballLiveMatch,
         forceRefresh: Bool = false,
@@ -266,79 +283,111 @@ enum FootballLiveProviderHub {
         manager.reconcileInstalledPlugins(PluginStore.allSnapshot())
         guard manager.configuration.moduleEnabled else { return Result(sources: [], errors: []) }
 
-        struct Outcome: @unchecked Sendable {
-            let pluginID: String
-            let source: FootballLivePluginBridge.Source?
-            let error: String?
+        let entries = manager.orderedSources.filter { $0.isEnabled }
+        let order = Dictionary(uniqueKeysWithValues: entries.enumerated().map { ($0.element.pluginID, $0.offset) })
+        let relay = onPartial.map(PartialRelay.init)
+
+        // 结构化并发：父任务取消会取消所有 Provider；每个 Provider 完成即产出结果，慢源不拖住其他线路。
+        var collected: [Outcome] = []
+        await withTaskGroup(of: Outcome.self) { group in
+            for entry in entries {
+                group.addTask {
+                    await fetchOutcome(for: entry, match: match, forceRefresh: forceRefresh, relay: relay)
+                }
+            }
+            for await outcome in group {
+                if Task.isCancelled {
+                    group.cancelAll()
+                    break
+                }
+                collected.append(outcome)
+            }
         }
 
-        let entries = manager.orderedSources.filter { $0.isEnabled }
-        // 所有 Provider 并行启动；每拿到一个结果就回调，避免慢源拖住其他线路的展示。
-        let tasks: [Task<Outcome, Never>] = entries.map { entry in
-            Task { @MainActor in
-                guard let plugin = PluginStore.snapshot(entry.pluginID),
-                      plugin.enabled,
-                      FootballLiveProviderCapability.isCompatible(plugin) else {
-                    return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
-                }
-                PluginLog.add(entry.pluginID, "赛事线路：开始获取比赛 \(match.providerEventID)")
+        let sources = collected
+            .compactMap(\.source)
+            .sorted { (order[$0.pluginID] ?? Int.max) < (order[$1.pluginID] ?? Int.max) }
+        let errors = collected.compactMap(\.error)
+        return Result(sources: sources, errors: errors)
+    }
+
+    /// 给单个 Provider 加独立超时；超时返回错误，不影响其他 Provider。
+    private static func fetchOutcome(
+        for entry: FootballLiveSourceEntry,
+        match: FootballLiveMatch,
+        forceRefresh: Bool,
+        relay: PartialRelay?
+    ) async -> Outcome {
+        let name = PluginStore.snapshot(entry.pluginID)?.manifest.name ?? entry.pluginID
+        let timeout = providerTimeout
+        return await withTaskGroup(of: Outcome?.self) { group in
+            group.addTask { () async -> Outcome? in
+                await loadOutcome(for: entry, match: match, forceRefresh: forceRefresh, relay: relay)
+            }
+            group.addTask { () async -> Outcome? in
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                return nil
+            }
+            let first: Outcome? = await group.next() ?? nil
+            group.cancelAll()
+            return first ?? Outcome(pluginID: entry.pluginID, source: nil, error: "\(name)：请求超时")
+        }
+    }
+
+    private static func loadOutcome(
+        for entry: FootballLiveSourceEntry,
+        match: FootballLiveMatch,
+        forceRefresh: Bool,
+        relay: PartialRelay?
+    ) async -> Outcome {
+        guard let plugin = PluginStore.snapshot(entry.pluginID),
+              plugin.enabled,
+              FootballLiveProviderCapability.isCompatible(plugin) else {
+            return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
+        }
+        PluginLog.add(entry.pluginID, "赛事线路：开始获取比赛 \(match.providerEventID)")
+        do {
+            if plugin.manifest.type == .live {
                 do {
-                    if plugin.manifest.type == .live {
-                        do {
-                            let status = try await FootballLiveJSProvider.status(pluginID: entry.pluginID)
-                            let statusText = PluginOut.s(status["status"], max: 60).nonEmptyOr("状态正常")
-                            PluginLog.add(entry.pluginID, "赛事 Provider 状态：\(statusText)")
-                            if status["available"] as? Bool == false || status["ok"] as? Bool == false {
-                                // 自报健康状态只作为诊断：仍继续尝试获取线路，避免把可播 Provider 误判为失败。
-                                let message = PluginOut.s(status["message"], max: 200).nonEmptyOr("Provider 自报不可用")
-                                PluginLog.add(entry.pluginID, "赛事 Provider 状态异常，继续尝试取线路：\(message)")
-                            }
-                        } catch is CancellationError {
-                            return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
-                        } catch {
-                            // 健康检查失败也不阻断线路获取；真正的失败由 fetchDetail 决定。
-                            PluginLog.add(entry.pluginID, "赛事 Provider 状态检查失败，继续尝试取线路：\(error.localizedDescription)")
-                        }
+                    let status = try await FootballLiveJSProvider.status(pluginID: entry.pluginID)
+                    let statusText = PluginOut.s(status["status"], max: 60).nonEmptyOr("状态正常")
+                    PluginLog.add(entry.pluginID, "赛事 Provider 状态：\(statusText)")
+                    if status["available"] as? Bool == false || status["ok"] as? Bool == false {
+                        // 自报健康状态只作为诊断：仍继续尝试获取线路，避免把可播 Provider 误判为失败。
+                        let message = PluginOut.s(status["message"], max: 200).nonEmptyOr("Provider 自报不可用")
+                        PluginLog.add(entry.pluginID, "赛事 Provider 状态异常，继续尝试取线路：\(message)")
                     }
-                    let source = try await FootballLivePluginBridge.fetchDetail(
-                        for: match, pluginID: entry.pluginID, forceRefresh: forceRefresh
-                    )
-                    guard !Task.isCancelled,
-                          manager.configuration.moduleEnabled,
-                          manager.isEnabled(entry.pluginID),
-                          PluginStore.snapshot(entry.pluginID)?.enabled == true else {
-                        return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
-                    }
-                    guard !source.detail.lines.isEmpty else {
-                        PluginLog.add(entry.pluginID, "赛事线路：返回空线路")
-                        return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
-                    }
-                    PluginLog.add(entry.pluginID, "赛事线路：匹配成功，返回 \(source.detail.lines.count) 条线路")
-                    onPartial?(source)
-                    return Outcome(pluginID: entry.pluginID, source: source, error: nil)
                 } catch is CancellationError {
                     return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
                 } catch {
-                    let message = error.localizedDescription
-                    PluginLog.add(entry.pluginID, "赛事线路异常：\(message)")
-                    return Outcome(pluginID: entry.pluginID, source: nil, error: "\(plugin.manifest.name)：\(message)")
+                    // 健康检查失败也不阻断线路获取；真正的失败由 fetchDetail 决定。
+                    PluginLog.add(entry.pluginID, "赛事 Provider 状态检查失败，继续尝试取线路：\(error.localizedDescription)")
                 }
             }
-        }
-
-        var sources: [FootballLivePluginBridge.Source] = []
-        var errors: [String] = []
-        // Await in configured order so the final grouping remains deterministic; partial results already streamed.
-        for task in tasks {
-            if Task.isCancelled {
-                tasks.forEach { $0.cancel() }
-                break
+            let source = try await FootballLivePluginBridge.fetchDetail(
+                for: match, pluginID: entry.pluginID, forceRefresh: forceRefresh
+            )
+            let manager = FootballLiveSourceManager.shared
+            guard !Task.isCancelled,
+                  manager.configuration.moduleEnabled,
+                  manager.isEnabled(entry.pluginID),
+                  PluginStore.snapshot(entry.pluginID)?.enabled == true else {
+                return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
             }
-            let outcome = await task.value
-            if let source = outcome.source { sources.append(source) }
-            if let error = outcome.error { errors.append(error) }
+            guard !source.detail.lines.isEmpty else {
+                PluginLog.add(entry.pluginID, "赛事线路：返回空线路")
+                return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
+            }
+            PluginLog.add(entry.pluginID, "赛事线路：匹配成功，返回 \(source.detail.lines.count) 条线路")
+            relay?.handler(source)
+            return Outcome(pluginID: entry.pluginID, source: source, error: nil)
+        } catch is CancellationError {
+            return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
+        } catch {
+            let message = error.localizedDescription
+            PluginLog.add(entry.pluginID, "赛事线路异常：\(message)")
+            return Outcome(pluginID: entry.pluginID, source: nil, error: "\(plugin.manifest.name)：\(message)")
         }
-        return Result(sources: sources, errors: errors)
     }
 }
 

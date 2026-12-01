@@ -57,7 +57,7 @@ struct FootballLiveSourceManagerView: View {
                     }
                 }
 
-                DSSection("赛事 Provider JSON 索引", footer: "默认使用正式 main 索引；开发调试可临时切换到 feature 分支索引。刷新时重新读取索引并核对每个 Provider 的 manifest 版本；更新仍需经过权限确认。此索引与普通站源商店完全分离。", separatorInset: 58) {
+                DSSection("赛事 Provider JSON 索引", footer: "默认地址仅作为初始值；可通过「导入 / 更换 JSON 索引」添加任意在线 JSON 索引（类似订阅地址）。开发调试可临时切换到 feature 分支索引。刷新时重新读取索引并核对每个 Provider 的 manifest 版本；更新仍需经过权限确认。此索引与普通站源商店完全分离。", separatorInset: 58) {
                     if catalogEntries.isEmpty {
                         Text("尚未导入赛事 Provider 索引。")
                             .dsFont(13, relativeTo: .caption)
@@ -76,14 +76,14 @@ struct FootballLiveSourceManagerView: View {
                         urlText = catalogURL
                         showURL = true
                     }
-                    DSRow("正式索引", icon: "checkmark.seal",
-                          subtitle: catalogURL == FootballLiveProviderCatalogDefaults.stable ? "当前使用 main 正式索引" : "切换到 main 正式索引",
+                    DSRow("默认索引", icon: "checkmark.seal",
+                          subtitle: catalogURL == FootballLiveProviderCatalogDefaults.stable ? "当前使用默认 main 索引" : "切换到默认 main 索引",
                           value: catalogURL == FootballLiveProviderCatalogDefaults.stable ? "当前" : "切换",
                           chevron: catalogURL != FootballLiveProviderCatalogDefaults.stable) {
                         guard catalogURL != FootballLiveProviderCatalogDefaults.stable else { return }
                         catalogURL = FootballLiveProviderCatalogDefaults.stable
                         UserDefaults.standard.set(catalogURL, forKey: "stv.footballLive.catalogURL")
-                        message = "已切换到正式索引，可刷新索引"
+                        message = "已切换到默认索引，可刷新索引"
                     }
                     DSRow("开发索引", icon: "hammer",
                           subtitle: catalogURL == FootballLiveProviderCatalogDefaults.development ? "当前使用 feature 开发索引" : "调试用 feature 分支索引",
