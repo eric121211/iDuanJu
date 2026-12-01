@@ -20,6 +20,7 @@ struct RootTabView: View {
     @State private var tabBarHidden = false
     @State private var restoreTask: Task<Void, Never>?
     @AppStorage("stv.home.showFootballLive") private var showFootballLive = true
+    @ObservedObject private var liveSourceManager = FootballLiveSourceManager.shared
 
     static let allItems: [(Int, String, String)] = [
         (0, "首页", "house.fill"),
@@ -31,7 +32,8 @@ struct RootTabView: View {
     var body: some View {
         GeometryReader { geo in
             let metrics = LayoutMetrics(width: geo.size.width, height: geo.size.height)
-            let navItems = Self.allItems.filter { $0.0 != 4 || showFootballLive }
+            let showFootballLiveTab = showFootballLive && liveSourceManager.configuration.moduleEnabled
+            let navItems = Self.allItems.filter { $0.0 != 4 || showFootballLiveTab }
             let showNav = paths[tab].isEmpty
             let showBottomBar = showNav && !metrics.useRail && !tabBarHidden
             HStack(spacing: 0) {
@@ -98,7 +100,7 @@ struct RootTabView: View {
                     restoreTask?.cancel()
                     tabBarHidden = false
                 }
-                .compatOnChange(of: showFootballLive) { enabled in
+                .compatOnChange(of: showFootballLiveTab) { enabled in
                     if !enabled && tab == 4 {
                         tab = 0
                     }
