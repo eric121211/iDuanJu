@@ -15,9 +15,9 @@ struct FootballLiveSourceManagerView: View {
     @State private var logPlugin: InstalledPlugin?
 
     private var compatibleUnlinkedPlugins: [InstalledPlugin] {
-        store.plugins.filter {
-            FootballLiveProviderCapability.isCompatible($0)
-                && !manager.configuration.sources.contains(where: { $0.pluginID == $0.pluginID })
+        store.plugins.filter { plugin in
+            FootballLiveProviderCapability.isCompatible(plugin)
+                && !manager.configuration.sources.contains(where: { $0.pluginID == plugin.id })
         }
     }
 
@@ -136,7 +136,7 @@ struct FootballLiveSourceManagerView: View {
                         .foregroundStyle(STVTheme.text)
                     Text(plugin.map { "v\($0.manifest.version) · \($0.enabled ? "插件已启用" : "插件中心已停用")" } ?? "插件未安装")
                         .dsFont(11, relativeTo: .caption)
-                        .foregroundStyle(plugin?.enabled == true ? STVTheme.tertiary : STVTheme.warning)
+                        .foregroundStyle(plugin?.enabled == true ? STVTheme.tertiary : DSTone.danger)
                 }
                 Spacer()
                 Toggle("", isOn: Binding(
