@@ -234,6 +234,14 @@ enum FootballLiveProviderHub {
                 }
                 PluginLog.add(entry.pluginID, "赛事线路：开始获取比赛 \(match.providerEventID)")
                 do {
+                    if plugin.manifest.type == .live {
+                        let status = try await FootballLiveJSProvider.status(pluginID: entry.pluginID)
+                        let statusText = PluginOut.s(status["status"], max: 60).nonEmptyOr("状态正常")
+                        PluginLog.add(entry.pluginID, "赛事 Provider 状态：\(statusText)")
+                        if status["available"] as? Bool == false || status["ok"] as? Bool == false {
+                            throw ProviderError.upstream(PluginOut.s(status["message"], max: 200).nonEmptyOr("Provider 当前不可用"))
+                        }
+                    }
                     let source = try await FootballLivePluginBridge.fetchDetail(
                         for: match, pluginID: entry.pluginID, forceRefresh: forceRefresh
                     )
