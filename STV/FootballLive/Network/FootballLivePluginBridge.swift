@@ -38,6 +38,10 @@ enum FootballLivePluginBridge {
     static let pluginID = "com.eric.idj.footballlive"
 
     static func makeSeries(for match: FootballLiveMatch) -> HGSeries? {
+        makeSeries(for: match, pluginID: pluginID)
+    }
+
+    static func makeSeries(for match: FootballLiveMatch, pluginID: String) -> HGSeries? {
         guard match.providerID == "espn",
               let slug = match.leagueSlug,
               slug.range(of: #"^[a-z0-9.-]+$"#, options: .regularExpression) != nil,
@@ -96,7 +100,16 @@ enum FootballLivePluginBridge {
 
     @MainActor
     static func fetchDetail(for match: FootballLiveMatch, forceRefresh: Bool = false) async throws -> Source {
-        let key = cacheKey(for: match)
+        try await fetchDetail(for: match, pluginID: pluginID, forceRefresh: forceRefresh)
+    }
+
+    @MainActor
+    static func fetchDetail(for match: FootballLiveMatch, pluginID: String, forceRefresh: Bool = false) async throws -> Source {
+        let installed = PluginStore.snapshot(pluginID)
+        guard let installed else { throw ProviderError.invalid("直播源未安装：\\(pluginID)") }
+        guard installed.enabled else { throw ProviderError.invalid("直播源已在插件中心停用：\\(installed.manifest.name)") }
+        guard FootballLiveProviderCapability.isCompatible(installed) else { throw ProviderError.invalid("直播源不兼容：\\(installed.manifest.name)") }
+        let key = cacheKey(for: match, pluginID: pluginID, version: installed.manifest.version)
         if !forceRefresh, let cached = cache[key],
            Date().timeIntervalSince(cached.savedAt) < cacheLifetime {
             return cached
@@ -105,11 +118,11 @@ enum FootballLivePluginBridge {
         let requestID = UUID()
         requestTokens[key] = requestID
         do {
-            let (series, detail) = try await resolveAndLoad(match)
+            let (series, detail) = try await resolveAndLoad(match, pluginID: pluginID)
             // A cancelled or superseded request must not repopulate the shared cache.
             try Task.checkCancellation()
             guard requestTokens[key] == requestID else { throw CancellationError() }
-            let source = Source(series: series, detail: detail, savedAt: Date())
+            let source = Source(pluginID: pluginID, series: series, detail: detail, savedAt: Date())
             cache[key] = source
             requestTokens[key] = nil
             return source
@@ -119,10 +132,12 @@ enum FootballLivePluginBridge {
         }
     }
 
-    struct Source {
+    struct Source: Identifiable {
+        let pluginID: String
         let series: HGSeries
         let detail: HGSeriesDetail
         let savedAt: Date
+        var id: String { pluginID }
     }
 
     /// 同一场比赛的线路短时间内不会变化：5 分钟内复用结果，手动刷新可绕过。
@@ -131,40 +146,34 @@ enum FootballLivePluginBridge {
     @MainActor private static var cache: [String: Source] = [:]
     @MainActor private static var requestTokens: [String: UUID] = [:]
 
-    static func cacheKey(for match: FootballLiveMatch) -> String { match.id }
+    static func cacheKey(for match: FootballLiveMatch) -> String { cacheKey(for: match, pluginID: pluginID, version: PluginStore.snapshot(pluginID)?.manifest.version ?? "unknown") }
+
+    static func cacheKey(for match: FootballLiveMatch, pluginID: String, version: String) -> String {
+        let context = [match.id, pluginID, version, String(match.kickoffAt?.timeIntervalSince1970 ?? 0), match.homeTeam.name, match.awayTeam.name, String(match.homeScore ?? -1), String(match.awayScore ?? -1), match.state.rawValue].joined(separator: "|")
+        return context
+    }
 
     /// 已缓存的线路（可能过期，用于先渲染再刷新，避免返回详情页时清空重载）。
     /// Prevent an outstanding request from writing cache after its detail screen is gone.
     @MainActor
     static func invalidatePendingRequest(for match: FootballLiveMatch) {
-        requestTokens[cacheKey(for: match)] = nil
+        let prefix = match.id + "|"\n        requestTokens = requestTokens.filter { !$0.key.hasPrefix(prefix) }
     }
 
     @MainActor
     static func cachedSource(for match: FootballLiveMatch) -> Source? {
-        cache[cacheKey(for: match)]
+        guard let installed = PluginStore.snapshot(pluginID) else { return nil }\n        return cache[cacheKey(for: match, pluginID: pluginID, version: installed.manifest.version)]
     }
 
-    private static func resolveAndLoad(_ match: FootballLiveMatch) async throws -> (HGSeries, HGSeriesDetail) {
-        guard let installed = PluginStore.snapshot(pluginID) else {
-            throw ProviderError.invalid("尚未安装「足球直播」插件")
-        }
-        guard installed.enabled else {
-            throw ProviderError.invalid("「足球直播」插件已停用")
-        }
-        guard installed.manifest.type == .video,
-              installed.manifest.capabilities.contains("detail"),
-              installed.manifest.capabilities.contains("play") else {
-            throw ProviderError.invalid("足球直播插件版本不兼容，请更新插件")
-        }
-        guard let series = makeSeries(for: match) else {
+    private static func resolveAndLoad(_ match: FootballLiveMatch, pluginID: String) async throws -> (HGSeries, HGSeriesDetail) {
+        guard let series = makeSeries(for: match, pluginID: pluginID) else {
             throw ProviderError.invalid("ESPN 赛事编号或联赛编号无效")
         }
 
         let provider = JSVideoProvider(source: series.source)
         let detail = try await provider.detail(series)
         guard detail.isLive else {
-            throw ProviderError.upstream("足球直播插件没有返回直播频道数据")
+            throw ProviderError.upstream("直播源没有返回直播频道数据")
         }
         return (series, detail)
     }
