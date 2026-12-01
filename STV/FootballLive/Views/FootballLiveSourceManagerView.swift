@@ -47,7 +47,7 @@ struct FootballLiveSourceManagerView: View {
                     }
                 }
 
-                DSSection("添加直播源", footer: "仅接受使用现有 detail/play 接口、并声明 footballLiveProvider 能力的插件。安装前会经过现有插件完整性和域名权限校验。", separatorInset: 58) {
+                DSSection("添加直播源", footer: "新 Provider 使用独立 live 协议（getMatches、matchEvent、getChannels、resolve、getStatus），不进入普通站源分类。旧版固定插件保留兼容。安装前会经过现有插件完整性和域名权限校验。", separatorInset: 58) {
                     let candidates = compatibleUnlinkedPlugins
                     if candidates.isEmpty {
                         Text("没有可添加的已安装兼容插件。")
