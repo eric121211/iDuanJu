@@ -2371,48 +2371,52 @@ struct FootballMatchDetailView: View {
     }
 
     private var compactScoreHeader: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                compactTeamName(currentMatch.homeTeam, isAway: false)
-                compactTeamName(currentMatch.awayTeam, isAway: true)
-            }
-            Spacer(minLength: 4)
-            VStack(spacing: 3) {
-                Text(currentMatch.state == .scheduled
-                     ? "VS"
-                     : "\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
-                    .font(.system(size: 21, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(STVTheme.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                HStack(spacing: 4) {
-                    if [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) {
-                        Circle().fill(Color.red).frame(width: 5, height: 5)
-                    }
-                    Text(currentMatch.displayClock ?? statusName(currentMatch.state))
-                        .font(.caption2.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(isLiveMatch ? Color.red : STVTheme.secondary)
-                        .lineLimit(1)
-                }
-            }
-            Spacer(minLength: 4)
-            HStack(spacing: 6) {
-                teamCompactLogo(currentMatch.homeTeam)
-                teamCompactLogo(currentMatch.awayTeam)
-            }
+        HStack(spacing: 8) {
+            FootballLogoView(url: currentMatch.homeTeam.logoURL, size: 26)
+            compactTeamName(currentMatch.homeTeam, isAway: false)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            compactScore
+            compactTeamName(currentMatch.awayTeam, isAway: true)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            FootballLogoView(url: currentMatch.awayTeam.logoURL, size: 26)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("football.scoreHeader.compact")
     }
 
-    /// 紧凑比分条里的球队：中文主名 + 小字英文原名。
+    /// 紧凑比分条中央的比分与比赛时间。
+    private var compactScore: some View {
+        VStack(spacing: 2) {
+            Text(currentMatch.state == .scheduled
+                 ? "VS"
+                 : "\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
+                .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(STVTheme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            HStack(spacing: 4) {
+                if [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) {
+                    Circle().fill(Color.red).frame(width: 5, height: 5)
+                }
+                Text(currentMatch.displayClock ?? statusName(currentMatch.state))
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(isLiveMatch ? Color.red : STVTheme.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .layoutPriority(1)
+    }
+
+    /// 紧凑比分条里的球队：中文主名 + 小字英文原名，主队在左、客队在右。
     @ViewBuilder
     private func compactTeamName(_ team: FootballLiveTeam, isAway: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: isAway ? .trailing : .leading, spacing: 0) {
             Text(team.displayName)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(isAway ? STVTheme.text.opacity(0.75) : STVTheme.text)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
             if let english = team.displayEnglishName {
                 Text(english)
                     .font(.system(size: 8.5))
@@ -2421,10 +2425,6 @@ struct FootballMatchDetailView: View {
                     .minimumScaleFactor(0.7)
             }
         }
-    }
-
-    private func teamCompactLogo(_ team: FootballLiveTeam) -> some View {
-        FootballLogoView(url: team.logoURL, size: 27)
     }
 
     private var expandedScoreHeader: some View {
