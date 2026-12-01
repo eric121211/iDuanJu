@@ -96,3 +96,10 @@
 - 安装和更新继续走 PluginInstaller、完整性校验、域名权限差异确认及 PluginConsentSheet；更新后保留原有赛事关联，不重新安装成普通站源。
 - 当前专用索引及 manifest URL 暂指向 `feature/split-football-live-providers` 开发分支；尚未发布 main。
 
+### JSON 索引导入实现补充
+
+- 赛事线路管理现已改为专用 JSON 索引导入，不再在界面提供单个 manifest URL 或本地 JS/插件包直接安装入口。
+- 默认索引地址为当前隔离开发分支 `https://raw.githubusercontent.com/ericto888/iduanju-sources/feature/split-football-live-providers/football-live-index.json`，用户可更换并持久化自定义索引 URL。
+- 刷新时对索引和各 manifest 增加缓存规避参数，验证重复 ID、live 类型、manifest ID 及五项协议能力；单个 Provider manifest 失败不会阻断其他有效 Provider。
+- 安装、更新均从索引中的 manifest URL 下载；更新比较 manifest 实际 SemVer，保留已有关联，继续经过原有权限确认和完整性/签名验证。
+- 本轮仅完成代码与静态结构检查；仍未运行测试或构建。
