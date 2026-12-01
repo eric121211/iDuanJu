@@ -1727,8 +1727,6 @@ struct FootballMatchDetailView: View {
     @State private var inlineLine: HGPlayLine?
     /// 当前内嵌线路所属的 Provider；与线路一起决定播放内核与选中态。
     @State private var inlineSource: FootballLivePluginBridge.Source?
-    /// 内嵌播放器的实际高度，用于给滚动内容预留空间，避免内容被遮挡。
-    @State private var inlinePlayerHeight: CGFloat = 0
     /// 一次滑动手势只切换一个 Tab，避免连续触发。
     @State private var didSwipeDetailTab = false
     @State private var detailHeaderExpandedHeight: CGFloat = 220
@@ -1742,44 +1740,38 @@ struct FootballMatchDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                // 顶部比分卡和选项卡固定在页面之上；预留高度随收缩状态同步变化，
-                // 这样上滑收缩时内容自然上移，不会留下展开态的空白。
-                Color.clear
-                    .frame(
-                        height: (isScoreHeaderCompact ? 58 : max(detailHeaderExpandedHeight, 120))
-                            + detailTabBarHeight
-                            + inlinePlayerHeight
-                    )
-                    .animation(DS.select, value: isScoreHeaderCompact)
-                    .animation(DS.select, value: inlinePlayerHeight)
-                matchDataPanel
+            // 比分卡 + Tab 条作为吸顶 Section header，和赛事首页一样属于页面内容：
+            // 下拉刷新时整页一起下移，系统刷新指示器出现在最顶部。
+            LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                Section {
+                    matchDataPanel
+                        .padding(.bottom, 28)
+                } header: {
+                    detailPinnedHeader
+                }
             }
-            .padding(.bottom, 28)
+            .compatScrollContent()
         }
         .accessibilityIdentifier("football.detail.scrollView")
-        // 上滑收缩比分卡、下滑恢复；横向滑动在当前手势内稳定切换 Tab。
+        // 上滑收缩比分卡、回到顶部恢复；下拉刷新交给系统 refreshable，不再单独拖动卡片条。
+        .compatOnScrolled(threshold: 24) { scrolled in
+            guard scrolled != isScoreHeaderCompact else { return }
+            withAnimation(DS.select) { isScoreHeaderCompact = scrolled }
+        }
+        // 横向滑动在当前手势内稳定切换 Tab。
         .simultaneousGesture(
             DragGesture(minimumDistance: 10)
                 .onChanged { value in
                     let dx = abs(value.translation.width)
                     let dy = abs(value.translation.height)
-                    if dy >= dx {
-                        let vertical = value.translation.height
-                        if vertical < -24, !isScoreHeaderCompact {
-                            withAnimation(DS.select) { isScoreHeaderCompact = true }
-                        } else if vertical > 24, isScoreHeaderCompact {
-                            withAnimation(DS.select) { isScoreHeaderCompact = false }
-                        }
-                    } else if dx > 44, dx > dy * 1.4, !didSwipeDetailTab {
-                        didSwipeDetailTab = true
-                        DS.tick()
-                        shiftDetailTab(value.translation.width < 0 ? 1 : -1)
-                        // 手势若未收到 onEnded（被取消或视图重建），兜底复位，避免之后无法再切 Tab。
-                        Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 600_000_000)
-                            didSwipeDetailTab = false
-                        }
+                    guard dx > 44, dx > dy * 1.4, !didSwipeDetailTab else { return }
+                    didSwipeDetailTab = true
+                    DS.tick()
+                    shiftDetailTab(value.translation.width < 0 ? 1 : -1)
+                    // 手势若未收到 onEnded（被取消或视图重建），兜底复位，避免之后无法再切 Tab。
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 600_000_000)
+                        didSwipeDetailTab = false
                     }
                 }
                 .onEnded { _ in
@@ -1790,11 +1782,14 @@ struct FootballMatchDetailView: View {
                 }
         )
         .scrollIndicators(.hidden)
-        // 全页统一白底：内容不足时底部不再露出灰色页面底，与吸顶头的暖色渐变自然衔接。
-        .background(STVTheme.surface)
-        // 比分卡片固定在顶部，上滑时收缩为紧凑比分条并遮住状态栏底色。
-        .overlay(alignment: .top) {
-            detailPinnedHeader
+        // 全页统一白底；顶部再铺一层渐变，保证下拉/吸顶时状态栏区域不会露出白块。
+        .background(alignment: .top) {
+            ZStack(alignment: .top) {
+                STVTheme.surface
+                LinearGradient(colors: [STVTheme.bg, STVTheme.surface], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 180)
+            }
+            .ignoresSafeArea(edges: .top)
         }
         .toolbar(.hidden, for: .navigationBar)
         .refreshable {
@@ -2127,7 +2122,6 @@ struct FootballMatchDetailView: View {
         withAnimation(DS.select) {
             inlineLine = nil
             inlineSource = nil
-            inlinePlayerHeight = 0
         }
     }
 
@@ -2482,15 +2476,10 @@ struct FootballMatchDetailView: View {
                 FootballInlineLivePlayer(
                     source: source,
                     line: line,
-                    onHeight: { height in
-                        guard abs(height - inlinePlayerHeight) > 0.5 else { return }
-                        inlinePlayerHeight = height
-                    },
                     onClose: {
                         withAnimation(DS.select) {
                             inlineLine = nil
                             inlineSource = nil
-                            inlinePlayerHeight = 0
                         }
                     }
                 )
@@ -2514,7 +2503,6 @@ struct FootballMatchDetailView: View {
             .ignoresSafeArea(edges: .top)
         }
         .animation(DS.select, value: isScoreHeaderCompact)
-        .animation(DS.select, value: inlinePlayerHeight)
         .onPreferenceChange(FootballDetailHeaderHeightKey.self) { height in
             guard height > 0, abs(height - detailHeaderExpandedHeight) > 0.5 else { return }
             detailHeaderExpandedHeight = height
@@ -2547,16 +2535,6 @@ struct FootballMatchDetailView: View {
         .padding(.horizontal, 16)
         .frame(height: 58)
         .contentShape(Rectangle())
-        // 直播内嵌播放时也允许从顶部紧凑比分条下拉，恢复上方的大比分卡。
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 12)
-                .onEnded { value in
-                    guard isScoreHeaderCompact,
-                          value.translation.height > 40,
-                          abs(value.translation.height) > abs(value.translation.width) else { return }
-                    withAnimation(DS.select) { isScoreHeaderCompact = false }
-                }
-        )
     }
 
     private func detailBackButton(iconColor: Color, accessibilityID: String, size: CGFloat = 36) -> some View {
@@ -3492,7 +3470,6 @@ struct FootballMatchDetailView: View {
 private struct FootballInlineLivePlayer: View {
     let source: FootballLivePluginBridge.Source
     let line: HGPlayLine
-    var onHeight: (CGFloat) -> Void
     var onClose: () -> Void
 
     private var series: HGSeries { source.series }
@@ -3516,12 +3493,10 @@ private struct FootballInlineLivePlayer: View {
     init(
         source: FootballLivePluginBridge.Source,
         line: HGPlayLine,
-        onHeight: @escaping (CGFloat) -> Void,
         onClose: @escaping () -> Void
     ) {
         self.source = source
         self.line = line
-        self.onHeight = onHeight
         self.onClose = onClose
         let coordinator = source.pluginID == FootballLiveMockLines.pluginID
             ? FootballLiveMockLines.makeCoordinator(series: source.series, line: line)
@@ -3590,11 +3565,6 @@ private struct FootballInlineLivePlayer: View {
         .background(Color.black)
         .clipped()
         .accessibilityIdentifier("football.inlinePlayer")
-        .compatOnSize { size in
-            // 全屏期间该视图被覆盖，不需要把横屏尺寸回填给详情页布局。
-            guard !holdInlineSurface, size.height > 0 else { return }
-            onHeight(size.height)
-        }
         .task {
             coordinator.start()
             coordinator.detail = detail
