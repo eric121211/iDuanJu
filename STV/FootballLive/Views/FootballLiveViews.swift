@@ -292,6 +292,7 @@ struct FootballLiveHomeView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 28)
+                    .simultaneousGesture(dateSwipeGesture)
                 } header: {
                     VStack(spacing: 0) {
                         VStack(alignment: .leading, spacing: 12) {
@@ -349,6 +350,7 @@ struct FootballLiveHomeView: View {
                                 .accessibilityHint("打开日历选择其他比赛日期")
                             }
                             .accessibilityIdentifier("football.home.dateSelector")
+                            .simultaneousGesture(dateSwipeGesture)
                         }
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
@@ -477,6 +479,19 @@ struct FootballLiveHomeView: View {
 
     private func shiftDate(_ offset: Int) {
         if let date = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) { selectedDate = date }
+    }
+
+    /// 左右滑动比赛列表切换日期：左滑看后一天，右滑看前一天。
+    private var dateSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 24)
+            .onEnded { value in
+                let horizontal = value.translation.width
+                let vertical = value.translation.height
+                guard abs(horizontal) > 56, abs(horizontal) > abs(vertical) * 1.5 else { return }
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    shiftDate(horizontal < 0 ? 1 : -1)
+                }
+            }
     }
 
     private func reloadSelection() {
@@ -888,7 +903,7 @@ private struct FootballMatchCard: View {
         case .scheduled:
             return FootballLiveDateFormatter.string(
                 from: match.kickoffAt,
-                pattern: "HH:mm",
+                pattern: "MM-dd HH:mm",
                 timeZone: .autoupdatingCurrent
             ) ?? "待定"
         case .live, .extraTime, .penalties:
