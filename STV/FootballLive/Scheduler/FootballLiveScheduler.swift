@@ -75,6 +75,9 @@ final class FootballLiveScheduler {
         }
     }
 
+    /// 首页调度器刷新后，详情页在该时长内直接复用比分数据，避免重复请求同一份 scoreboard。
+    static let sharedScoreboardFreshness: TimeInterval = 30
+
     static func refreshInterval(for matches: [FootballLiveMatch], now: Date = Date()) -> TimeInterval {
         if matches.contains(where: { [.extraTime, .penalties].contains($0.state) }) { return 10 }
         if matches.contains(where: { $0.state == .live }) { return 20 }

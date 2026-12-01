@@ -279,6 +279,18 @@ final class FootballLiveStore: ObservableObject {
             await running.value
             return
         }
+        // 首页调度器正在整批刷新时，等待并复用同一份 scoreboard 结果：
+        // 一次请求即可同时更新首页比分卡和详情页比分头，不再重复请求。
+        if let running = refreshTask {
+            let queryKey = activeCacheKey
+            await running.value
+            if activeCacheKey == queryKey,
+               let receivedAt = lastReceivedAt,
+               Date().timeIntervalSince(receivedAt) < FootballLiveScheduler.sharedScoreboardFreshness,
+               matches.contains(where: { $0.providerEventID == eventID }) {
+                return
+            }
+        }
         let task = Task<Void, Never> { [weak self] in
             guard let self else { return }
             await self.performRefreshMatch(leagueSlug: leagueSlug, eventID: eventID, date: date)

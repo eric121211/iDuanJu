@@ -3498,19 +3498,26 @@ struct FootballMatchDetailView: View {
     private func refreshCurrentTab() async {
         switch detailActiveTab {
         case .live:
-            async let matchRefresh: Void = refreshCurrentMatch()
+            async let matchRefresh: Void = refreshCurrentMatch(force: true)
             async let sourceRefresh: Void = loadLiveSources(force: true, manual: true)
             _ = await (matchRefresh, sourceRefresh)
         default:
-            async let matchRefresh: Void = refreshCurrentMatch()
+            async let matchRefresh: Void = refreshCurrentMatch(force: true)
             async let detailRefresh: Void = loadDetail(force: true)
             _ = await (matchRefresh, detailRefresh)
         }
     }
 
     /// 下拉刷新时一并刷新当前这一场：比分、状态、比赛时间都会同步到顶部比分卡。
-    private func refreshCurrentMatch() async {
+    /// 首页调度器刚刷新过整份比分时直接复用 store 数据，一次请求同时服务两个页面。
+    private func refreshCurrentMatch(force: Bool = false) async {
         guard let slug = currentMatch.leagueSlug else { return }
+        if !force,
+           store.match(id: currentMatch.id) != nil,
+           let receivedAt = store.lastReceivedAt,
+           Date().timeIntervalSince(receivedAt) < FootballLiveScheduler.sharedScoreboardFreshness {
+            return
+        }
         await store.refreshMatch(
             leagueSlug: slug,
             eventID: currentMatch.providerEventID,
