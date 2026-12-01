@@ -1031,18 +1031,24 @@ private struct FootballMatchCard: View {
 
     private func teamColumn(_ team: FootballLiveTeam) -> some View {
         VStack(spacing: 6) {
-            if let url = team.logoURL {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFit()
-                } placeholder: {
-                    Image(systemName: "shield.fill").foregroundStyle(STVTheme.tertiary)
+            Group {
+                if let url = team.logoURL {
+                    AsyncImage(url: url) { image in
+                        image.resizable().scaledToFit()
+                    } placeholder: {
+                        Image(systemName: "shield.fill").foregroundStyle(STVTheme.tertiary)
+                    }
+                } else {
+                    Image(systemName: "shield.fill")
+                        .font(.system(size: 28))
+                        .foregroundStyle(STVTheme.tertiary)
                 }
-                .frame(width: 38, height: 38)
-            } else {
-                Image(systemName: "shield.fill")
-                    .font(.system(size: 28))
-                    .foregroundStyle(STVTheme.tertiary)
-                    .frame(width: 38, height: 38)
+            }
+            .frame(width: 38, height: 38)
+            // 红牌角标叠在队徽右下角，不再单独占一行高度。
+            .overlay(alignment: .bottomTrailing) {
+                redCardBadge(for: team)
+                    .offset(x: 7, y: 4)
             }
             VStack(spacing: 1) {
                 Text(team.displayName)
@@ -1058,21 +1064,30 @@ private struct FootballMatchCard: View {
                         .minimumScaleFactor(0.7)
                 }
             }
-            if redCardCount(for: team) > 0 {
-                HStack(spacing: 2) {
-                    Image(systemName: "rectangle.fill")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.red)
-                    if redCardCount(for: team) > 1 {
-                        Text("\(redCardCount(for: team))")
-                            .font(.system(size: 9, weight: .bold).monospacedDigit())
-                            .foregroundStyle(.red)
-                    }
-                }
-                .accessibilityLabel("\(redCardCount(for: team)) 张红牌")
-            }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private func redCardBadge(for team: FootballLiveTeam) -> some View {
+        let count = redCardCount(for: team)
+        if count > 0 {
+            HStack(spacing: 2) {
+                Image(systemName: "rectangle.fill")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.red)
+                if count > 1 {
+                    Text("\(count)")
+                        .font(.system(size: 9, weight: .bold).monospacedDigit())
+                        .foregroundStyle(.red)
+                }
+            }
+            .padding(.horizontal, 3)
+            .padding(.vertical, 1.5)
+            .background(STVTheme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(STVTheme.cardBorder, lineWidth: 0.6))
+            .accessibilityLabel("\(count) 张红牌")
+        }
     }
 
     private func competitionStatusText(_ match: FootballLiveMatch) -> String {
@@ -1657,6 +1672,8 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceError: String?
     @State private var selectedDetailTab: FootballDetailTab = .overview
     @State private var isScoreHeaderCompact = false
+    /// 一次滑动手势只切换一个 Tab，避免连续触发。
+    @State private var didSwipeDetailTab = false
     @State private var detailHeaderExpandedHeight: CGFloat = 220
     @Environment(\.appNavigationPath) private var appNavigationPath
 
@@ -1679,16 +1696,29 @@ struct FootballMatchDetailView: View {
             .padding(.bottom, 28)
         }
         .accessibilityIdentifier("football.detail.scrollView")
-        // 上滑收缩比分卡、下滑恢复；横向位移优先交给选项卡手势。
+        // 上滑收缩比分卡、下滑恢复；横向滑动在当前手势内稳定切换 Tab。
         .simultaneousGesture(
             DragGesture(minimumDistance: 10)
                 .onChanged { value in
-                    let dy = value.translation.height
-                    guard abs(dy) > abs(value.translation.width) else { return }
-                    if dy < -24, !isScoreHeaderCompact {
-                        withAnimation(DS.select) { isScoreHeaderCompact = true }
-                    } else if dy > 24, isScoreHeaderCompact {
-                        withAnimation(DS.select) { isScoreHeaderCompact = false }
+                    let dx = abs(value.translation.width)
+                    let dy = abs(value.translation.height)
+                    if dy >= dx {
+                        let vertical = value.translation.height
+                        if vertical < -24, !isScoreHeaderCompact {
+                            withAnimation(DS.select) { isScoreHeaderCompact = true }
+                        } else if vertical > 24, isScoreHeaderCompact {
+                            withAnimation(DS.select) { isScoreHeaderCompact = false }
+                        }
+                    } else if dx > 44, dx > dy * 1.4, !didSwipeDetailTab {
+                        didSwipeDetailTab = true
+                        DS.tick()
+                        shiftDetailTab(value.translation.width < 0 ? 1 : -1)
+                    }
+                }
+                .onEnded { _ in
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 140_000_000)
+                        didSwipeDetailTab = false
                     }
                 }
         )
@@ -1892,7 +1922,7 @@ struct FootballMatchDetailView: View {
     }
 
     private func playLiveLine(_ line: HGPlayLine, series: HGSeries) {
-        guard currentMatch.state != .finished else { return }
+        guard !didSwipeDetailTab, currentMatch.state != .finished else { return }
         PlayLinePrefs.set(line.id, for: series)
         appNavigationPath.wrappedValue.append(
             Route.footballPlay(series, 0, currentMatch, detail)
@@ -2006,7 +2036,6 @@ struct FootballMatchDetailView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 4)
-            .simultaneousGesture(detailTabSwipeGesture)
             .accessibilityIdentifier("football.matchDataScroll")
 
             if let detail {
@@ -2046,17 +2075,6 @@ struct FootballMatchDetailView: View {
         } else {
             emptyDetailCard("暂无比赛数据", subtitle: "正在等待赛事数据")
         }
-    }
-
-    /// 左右滑动详情内容切换 Tab：左滑到下一个，右滑到上一个。
-    private var detailTabSwipeGesture: some Gesture {
-        DragGesture(minimumDistance: 24)
-            .onEnded { value in
-                let horizontal = value.translation.width
-                let vertical = value.translation.height
-                guard abs(horizontal) > 56, abs(horizontal) > abs(vertical) * 1.5 else { return }
-                shiftDetailTab(horizontal < 0 ? 1 : -1)
-            }
     }
 
     private func shiftDetailTab(_ offset: Int) {
