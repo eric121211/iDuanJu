@@ -117,14 +117,16 @@ final class FootballLiveSourceManagerTests: XCTestCase {
         let (manager, defaults, suite) = makeManager()
         defer { defaults.removePersistentDomain(forName: suite) }
         let kept = makePlugin(id: "com.example.kept", capabilities: ["detail", "play", "footballLiveProvider"])
-        let incompatible = makePlugin(id: "com.example.changed")
+        let previouslyCompatible = makePlugin(id: "com.example.changed", capabilities: ["detail", "play", "footballLiveProvider"])
+        let upgradedIncompatible = makePlugin(id: "com.example.changed", capabilities: ["detail", "play"])
         XCTAssertTrue(manager.add(kept))
-        XCTAssertTrue(manager.add(incompatible))
+        XCTAssertTrue(manager.add(previouslyCompatible))
 
-        manager.reconcileInstalledPlugins([kept, incompatible])
+        manager.reconcileInstalledPlugins([kept, upgradedIncompatible])
         XCTAssertEqual(manager.orderedSources.map(\.pluginID), [kept.id])
         XCTAssertTrue(kept.enabled)
-        XCTAssertTrue(incompatible.enabled)
+        XCTAssertTrue(previouslyCompatible.enabled)
+        XCTAssertTrue(upgradedIncompatible.enabled)
     }
 
     func testConfigurationDecodingDefaultsAndRejectsUnknownSchemaOnLoad() throws {
