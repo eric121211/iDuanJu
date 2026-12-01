@@ -152,6 +152,13 @@ struct FootballLiveSourceManagerView: View {
                     Label("诊断日志", systemImage: "doc.text.magnifyingglass")
                 }
                 .disabled(plugin == nil)
+                if let plugin, let updateURL = plugin.manifest.update?.url, !updateURL.isEmpty {
+                    Button {
+                        Task { await prepareUpdate(plugin, url: updateURL) }
+                    } label: {
+                        Label("检查更新", systemImage: "arrow.clockwise")
+                    }
+                }
                 Button {
                     let index = manager.orderedSources.firstIndex(where: { $0.pluginID == entry.pluginID }) ?? 0
                     manager.move(entry.pluginID, to: max(0, index - 1))
@@ -172,6 +179,21 @@ struct FootballLiveSourceManagerView: View {
             .foregroundStyle(STVTheme.secondary)
         }
         .dsRow(vertical: 10)
+    }
+
+    private func prepareUpdate(_ plugin: InstalledPlugin, url: String) async {
+        busy = true
+        defer { busy = false }
+        do {
+            let item = try await PluginInstaller.prepare(manifestURL: url, origin: plugin.origin)
+            guard item.manifest.id == plugin.id else {
+                throw PluginError.install("更新包 ID 与已安装 Provider 不一致")
+            }
+            try validateProviderManifest(item.manifest)
+            pending = item
+        } catch {
+            message = error.localizedDescription
+        }
     }
 
     private func prepareURL(_ url: String) async {
