@@ -1,0 +1,72 @@
+# JRS / 88 独立 Provider 首版迁移记录
+
+## 代码位置
+
+站源仓库：`ericto888/iduanju-sources`
+
+开发分支：`feature/split-football-live-providers`
+
+| Provider | ID | 文件 |
+|---|---|---|
+| JRS | `com.eric.idj.live.jrs` | `sources/com.eric.idj.live.jrs/main.js`、`manifest.json` |
+| 88 看球 | `com.eric.idj.live.88kanqiu` | `sources/com.eric.idj.live.88kanqiu/main.js`、`manifest.json` |
+
+## 已迁移能力
+
+### JRS
+
+- 从旧插件迁移 JRS 独立索引 URL 和 `document.write` 赛程解析。
+- 只筛选足球赛事，并输出源赛事 ID、联赛、时间、主客队和 steamId。
+- 独立匹配 ESPN 传入的比赛上下文；源端不提供也不覆盖比分事实。
+- 从 sportsteam 赛事页提取 wen / pao / mgxl / wlive 频道。
+- 迁移播放器页 encodedStr、XXTEA 解密和 HLS 地址提取。
+- 对最终播放地址要求 HTTPS、HLS 格式和 manifest media 域名白名单。
+
+### 88 看球
+
+- 迁移 88 首页和联赛页赛事卡片解析。
+- 迁移 `/live/{id}/source` 与 `/live/{id}/play` 双入口线路发现、合并去重和独立失败处理。
+- 迁移 88player 包装地址和 sportsteam 播放页解析。
+- ESPN 只作为匹配输入；不迁移旧插件的 ESPN 联赛目录、比分 API、比分合并和原生赛事事实逻辑。
+- 最终播放地址要求 HTTPS、HLS 格式和 media 域名白名单。
+
+## 协议
+
+两者均提供：
+
+- `getStatus`
+- `getMatches`
+- `matchEvent`
+- `getChannels`
+- `resolve`
+
+匹配规则允许单个有效维度形成候选，但会根据候选分数和候选间隔拒绝弱匹配、同分或明显冲突，不因单一日期命中就直接选择比赛。
+
+## 权限边界
+
+- JRS HTTP 权限仅声明 JRS 索引及 sportsteam 播放页主机。
+- 88 HTTP 权限仅声明 88 看球站点及旧解析器确实访问的 sportsteam 播放页主机。
+- 两者 media 权限分别声明旧源已登记的 HLS CDN 域名；不复制旧 manifest 的全部 HTTP 权限。
+- 未增加任意 iframe 执行、任意脚本执行或未授权媒体代理能力。
+
+## 当前限制与后续静态审查
+
+这是首版代码迁移，不等于已验证可用。后续必须重点检查：
+
+1. JRS 中文/英文球队别名覆盖是否足以匹配当前 ESPN 队名；必要时从旧名称归一化表迁移明确别名，不能引入模糊错配。
+2. JRS 索引日期格式跨年处理、steamId 缺失处理及各播放器域实际可达性。
+3. 88 首页及联赛页当前 DOM 是否仍符合旧解析器；首页未识别时应有可诊断日志。
+4. 88 双入口单路失败时另一入口是否仍能返回线路；频道顺序与刷新后索引一致性。
+5. 两个 Provider 解出的 HLS host 是否均落在各自 manifest media 权限中。
+6. Swift 适配器的 episode ID / line ID 拆分是否与两个 JS 的 channel ID 结构一致。
+
+## 未执行事项
+
+- 未运行 XCTest / UI tests。
+- 未运行 iOS build / IPA 构建。
+- 未进行真实设备播放验证。
+- 未发布到站源仓库 main。
+- 未删除旧 `com.eric.idj.footballlive`。
+- 未合并 App 的 `feature/live-source-manager` 到 main。
+
+所有测试仍按既定要求，待全部迁移与静态审查完成后一次性执行。
