@@ -239,6 +239,7 @@ enum FootballLiveProviderHub {
                 break
             } catch {
                 errors.append("\(plugin.manifest.name)：\(error.localizedDescription)")
+                PluginLog.add(entry.pluginID, "赛事线路异常：\(error.localizedDescription)")
             }
         }
         return Result(sources: sources, errors: errors)
