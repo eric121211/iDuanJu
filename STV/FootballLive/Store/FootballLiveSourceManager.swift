@@ -7,12 +7,20 @@ enum FootballLiveProviderCapability {
     static let manifestCapability = "footballLiveProvider"
     static let legacyPluginID = "com.eric.idj.footballlive"
 
+    static let requiredLiveCapabilities: Set<String> = [
+        "getMatches", "matchEvent", "getChannels", "resolve", "getStatus"
+    ]
+
     static func isCompatible(_ plugin: InstalledPlugin) -> Bool {
-        guard plugin.manifest.type == .video,
-              plugin.manifest.capabilities.contains("detail"),
-              plugin.manifest.capabilities.contains("play") else { return false }
-        return plugin.manifest.capabilities.contains(manifestCapability)
-            || plugin.id == legacyPluginID
+        let capabilities = Set(plugin.manifest.capabilities)
+        if plugin.manifest.type == .live {
+            return requiredLiveCapabilities.isSubset(of: capabilities)
+        }
+        // Narrow compatibility bridge for the previously shipped fixed-ID video plugin.
+        return plugin.id == legacyPluginID
+            && plugin.manifest.type == .video
+            && capabilities.contains("detail")
+            && capabilities.contains("play")
     }
 }
 
