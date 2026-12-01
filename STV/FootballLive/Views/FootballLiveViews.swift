@@ -1030,7 +1030,7 @@ private struct FootballMatchCard: View {
     }
 
     private func teamColumn(_ team: FootballLiveTeam) -> some View {
-        VStack(spacing: 7) {
+        VStack(spacing: 6) {
             if let url = team.logoURL {
                 AsyncImage(url: url) { image in
                     image.resizable().scaledToFit()
@@ -1044,25 +1044,32 @@ private struct FootballMatchCard: View {
                     .foregroundStyle(STVTheme.tertiary)
                     .frame(width: 38, height: 38)
             }
-            HStack(spacing: 4) {
-                Text(team.shortName ?? team.name)
+            VStack(spacing: 1) {
+                Text(team.displayName)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.78)
+                    .minimumScaleFactor(0.72)
                     .foregroundStyle(STVTheme.text)
-                if redCardCount(for: team) > 0 {
-                    HStack(spacing: 2) {
-                        Image(systemName: "rectangle.fill")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(.red)
-                        if redCardCount(for: team) > 1 {
-                            Text("\(redCardCount(for: team))")
-                                .font(.system(size: 9, weight: .bold).monospacedDigit())
-                                .foregroundStyle(.red)
-                        }
-                    }
-                    .accessibilityLabel("\(redCardCount(for: team)) 张红牌")
+                if let english = team.displayEnglishName {
+                    Text(english)
+                        .font(.system(size: 10))
+                        .foregroundStyle(STVTheme.tertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
+            }
+            if redCardCount(for: team) > 0 {
+                HStack(spacing: 2) {
+                    Image(systemName: "rectangle.fill")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.red)
+                    if redCardCount(for: team) > 1 {
+                        Text("\(redCardCount(for: team))")
+                            .font(.system(size: 9, weight: .bold).monospacedDigit())
+                            .foregroundStyle(.red)
+                    }
+                }
+                .accessibilityLabel("\(redCardCount(for: team)) 张红牌")
             }
         }
         .frame(maxWidth: .infinity)
@@ -1215,11 +1222,20 @@ private struct FootballMatchScoreHero: View {
                         .font(.system(size: 16))
                         .foregroundStyle(onSurfaceSecondary)
                 }
-                Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name))
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(onSurfacePrimary)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("football.detail.navigationTitle")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name))
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(onSurfacePrimary)
+                        .lineLimit(1)
+                        .accessibilityIdentifier("football.detail.navigationTitle")
+                    if FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name) != match.competition.name {
+                        Text(match.competition.name)
+                            .font(.system(size: 10))
+                            .foregroundStyle(onSurfaceTertiary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                }
                 Spacer(minLength: 6)
                 HStack(spacing: 5) {
                     if isLive { Circle().fill(Color.red).frame(width: 6, height: 6) }
@@ -1333,11 +1349,22 @@ private struct FootballMatchScoreHero: View {
                     .foregroundStyle(isLightSurface ? Color.primary.opacity(0.3) : Color.white.opacity(0.55))
                     .frame(width: 54, height: 54)
             }
-            Text(team.name)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(onSurfacePrimary)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
+            VStack(spacing: 2) {
+                Text(team.displayName)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(onSurfacePrimary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+                if let english = team.displayEnglishName {
+                    Text(english)
+                        .font(.system(size: 10))
+                        .foregroundStyle(onSurfaceTertiary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            }
         }
         .frame(maxWidth: .infinity)
     }
@@ -2266,15 +2293,9 @@ struct FootballMatchDetailView: View {
 
     private var compactScoreHeader: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(currentMatch.homeTeam.name)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(STVTheme.text)
-                    .lineLimit(1)
-                Text(currentMatch.awayTeam.name)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(STVTheme.text.opacity(0.75))
-                    .lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                compactTeamName(currentMatch.homeTeam, isAway: false)
+                compactTeamName(currentMatch.awayTeam, isAway: true)
             }
             Spacer(minLength: 4)
             VStack(spacing: 3) {
@@ -2303,6 +2324,24 @@ struct FootballMatchDetailView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("football.scoreHeader.compact")
+    }
+
+    /// 紧凑比分条里的球队：中文主名 + 小字英文原名。
+    @ViewBuilder
+    private func compactTeamName(_ team: FootballLiveTeam, isAway: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(team.displayName)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(isAway ? STVTheme.text.opacity(0.75) : STVTheme.text)
+                .lineLimit(1)
+            if let english = team.displayEnglishName {
+                Text(english)
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(STVTheme.tertiary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+        }
     }
 
     @ViewBuilder
@@ -2370,7 +2409,7 @@ struct FootballMatchDetailView: View {
         if !picks.isEmpty {
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
-                    Text(currentMatch.homeTeam.shortName ?? currentMatch.homeTeam.name)
+                    Text(currentMatch.homeTeam.displayName)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(STVTheme.secondary)
                         .lineLimit(1)
@@ -2378,7 +2417,7 @@ struct FootballMatchDetailView: View {
                     Text("比赛摘要")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(STVTheme.tertiary)
-                    Text(currentMatch.awayTeam.shortName ?? currentMatch.awayTeam.name)
+                    Text(currentMatch.awayTeam.displayName)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(STVTheme.secondary)
                         .lineLimit(1)
@@ -2670,7 +2709,7 @@ struct FootballMatchDetailView: View {
             Circle()
                 .fill(isHome ? STVTheme.accent : Color.red)
                 .frame(width: 7, height: 7)
-            Text(team.shortName ?? team.name)
+            Text(team.displayName)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(STVTheme.text)
                 .lineLimit(1)
@@ -2834,7 +2873,7 @@ struct FootballMatchDetailView: View {
 
     private func formationInfoColumn(_ team: FootballLiveTeam, formation: String?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(team.shortName ?? team.name)
+            Text(team.displayName)
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)
             Text((formation ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -2929,7 +2968,7 @@ struct FootballMatchDetailView: View {
                 teamFormationColorDot(isHome: false)
             }
             VStack(alignment: isHome ? .leading : .trailing, spacing: 2) {
-                Text(team.shortName ?? team.name)
+                Text(team.displayName)
                     .font(.caption.weight(.bold))
                     .lineLimit(1)
                 Text((formation ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -3069,7 +3108,7 @@ struct FootballMatchDetailView: View {
 
     private func playerTeamColumn(_ team: FootballLiveTeam, players: [FootballLivePlayerDetail]) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(team.shortName ?? team.name)
+            Text(team.displayName)
                 .font(.subheadline.weight(.bold))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -3128,8 +3167,8 @@ struct FootballMatchDetailView: View {
     }
 
     private func teamName(_ id: String) -> String {
-        if id == currentMatch.homeTeam.id { return currentMatch.homeTeam.name }
-        if id == currentMatch.awayTeam.id { return currentMatch.awayTeam.name }
+        if id == currentMatch.homeTeam.id { return currentMatch.homeTeam.displayName }
+        if id == currentMatch.awayTeam.id { return currentMatch.awayTeam.displayName }
         return "球队"
     }
 
