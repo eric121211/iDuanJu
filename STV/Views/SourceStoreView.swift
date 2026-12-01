@@ -274,6 +274,10 @@ struct SourceStoreView: View {
         do {
             let freshManifestURL = entry.manifest + (entry.manifest.contains("?") ? "&" : "?") + "_=" + String(Int(Date().timeIntervalSince1970))
             let candidate = try await PluginInstaller.prepare(manifestURL: freshManifestURL, origin: "iDuanJu 站源商店")
+            guard candidate.manifest.type != .live else {
+                message = "赛事直播 Provider 请从「我的 → 赛事设置 → 直播线路管理」安装"
+                return
+            }
             // Never trust the catalog flag alone: enforce the manifest's own
             // adult classification immediately before presenting install consent.
             guard !candidate.manifest.adult || gate.unlocked else {

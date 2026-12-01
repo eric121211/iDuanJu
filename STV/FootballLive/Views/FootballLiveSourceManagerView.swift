@@ -1,6 +1,12 @@
 import SwiftUI
 import UIKit
 
+/// 赛事直播 Provider 索引地址。正式包默认使用 main 索引，开发调试可一键切换。
+private enum FootballLiveProviderCatalogDefaults {
+    static let stable = "https://raw.githubusercontent.com/ericto888/iduanju-sources/main/football-live-index.json"
+    static let development = "https://raw.githubusercontent.com/ericto888/iduanju-sources/feature/split-football-live-providers/football-live-index.json"
+}
+
 /// 我的 → 赛事设置 → 直播线路管理。这里只管理赛事关联，不修改插件中心全局状态。
 @MainActor
 struct FootballLiveSourceManagerView: View {
@@ -12,7 +18,7 @@ struct FootballLiveSourceManagerView: View {
     @State private var busy = false
     @State private var message: String?
     @State private var logPlugin: InstalledPlugin?
-    @State private var catalogURL = UserDefaults.standard.string(forKey: "stv.footballLive.catalogURL") ?? "https://raw.githubusercontent.com/ericto888/iduanju-sources/feature/split-football-live-providers/football-live-index.json"
+    @State private var catalogURL = UserDefaults.standard.string(forKey: "stv.footballLive.catalogURL") ?? FootballLiveProviderCatalogDefaults.stable
     @State private var catalogEntries: [FootballLiveCatalogEntry] = []
     @State private var latestVersions: [String: String] = [:]
     @State private var updateAvailable: Set<String> = []
@@ -51,7 +57,7 @@ struct FootballLiveSourceManagerView: View {
                     }
                 }
 
-                DSSection("赛事 Provider JSON 索引", footer: "通过一个 JSON 索引统一发现 JRS、88 等赛事线路。刷新时重新读取索引并核对每个 Provider 的 manifest 版本；更新仍需经过权限确认。此索引与普通站源商店完全分离。", separatorInset: 58) {
+                DSSection("赛事 Provider JSON 索引", footer: "默认使用正式 main 索引；开发调试可临时切换到 feature 分支索引。刷新时重新读取索引并核对每个 Provider 的 manifest 版本；更新仍需经过权限确认。此索引与普通站源商店完全分离。", separatorInset: 58) {
                     if catalogEntries.isEmpty {
                         Text("尚未导入赛事 Provider 索引。")
                             .dsFont(13, relativeTo: .caption)
@@ -69,6 +75,24 @@ struct FootballLiveSourceManagerView: View {
                     DSRow("导入 / 更换 JSON 索引", icon: "link", subtitle: catalogURL.isEmpty ? "粘贴赛事 Provider 索引地址" : catalogURL, value: "设置", chevron: true) {
                         urlText = catalogURL
                         showURL = true
+                    }
+                    DSRow("正式索引", icon: "checkmark.seal",
+                          subtitle: catalogURL == FootballLiveProviderCatalogDefaults.stable ? "当前使用 main 正式索引" : "切换到 main 正式索引",
+                          value: catalogURL == FootballLiveProviderCatalogDefaults.stable ? "当前" : "切换",
+                          chevron: catalogURL != FootballLiveProviderCatalogDefaults.stable) {
+                        guard catalogURL != FootballLiveProviderCatalogDefaults.stable else { return }
+                        catalogURL = FootballLiveProviderCatalogDefaults.stable
+                        UserDefaults.standard.set(catalogURL, forKey: "stv.footballLive.catalogURL")
+                        message = "已切换到正式索引，可刷新索引"
+                    }
+                    DSRow("开发索引", icon: "hammer",
+                          subtitle: catalogURL == FootballLiveProviderCatalogDefaults.development ? "当前使用 feature 开发索引" : "调试用 feature 分支索引",
+                          value: catalogURL == FootballLiveProviderCatalogDefaults.development ? "当前" : "切换",
+                          chevron: catalogURL != FootballLiveProviderCatalogDefaults.development) {
+                        guard catalogURL != FootballLiveProviderCatalogDefaults.development else { return }
+                        catalogURL = FootballLiveProviderCatalogDefaults.development
+                        UserDefaults.standard.set(catalogURL, forKey: "stv.footballLive.catalogURL")
+                        message = "已切换到开发索引，可刷新索引"
                     }
                     DSRow("刷新索引并检查更新", icon: "arrow.clockwise", subtitle: "检查索引内容及已安装 Provider 版本") {
                         Task { await refreshCatalog() }

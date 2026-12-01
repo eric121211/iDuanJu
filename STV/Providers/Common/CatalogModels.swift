@@ -76,6 +76,9 @@ struct DramaSource: RawRepresentable, Hashable, Codable, Identifiable, Sendable 
 struct LiveMatchTeam: Hashable, Codable {
     var name: String
     var logo: String? = nil
+    /// 稳定赛事源 ID（ESPN team id），供直播 Provider 优先按 ID 匹配，名称只作兜底。
+    var sourceID: String? = nil
+    var abbreviation: String? = nil
 }
 
 struct LiveMatchInfo: Hashable, Codable {
@@ -93,6 +96,9 @@ struct LiveMatchInfo: Hashable, Codable {
     var statusText: String? = nil
     /// Match clock supplied by the source, e.g. "23" or "45+2". Displayed only while live.
     var elapsedTime: String? = nil
+    /// 稳定赛事身份：联赛 slug 和 ESPN event id，供 Provider 精确匹配。
+    var leagueSlug: String? = nil
+    var eventID: String? = nil
 }
 
 struct HGSeries: Identifiable, Hashable, Codable {

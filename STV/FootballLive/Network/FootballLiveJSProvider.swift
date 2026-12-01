@@ -106,13 +106,19 @@ enum FootballLiveJSProvider {
     private static func matchPayload(_ match: LiveMatchInfo) -> [String: Any] {
         var home: [String: Any] = ["name": match.home.name]
         if let logo = match.home.logo { home["logo"] = logo }
+        if let id = match.home.sourceID { home["sourceId"] = id }
+        if let abbr = match.home.abbreviation { home["abbreviation"] = abbr }
         var away: [String: Any] = ["name": match.away.name]
         if let logo = match.away.logo { away["logo"] = logo }
+        if let id = match.away.sourceID { away["sourceId"] = id }
+        if let abbr = match.away.abbreviation { away["abbreviation"] = abbr }
         var result: [String: Any] = [
             "home": home, "away": away, "status": match.status,
             "league": match.league ?? "", "date": match.matchDate ?? "",
             "kickoff": match.kickoff ?? ""
         ]
+        if let slug = match.leagueSlug { result["leagueSlug"] = slug }
+        if let eventID = match.eventID { result["eventId"] = eventID }
         if let score = match.homeScore { result["homeScore"] = score }
         if let score = match.awayScore { result["awayScore"] = score }
         if let clock = match.elapsedTime { result["elapsedTime"] = clock }

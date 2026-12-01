@@ -85,8 +85,18 @@ enum FootballLivePluginBridge {
         }
 
         let liveMatch = LiveMatchInfo(
-            home: LiveMatchTeam(name: homeName, logo: match.homeTeam.logoURL?.absoluteString),
-            away: LiveMatchTeam(name: awayName, logo: match.awayTeam.logoURL?.absoluteString),
+            home: LiveMatchTeam(
+                name: homeName,
+                logo: match.homeTeam.logoURL?.absoluteString,
+                sourceID: match.homeTeam.id,
+                abbreviation: match.homeTeam.abbreviation
+            ),
+            away: LiveMatchTeam(
+                name: awayName,
+                logo: match.awayTeam.logoURL?.absoluteString,
+                sourceID: match.awayTeam.id,
+                abbreviation: match.awayTeam.abbreviation
+            ),
             league: leagueName,
             homeScore: scoreVisible ? match.homeScore : nil,
             awayScore: scoreVisible ? match.awayScore : nil,
@@ -94,7 +104,9 @@ enum FootballLivePluginBridge {
             matchDate: date,
             kickoff: kickoff,
             statusText: statusText,
-            elapsedTime: match.displayClock
+            elapsedTime: match.displayClock,
+            leagueSlug: slug,
+            eventID: match.providerEventID
         )
         return HGSeries(
             source: .plugin(pluginID),
@@ -120,7 +132,8 @@ enum FootballLivePluginBridge {
         let key = cacheKey(for: match, pluginID: pluginID, version: installed.manifest.version)
         if !forceRefresh, let cached = cache[key],
            Date().timeIntervalSince(cached.savedAt) < cacheLifetime {
-            return cached
+            // 线路缓存只保存频道结构；ESPN 比分/状态在读取时用当前比赛信息重建，避免旧比分进入播放器。
+            return refreshed(cached, for: match, pluginID: pluginID)
         }
         try Task.checkCancellation()
         let requestID = UUID()
@@ -132,6 +145,7 @@ enum FootballLivePluginBridge {
             guard requestTokens[key] == requestID else { throw CancellationError() }
             let source = Source(pluginID: pluginID, series: series, detail: detail, savedAt: Date())
             cache[key] = source
+            trimCacheIfNeeded()
             requestTokens[key] = nil
             return source
         } catch {
@@ -150,6 +164,8 @@ enum FootballLivePluginBridge {
 
     /// 同一场比赛的线路短时间内不会变化：5 分钟内复用结果，手动刷新可绕过。
     static let cacheLifetime: TimeInterval = 5 * 60
+    /// 缓存最多保留的比赛线路数量；线路详情较大，避免长时间浏览后无限增长。
+    private static let cacheLimit = 64
 
     @MainActor private static var cache: [String: Source] = [:]
     @MainActor private static var requestTokens: [String: UUID] = [:]
@@ -157,8 +173,27 @@ enum FootballLivePluginBridge {
     static func cacheKey(for match: FootballLiveMatch) -> String { cacheKey(for: match, pluginID: pluginID, version: PluginStore.snapshot(pluginID)?.manifest.version ?? "unknown") }
 
     static func cacheKey(for match: FootballLiveMatch, pluginID: String, version: String) -> String {
-        let context = [match.id, pluginID, version, String(match.kickoffAt?.timeIntervalSince1970 ?? 0), match.homeTeam.name, match.awayTeam.name, String(match.homeScore ?? -1), String(match.awayScore ?? -1), match.state.rawValue].joined(separator: "|")
+        // 线路缓存只与比赛身份、Provider 版本和稳定的比赛上下文有关；比分/状态变化不应让线路缓存失效。
+        let context = [match.id, pluginID, version, String(match.kickoffAt?.timeIntervalSince1970 ?? 0), match.homeTeam.name, match.awayTeam.name, match.leagueSlug ?? ""].joined(separator: "|")
         return context
+    }
+
+    /// 用当前 ESPN 比赛信息刷新缓存 Source 的 series，保留已缓存的频道结构。
+    @MainActor
+    private static func refreshed(_ source: Source, for match: FootballLiveMatch, pluginID: String) -> Source {
+        let series = makeSeries(for: match, pluginID: pluginID) ?? source.series
+        return Source(pluginID: source.pluginID, series: series, detail: source.detail, savedAt: source.savedAt)
+    }
+
+    @MainActor
+    private static func trimCacheIfNeeded(now: Date = Date()) {
+        guard cache.count > cacheLimit else { return }
+        let cutoff = now.addingTimeInterval(-cacheLifetime * 2)
+        cache = cache.filter { $0.value.savedAt >= cutoff }
+        if cache.count > cacheLimit {
+            let kept = cache.sorted { $0.value.savedAt > $1.value.savedAt }.prefix(cacheLimit)
+            cache = Dictionary(uniqueKeysWithValues: kept.map { ($0.key, $0.value) })
+        }
     }
 
     /// 已缓存的线路（可能过期，用于先渲染再刷新，避免返回详情页时清空重载）。
@@ -171,8 +206,9 @@ enum FootballLivePluginBridge {
 
     @MainActor
     static func cachedSource(for match: FootballLiveMatch) -> Source? {
-        guard let installed = PluginStore.snapshot(pluginID) else { return nil }
-        return cache[cacheKey(for: match, pluginID: pluginID, version: installed.manifest.version)]
+        guard let installed = PluginStore.snapshot(pluginID),
+              let cached = cache[cacheKey(for: match, pluginID: pluginID, version: installed.manifest.version)] else { return nil }
+        return refreshed(cached, for: match, pluginID: pluginID)
     }
 
     private static func resolveAndLoad(_ match: FootballLiveMatch, pluginID: String) async throws -> (HGSeries, HGSeriesDetail) {
@@ -205,8 +241,9 @@ enum FootballLivePluginBridge {
             guard entry.isEnabled,
                   let installed = PluginStore.snapshot(entry.pluginID),
                   installed.enabled,
-                  FootballLiveProviderCapability.isCompatible(installed) else { return nil }
-            return cache[cacheKey(for: match, pluginID: entry.pluginID, version: installed.manifest.version)]
+                  FootballLiveProviderCapability.isCompatible(installed),
+                  let cached = cache[cacheKey(for: match, pluginID: entry.pluginID, version: installed.manifest.version)] else { return nil }
+            return refreshed(cached, for: match, pluginID: entry.pluginID)
         }
     }
 }
@@ -219,7 +256,11 @@ enum FootballLiveProviderHub {
         var errors: [String]
     }
 
-    static func fetchSources(for match: FootballLiveMatch, forceRefresh: Bool = false) async -> Result {
+    static func fetchSources(
+        for match: FootballLiveMatch,
+        forceRefresh: Bool = false,
+        onPartial: ((FootballLivePluginBridge.Source) -> Void)? = nil
+    ) async -> Result {
         let manager = FootballLiveSourceManager.shared
         manager.migrateLegacyProviderIfNeeded(installed: PluginStore.snapshot(FootballLiveProviderCapability.legacyPluginID))
         manager.reconcileInstalledPlugins(PluginStore.allSnapshot())
@@ -232,7 +273,7 @@ enum FootballLiveProviderHub {
         }
 
         let entries = manager.orderedSources.filter { $0.isEnabled }
-        // Start all configured providers together. A slow upstream must not delay healthy sources.
+        // 所有 Provider 并行启动；每拿到一个结果就回调，避免慢源拖住其他线路的展示。
         let tasks: [Task<Outcome, Never>] = entries.map { entry in
             Task { @MainActor in
                 guard let plugin = PluginStore.snapshot(entry.pluginID),
@@ -243,11 +284,20 @@ enum FootballLiveProviderHub {
                 PluginLog.add(entry.pluginID, "赛事线路：开始获取比赛 \(match.providerEventID)")
                 do {
                     if plugin.manifest.type == .live {
-                        let status = try await FootballLiveJSProvider.status(pluginID: entry.pluginID)
-                        let statusText = PluginOut.s(status["status"], max: 60).nonEmptyOr("状态正常")
-                        PluginLog.add(entry.pluginID, "赛事 Provider 状态：\(statusText)")
-                        if status["available"] as? Bool == false || status["ok"] as? Bool == false {
-                            throw ProviderError.upstream(PluginOut.s(status["message"], max: 200).nonEmptyOr("Provider 当前不可用"))
+                        do {
+                            let status = try await FootballLiveJSProvider.status(pluginID: entry.pluginID)
+                            let statusText = PluginOut.s(status["status"], max: 60).nonEmptyOr("状态正常")
+                            PluginLog.add(entry.pluginID, "赛事 Provider 状态：\(statusText)")
+                            if status["available"] as? Bool == false || status["ok"] as? Bool == false {
+                                // 自报健康状态只作为诊断：仍继续尝试获取线路，避免把可播 Provider 误判为失败。
+                                let message = PluginOut.s(status["message"], max: 200).nonEmptyOr("Provider 自报不可用")
+                                PluginLog.add(entry.pluginID, "赛事 Provider 状态异常，继续尝试取线路：\(message)")
+                            }
+                        } catch is CancellationError {
+                            return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
+                        } catch {
+                            // 健康检查失败也不阻断线路获取；真正的失败由 fetchDetail 决定。
+                            PluginLog.add(entry.pluginID, "赛事 Provider 状态检查失败，继续尝试取线路：\(error.localizedDescription)")
                         }
                     }
                     let source = try await FootballLivePluginBridge.fetchDetail(
@@ -264,6 +314,7 @@ enum FootballLiveProviderHub {
                         return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
                     }
                     PluginLog.add(entry.pluginID, "赛事线路：匹配成功，返回 \(source.detail.lines.count) 条线路")
+                    onPartial?(source)
                     return Outcome(pluginID: entry.pluginID, source: source, error: nil)
                 } catch is CancellationError {
                     return Outcome(pluginID: entry.pluginID, source: nil, error: nil)
@@ -277,7 +328,7 @@ enum FootballLiveProviderHub {
 
         var sources: [FootballLivePluginBridge.Source] = []
         var errors: [String] = []
-        // Await in configured order so the visible line grouping remains deterministic.
+        // Await in configured order so the final grouping remains deterministic; partial results already streamed.
         for task in tasks {
             if Task.isCancelled {
                 tasks.forEach { $0.cancel() }
@@ -296,12 +347,9 @@ enum FootballLiveProviderHub {
 @MainActor
 enum FootballLiveMockLines {
     static let pluginID = "mock.live"
-    private static let defaultsKey = "stv.football.mockLiveLines"
 
-    static var isEnabled: Bool {
-        get { UserDefaults.standard.bool(forKey: defaultsKey) }
-        set { UserDefaults.standard.set(newValue, forKey: defaultsKey) }
-    }
+    /// 仅当前 App 会话有效，避免正式用户误开后在重启后继续看到测试流。
+    static var isEnabled = false
 
     /// 公共 HLS 测试流（Mux / Apple / Unified Streaming 样例）。
     static let streamURLs: [String] = [

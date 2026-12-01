@@ -1873,7 +1873,12 @@ struct FootballMatchDetailView: View {
         guard !configuredLiveProviders.isEmpty,
               liveSourceAvailability == .allowed || liveSourceAvailability == .notStarted else { return [] }
         let enabled = Set(configuredLiveProviders.map(\.id))
-        return liveProviderSources.filter { enabled.contains($0.pluginID) }
+        let order = Dictionary(uniqueKeysWithValues: liveSourceManager.orderedSources.enumerated().map {
+            ($0.element.pluginID, $0.offset)
+        })
+        return liveProviderSources
+            .filter { enabled.contains($0.pluginID) }
+            .sorted { (order[$0.pluginID] ?? Int.max) < (order[$1.pluginID] ?? Int.max) }
     }
 
     private var liveSourceAvailability: FootballLiveSourceRequestAvailability {
@@ -2388,7 +2393,15 @@ struct FootballMatchDetailView: View {
             }
         }
 
-        let result = await FootballLiveProviderHub.fetchSources(for: currentMatch, forceRefresh: force || manual)
+        let result = await FootballLiveProviderHub.fetchSources(for: currentMatch, forceRefresh: force || manual) { source in
+            guard liveSourceRequestID == requestID else { return }
+            if let index = liveProviderSources.firstIndex(where: { $0.pluginID == source.pluginID }) {
+                liveProviderSources[index] = source
+            } else {
+                liveProviderSources.append(source)
+            }
+            Catalog.primeDetail(source.detail, for: source.series)
+        }
         guard !Task.isCancelled, liveSourceRequestID == requestID else { return }
         liveProviderSources = result.sources
         for source in result.sources {

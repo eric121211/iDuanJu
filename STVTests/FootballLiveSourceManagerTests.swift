@@ -151,6 +151,7 @@ final class FootballLiveSourceManagerTests: XCTestCase {
         state: FootballLiveMatchState,
         kickoff: Date? = nil,
         finishedAt: Date? = nil,
+        homeScore: Int = 1,
         receivedAt: Date = Date(timeIntervalSince1970: 1_800_000_000)
     ) -> FootballLiveMatch {
         FootballLiveMatch(
@@ -159,7 +160,7 @@ final class FootballLiveSourceManagerTests: XCTestCase {
             kickoffAt: kickoff,
             homeTeam: FootballLiveTeam(id: "home", name: "Home", shortName: nil, abbreviation: nil, logoURL: nil),
             awayTeam: FootballLiveTeam(id: "away", name: "Away", shortName: nil, abbreviation: nil, logoURL: nil),
-            homeScore: 1, awayScore: 0, state: state, periodNumber: nil, period: .unknown,
+            homeScore: homeScore, awayScore: 0, state: state, periodNumber: nil, period: .unknown,
             elapsedSeconds: nil, displayClock: nil, events: [], homeStatistics: [], awayStatistics: [],
             venueName: nil, venueCity: nil, rawStatus: nil, sourceUpdatedAt: nil,
             receivedAt: receivedAt, finishedAt: finishedAt
@@ -197,6 +198,15 @@ final class FootballLiveSourceManagerTests: XCTestCase {
         let updatedSource = FootballLivePluginBridge.cacheKey(for: match, pluginID: "com.example.a", version: "1.1.0")
         XCTAssertNotEqual(first, otherSource)
         XCTAssertNotEqual(first, updatedSource)
+    }
+
+    func testLineCacheKeyIgnoresScoreAndState() {
+        let scheduled = makeMatch(state: .scheduled, homeScore: 0)
+        let live = makeMatch(state: .live, homeScore: 2)
+        let finished = makeMatch(state: .finished, homeScore: 3)
+        let base = FootballLivePluginBridge.cacheKey(for: scheduled, pluginID: "com.example.a", version: "1.0.0")
+        XCTAssertEqual(base, FootballLivePluginBridge.cacheKey(for: live, pluginID: "com.example.a", version: "1.0.0"))
+        XCTAssertEqual(base, FootballLivePluginBridge.cacheKey(for: finished, pluginID: "com.example.a", version: "1.0.0"))
     }
 
 }
