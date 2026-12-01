@@ -1,10 +1,8 @@
 name: feature baseline XCTest
 
+# XCTest is intentionally manual: run only after explicit maintainer approval.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feature/live-match-score-card
 
 permissions:
   contents: read
