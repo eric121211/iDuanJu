@@ -82,3 +82,5 @@
 - QuickJS 导出能力登记已同步补齐五个协议函数；manifest 的 requiredCapabilities 预检才可识别新 Provider 的函数。
 
 - 两个 Provider 已补入旧源中独立的球队标准化与别名映射表（包括五大联赛、国家队、中超及日职常见别名），避免 ESPN 英文队名与直播源中文队名无法相互识别；不迁移旧源的比分/赛程 API。
+
+- 已在站源开发分支的 `index.json` 登记两个 live Provider，旧 `com.eric.idj.footballlive` 条目仍保留；索引和 manifest 的 raw URL 均暂指向隔离开发分支，尚未发布到 main。
