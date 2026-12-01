@@ -116,6 +116,7 @@ final class FootballLiveStore: ObservableObject {
             lastReceivedAt = snapshot.savedAt
             isStale = false
             isLoading = false
+            lastError = nil
             return
         }
 
@@ -154,7 +155,7 @@ final class FootballLiveStore: ObservableObject {
                 }
                 let now = Date()
                 self.lastReceivedAt = now; self.isStale = false; self.isLoading = false; self.refreshTask = nil
-                self.memorySnapshots[key] = MemorySnapshot(matches: self.matches, savedAt: now)
+                self.storeMemorySnapshot(self.matches, key: key, savedAt: now)
                 await self.cache.write(matches: self.matches, providerID: self.providerID, cacheKey: key,
                                        ttl: Self.cacheTTL(for: self.matches), now: now)
             } catch is CancellationError {
@@ -179,6 +180,23 @@ final class FootballLiveStore: ObservableObject {
         matches = snapshot.matches
         lastReceivedAt = snapshot.savedAt
         isStale = false
+        isLoading = false
+        lastError = nil
+    }
+
+    /// 写入内存快照，并对旧日期做上限淘汰，避免长时间使用后无限增长。
+    private func storeMemorySnapshot(_ matches: [FootballLiveMatch], key: String, savedAt: Date) {
+        memorySnapshots[key] = MemorySnapshot(matches: matches, savedAt: savedAt)
+        let limit = 16
+        guard memorySnapshots.count > limit else { return }
+        let overflow = memorySnapshots.count - limit
+        let staleKeys = memorySnapshots
+            .sorted { $0.value.savedAt < $1.value.savedAt }
+            .prefix(overflow)
+            .map { $0.key }
+        for staleKey in staleKeys {
+            memorySnapshots[staleKey] = nil
+        }
     }
 
     /// The task is registered before the first suspension, so simultaneous callers coalesce.
@@ -260,7 +278,7 @@ final class FootballLiveStore: ObservableObject {
             lastReceivedAt = now
             isStale = false
             if let requestCacheKey {
-                memorySnapshots[requestCacheKey] = MemorySnapshot(matches: matches, savedAt: now)
+                storeMemorySnapshot(matches, key: requestCacheKey, savedAt: now)
                 await cache.write(
                     matches: matches,
                     providerID: providerID,

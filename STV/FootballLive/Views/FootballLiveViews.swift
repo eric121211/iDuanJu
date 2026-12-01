@@ -556,6 +556,10 @@ struct FootballLiveHomeView: View {
 
     private func dateForScrub(at x: CGFloat) -> Date? {
         guard !dateChipFrames.isEmpty else { return nil }
+        // 只响应日期按钮范围，避免在日历按钮上拖动时误选日期。
+        let minX = dateChipFrames.values.map(\.minX).min() ?? 0
+        let maxX = dateChipFrames.values.map(\.maxX).max() ?? 0
+        guard x >= minX - 8, x <= maxX + 8 else { return nil }
         if let hit = dateChipFrames.first(where: { $0.value.minX <= x && x <= $0.value.maxX }) {
             return Calendar.current.date(byAdding: .day, value: hit.key, to: dateStripAnchor)
         }
