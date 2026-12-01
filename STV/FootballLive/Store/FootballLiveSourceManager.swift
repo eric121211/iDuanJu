@@ -4,7 +4,6 @@ import Combine
 /// A plugin is eligible only when it can provide the existing JS live-detail/play contract.
 /// The legacy ID is an explicit compatibility exception for already-installed football sources.
 enum FootballLiveProviderCapability {
-    static let manifestCapability = "footballLiveProvider"
     static let legacyPluginID = "com.eric.idj.footballlive"
 
     static let requiredLiveCapabilities: Set<String> = [
