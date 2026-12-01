@@ -241,8 +241,15 @@ enum FootballLivePluginBridge {
             throw ProviderError.invalid("ESPN 赛事编号或联赛编号无效")
         }
 
-        let provider = JSVideoProvider(source: series.source)
-        let detail = try await provider.detail(series)
+        let detail: HGSeriesDetail
+        if let installed = PluginStore.snapshot(pluginID), installed.manifest.type == .live {
+            // .live 使用独立赛事协议，不得回退到普通 video 插件的 detail/play 合约。
+            detail = try await FootballLiveJSProvider.detail(series, pluginID: pluginID)
+        } else {
+            // 仅用于固定 ID 的旧版 .video 插件过渡兼容。
+            let provider = JSVideoProvider(source: series.source)
+            detail = try await provider.detail(series)
+        }
         guard detail.isLive else {
             throw ProviderError.upstream("直播源没有返回直播频道数据")
         }
