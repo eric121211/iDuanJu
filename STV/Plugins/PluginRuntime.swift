@@ -295,7 +295,7 @@ final class PluginInstance: @unchecked Sendable {
             var err: UnsafeMutablePointer<CChar>?
             if let b, idj_load(b, PluginPrelude.source, source, manifest.entry, 5, &err) == 0 {
                 box = b
-                exported = Set(["init", "home", "category", "search", "detail", "play", "pages", "danmaku"].filter { idj_has(b, $0) != 0 })
+                exported = Set(["init", "home", "category", "search", "detail", "play", "pages", "danmaku", "getMatches", "matchEvent", "getChannels", "resolve", "getStatus"].filter { idj_has(b, $0) != 0 })
             } else {
                 failure = err.map { PluginError.runtime(json: String(cString: $0)) } ?? .runtime(code: "E_INTERNAL", message: "QuickJS 初始化失败")
                 if let err { idj_str_free(err) }
