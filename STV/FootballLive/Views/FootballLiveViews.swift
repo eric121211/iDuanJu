@@ -797,9 +797,6 @@ private struct FootballLeagueManagerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var isRefreshingCatalog = false
     @State private var searchText = ""
-    @State private var isRunningLanguageDiagnostic = false
-    @State private var showLanguageDiagnostic = false
-    @State private var languageDiagnosticResult = ""
 
     private var enabled: Set<String> {
         Set(enabledSlugs.split(separator: ",").map(String.init))
@@ -863,26 +860,6 @@ private struct FootballLeagueManagerView: View {
                         }
                     }
                     .disabled(isRefreshingCatalog)
-                    Button {
-                        Task {
-                            isRunningLanguageDiagnostic = true
-                            languageDiagnosticResult = await ESPNFootballProvider().diagnoseChineseLanguage()
-                            isRunningLanguageDiagnostic = false
-                            showLanguageDiagnostic = true
-                        }
-                    } label: {
-                        HStack {
-                            if isRunningLanguageDiagnostic {
-                                ProgressView().padding(.trailing, 4)
-                                Text("正在测试 ESPN 中文参数…")
-                            } else {
-                                Label("测试 ESPN 原生中文支持", systemImage: "character.bubble")
-                            }
-                        }
-                    }
-                    .disabled(isRunningLanguageDiagnostic)
-                    Text("仅在你主动点击时请求 5 次 ESPN 比分接口，不影响正常比分刷新。")
-                        .font(.caption).foregroundStyle(.secondary)
                 }
 
                 ForEach(regions, id: \.self) { region in
@@ -921,11 +898,6 @@ private struct FootballLeagueManagerView: View {
             .searchable(text: $searchText, prompt: "搜索地区、联赛名称或代码")
             .navigationTitle("联赛管理")
             .navigationBarTitleDisplayMode(.inline)
-            .alert("ESPN 中文参数测试结果", isPresented: $showLanguageDiagnostic) {
-                Button("确定", role: .cancel) { }
-            } message: {
-                Text(languageDiagnosticResult)
-            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
@@ -1111,41 +1083,17 @@ private struct FootballMatchCard: View {
 
     @ViewBuilder
     private var competitionLogo: some View {
-        if let url = match.competition.logoURL {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFit()
-            } placeholder: {
-                Image(systemName: "trophy").foregroundStyle(STVTheme.tertiary)
-            }
-            .frame(width: 18, height: 18)
-        } else {
-            Image(systemName: "trophy")
-                .font(.caption)
-                .foregroundStyle(STVTheme.tertiary)
-        }
+        FootballLogoView(url: match.competition.logoURL, size: 18, placeholder: "trophy")
     }
 
     private func teamColumn(_ team: FootballLiveTeam) -> some View {
         VStack(spacing: 6) {
-            Group {
-                if let url = team.logoURL {
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFit()
-                    } placeholder: {
-                        Image(systemName: "shield.fill").foregroundStyle(STVTheme.tertiary)
-                    }
-                } else {
-                    Image(systemName: "shield.fill")
-                        .font(.system(size: 28))
-                        .foregroundStyle(STVTheme.tertiary)
+            FootballLogoView(url: team.logoURL, size: 38)
+                // 红牌角标叠在队徽右下角，不再单独占一行高度。
+                .overlay(alignment: .bottomTrailing) {
+                    redCardBadge(for: team)
+                        .offset(x: 7, y: 4)
                 }
-            }
-            .frame(width: 38, height: 38)
-            // 红牌角标叠在队徽右下角，不再单独占一行高度。
-            .overlay(alignment: .bottomTrailing) {
-                redCardBadge(for: team)
-                    .offset(x: 7, y: 4)
-            }
             VStack(spacing: 1) {
                 Text(team.displayName)
                     .font(.subheadline.weight(.semibold))
@@ -1321,18 +1269,12 @@ private struct FootballMatchScoreHero: View {
     var body: some View {
         VStack(spacing: 16) {
             HStack(spacing: 7) {
-                if let url = match.competition.logoURL {
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFit()
-                    } placeholder: {
-                        Image(systemName: "trophy").foregroundStyle(onSurfaceSecondary)
-                    }
-                    .frame(width: 22, height: 22)
-                } else {
-                    Image(systemName: "trophy")
-                        .font(.system(size: 16))
-                        .foregroundStyle(onSurfaceSecondary)
-                }
+                FootballLogoView(
+                    url: match.competition.logoURL,
+                    size: 22,
+                    placeholder: "trophy",
+                    placeholderColor: onSurfaceSecondary
+                )
                 VStack(alignment: .leading, spacing: 1) {
                     Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name))
                         .font(.system(size: 16, weight: .semibold))
@@ -1448,18 +1390,11 @@ private struct FootballMatchScoreHero: View {
 
     private func team(_ team: FootballLiveTeam) -> some View {
         VStack(spacing: 8) {
-            if let url = team.logoURL {
-                AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: {
-                    Image(systemName: "shield.fill")
-                        .foregroundStyle(isLightSurface ? Color.primary.opacity(0.3) : Color.white.opacity(0.55))
-                }
-                .frame(width: 58, height: 58)
-            } else {
-                Image(systemName: "shield.fill")
-                    .font(.system(size: 40))
-                    .foregroundStyle(isLightSurface ? Color.primary.opacity(0.3) : Color.white.opacity(0.55))
-                    .frame(width: 54, height: 54)
-            }
+            FootballLogoView(
+                url: team.logoURL,
+                size: 58,
+                placeholderColor: isLightSurface ? Color.primary.opacity(0.3) : Color.white.opacity(0.55)
+            )
             VStack(spacing: 2) {
                 Text(team.displayName)
                     .font(.subheadline.weight(.semibold))
@@ -2458,21 +2393,8 @@ struct FootballMatchDetailView: View {
         }
     }
 
-    @ViewBuilder
     private func teamCompactLogo(_ team: FootballLiveTeam) -> some View {
-        if let url = team.logoURL {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFit()
-            } placeholder: {
-                Image(systemName: "shield.fill").foregroundStyle(STVTheme.tertiary)
-            }
-            .frame(width: 27, height: 27)
-        } else {
-            Image(systemName: "shield.fill")
-                .font(.system(size: 22))
-                .foregroundStyle(STVTheme.tertiary)
-                .frame(width: 27, height: 27)
-        }
+        FootballLogoView(url: team.logoURL, size: 27)
     }
 
     private var expandedScoreHeader: some View {
