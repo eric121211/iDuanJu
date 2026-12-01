@@ -284,7 +284,7 @@ private final class SingleResumeGate<Value>: @unchecked Sendable {
     }
 }
 
-/// ESPN remains the only match-data authority. This hub only aggregates independent provider lines.
+/// ESPN remains the only match-data authority. The App calls one football plugin; internal line aggregation belongs to that plugin.
 @MainActor
 enum FootballLiveProviderHub {
     struct Result {
