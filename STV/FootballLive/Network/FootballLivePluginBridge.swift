@@ -40,7 +40,7 @@ enum FootballLivePluginBridge {
     static func makeSeries(for match: FootballLiveMatch) -> HGSeries? {
         guard match.providerID == "espn",
               let slug = match.leagueSlug,
-              slug.range(of: #"^[a-z0-9.-]+$"#, options: .regularExpression) != nil,
+              slug.range(of: #"^[a-z0-9._-]+$"#, options: .regularExpression) != nil,
               match.providerEventID.range(of: #"^[A-Za-z0-9._-]{1,128}$"#, options: .regularExpression) != nil else {
             return nil
         }

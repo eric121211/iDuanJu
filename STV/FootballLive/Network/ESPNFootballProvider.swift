@@ -33,7 +33,7 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
     /// Loads ESPN's complete soccer league directory. Directory references are expanded
     /// into league metadata with bounded concurrency and cached for seven days.
     func fetchLeagueCatalog(forceRefresh: Bool = false) async throws -> [FootballLeagueOption] {
-        let cacheKey = "football.live.espnLeagueCatalog.v2"
+        let cacheKey = "football.live.espnLeagueCatalog.v3"
         if !forceRefresh,
            let cachedData = UserDefaults.standard.data(forKey: cacheKey),
            let cachedAt = UserDefaults.standard.object(forKey: cacheKey + ".date") as? Date,
@@ -459,7 +459,7 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
             ($0.value >= 48 && $0.value <= 57) ||
             ($0.value >= 65 && $0.value <= 90) ||
             ($0.value >= 97 && $0.value <= 122) ||
-            $0 == "." || $0 == "-"
+            $0 == "." || $0 == "-" || $0 == "_"
         }
     }
 
