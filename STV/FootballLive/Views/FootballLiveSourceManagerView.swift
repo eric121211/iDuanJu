@@ -249,7 +249,8 @@ struct FootballLiveSourceManagerView: View {
         busy = true
         defer { busy = false }
         do {
-            let data = try await PluginInstaller.download(catalogURL, limit: 1 << 20)
+            let freshCatalogURL = catalogURL + (catalogURL.contains("?") ? "&" : "?") + "_=" + String(Int(Date().timeIntervalSince1970))
+            let data = try await PluginInstaller.download(freshCatalogURL, limit: 1 << 20)
             let catalog = try JSONDecoder().decode(FootballLiveProviderCatalog.self, from: data)
             guard catalog.schema == 1, !catalog.providers.isEmpty else {
                 throw PluginError.install("赛事 Provider 索引格式无效或没有 Provider")
@@ -269,7 +270,7 @@ struct FootballLiveSourceManagerView: View {
                     updates.insert(entry.id)
                 }
             }
-            catalogEntries = entries
+            catalogEntries = verifiedEntries
             latestVersions = versions
             updateAvailable = updates
             catalogUpdatedAt = catalog.updatedAt ?? DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .short)
@@ -283,7 +284,8 @@ struct FootballLiveSourceManagerView: View {
         busy = true
         defer { busy = false }
         do {
-            let item = try await PluginInstaller.prepare(manifestURL: entry.manifest, origin: catalogURL)
+            let freshManifestURL = entry.manifest + (entry.manifest.contains("?") ? "&" : "?") + "_=" + String(Int(Date().timeIntervalSince1970))
+            let item = try await PluginInstaller.prepare(manifestURL: freshManifestURL, origin: catalogURL)
             try validateProviderManifest(item.manifest)
             guard item.manifest.id == entry.id else { throw PluginError.install("索引与 manifest 的 Provider ID 不一致") }
             pending = item
@@ -296,7 +298,8 @@ struct FootballLiveSourceManagerView: View {
         busy = true
         defer { busy = false }
         do {
-            let item = try await PluginInstaller.prepare(manifestURL: entry.manifest, origin: installed.origin)
+            let freshManifestURL = entry.manifest + (entry.manifest.contains("?") ? "&" : "?") + "_=" + String(Int(Date().timeIntervalSince1970))
+            let item = try await PluginInstaller.prepare(manifestURL: freshManifestURL, origin: installed.origin)
             guard item.manifest.id == installed.id,
                   item.manifest.type == .live,
                   PluginManifest.compare(item.manifest.version, installed.manifest.version) > 0 else {
