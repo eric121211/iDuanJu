@@ -59,16 +59,13 @@
 
 ## 阶段四：真实源迁移与统一回归
 
-仍待完成：
+状态：已找到真实旧源，拆分审查已完成；独立 Provider 代码迁移尚未完成。
 
-1. 获取旧足球直播插件真实 manifest/JS，核对其赛事匹配逻辑、域名权限和线路解析方式。
-2. 获取 JRS、88 的真实源代码或受控安装包，分别改造为 `type=live` 并实现协议 v1。
-3. 补齐协议解析、provider 导入、启停、移除、排序、缓存隔离、并发失败隔离、日志与播放器归属测试。
-4. 最后一次性执行 XCTest、UI 测试、iOS 构建和赛事/普通短剧/TVBox 播放器回归。
-5. 未实际运行的测试不得标记通过。
-
-## 尚未声称完成的事项
-
-- JRS / 88 尚未迁移，仓库中未发现它们的独立源代码。
-- 尚未运行任何本轮新增测试或构建。
-- 尚未合并基准分支或 main，也未触发 IPA 发布构建。
+- 已确认旧源仓库目录：`ericto888/iduanju-sources/sources/com.eric.idj.footballlive`。
+- 旧插件 manifest 为 v0.7.28，类型为 `video`，同时包含 JRS 与 88 两条播放源链路。
+- 已确认 JRS 使用独立赛程索引和 sportsteam 播放页；88 使用 88 看球赛事页、双入口线路发现和播放器解析。
+- ESPN 比分、赛程、联赛和球队事实模型不应迁移到任一 Provider；继续由原生赛事中心统一提供。
+- 已新增真实源拆分审查文档：`docs/football-live-provider-source-split-audit.md`。
+- 下一步分别建立 JRS、88 的 `type=live` manifest 与协议 v1 JS 入口，按最小权限声明域名；旧插件暂时保留兼容。
+- 两个 Provider 代码迁移完成后，统一执行 XCTest、UI 测试、iOS 构建及赛事/普通短剧/TVBox 回归。
+- 当前未运行测试、未触发 IPA 构建、未合并 main。
