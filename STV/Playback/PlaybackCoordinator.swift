@@ -273,6 +273,8 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
     @Published private(set) var restoringPiP = false
     /// Optional module-owned PiP UI restoration hook. Nil preserves the existing player behavior.
     var onPiPRestoreUI: (() -> Bool)?
+    /// Called after PiP becomes active so an owning feature can retain this coordinator.
+    var onPiPWillStart: (() -> Void)?
     /// Optional lifecycle notification for module-owned PiP session retention.
     var onPiPDidStop: (() -> Void)?
     /// Short post-PiP-stop grace window so a late AVKit `rate = 0` notification right after restore cannot pause playback.
@@ -575,6 +577,7 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
         restoringPiP = false
         pipRestoreGraceUntil = .distantPast
         pipActive = true
+        onPiPWillStart?()
         engine.setPiPActive(true)
         if pausedByBackground {
             pausedByBackground = false
