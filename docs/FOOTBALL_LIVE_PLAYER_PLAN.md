@@ -256,3 +256,15 @@
 - 普通 App 前后台切换不主动强制导航；用户通过 PiP 的“返回应用”触发 AVKit restore 回调时，才按保存的导航快照回到 PiP 对应的赛事页面。
 
 静态审查范围：`FootballPiPSessionOwner`、`FootballMatchDetailView`、`FootballInlineLivePlayer`、`FootballOrientationController`。本轮未运行 Xcode 编译、自动化测试或真机验证。AVPlayer 原生 PiP 与 MPV 不支持原生 AVKit PiP 的边界保持不变。
+
+### PiP 前后台回调时序审查（2026-12-02）
+
+本轮发现并修正恢复时序风险：
+
+- 原 `didBecomeActive()` 在固定 400ms 后，可能在 AVKit 的 `pictureInPictureControllerDidStopPictureInPicture` 尚未到达时提前清除 `restoringPiP`。这会让稍后到达的 DidStop 被误判为用户主动关闭 PiP，触发 `setPaused(true)`。
+- 赛事 PiP Owner 现在在接管会话时启用 `waitsForPiPRestoreCompletion`。赛事 PiP 返回前台时，Coordinator 不在 `didBecomeActive` 立即恢复，也不启动 400ms 兜底恢复任务；由 AVKit DidStop 回调统一结束恢复状态并恢复播放，随后保留原有 250ms 一次的引擎状态复核。
+- 该等待标记在 PiP DidStop、启动失败和 Coordinator teardown 时清理。
+- 不匹配当前 Coordinator 的过期 restore callback 现在会直接返回 false，不再污染当前会话的 `restoringPiP` 状态。
+- 等待标记只由赛事 PiP Owner 开启。未注册赛事 PiP 生命周期的短剧/TVBox仍走 Coordinator 原有 400ms 前后台恢复路径，不改变其既有策略。
+
+静态审查通过后，仍需真机验证 AVKit 不同返回路径下 DidStop 回调是否按预期到达，以及无 PiP 的普通后台恢复没有回归。本轮未运行 Xcode 编译、自动化测试或设备测试。
