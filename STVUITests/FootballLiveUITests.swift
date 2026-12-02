@@ -33,21 +33,19 @@ final class FootballLiveUITests: XCTestCase {
         XCTAssertTrue(firstMatch.waitForExistence(timeout: 5),
                       "固定赛事 fixture 必须提供比赛卡片，核心交互不得因 ESPN 在线数据缺失而跳过")
         homeScroll.swipeUp()
-            XCTAssertFalse(homeTitle.isHittable,
-                           "上滑后标题和联赛分类应自然滚出视口")
-            XCTAssertTrue(statusFilters.isHittable,
-                          "上滑后赛事状态筛选应固定在顶部")
-            XCTAssertTrue(dateSelector.isHittable,
-                          "上滑后日期选择栏应固定在状态筛选下方")
-            XCTAssertTrue(stickyHeader.isHittable,
-                          "吸顶筛选区域应保持可见")
-            XCTAssertFalse(app.buttons["tab.7"].waitForExistence(timeout: 2),
-                           "首页上滑时底部悬浮导航栏应同步隐藏")
-            homeScroll.swipeDown()
-            XCTAssertTrue(homeTitle.isHittable,
-                          "只有向下滚动回顶部时标题和联赛分类才自然重新出现")
-        XCTAssertTrue(app.buttons["tab.7"].waitForExistence(timeout: 3),
-                      "首页下滑时底部导航栏应恢复")
+        XCTAssertFalse(homeTitle.isHittable,
+                       "上滑后标题和联赛分类应自然滚出视口")
+        XCTAssertTrue(statusFilters.isHittable,
+                      "上滑后赛事状态筛选应固定在顶部")
+        XCTAssertTrue(dateSelector.isHittable,
+                      "上滑后日期选择栏应固定在状态筛选下方")
+        XCTAssertTrue(stickyHeader.isHittable,
+                      "吸顶筛选区域应保持可见")
+        XCTAssertTrue(app.buttons["tab.7"].exists,
+                      "赛事首页滚动时保持上游底部导航栏行为")
+        homeScroll.swipeDown()
+        XCTAssertTrue(homeTitle.isHittable,
+                      "向下滚动回顶部时标题和联赛分类应自然重新出现")
 
         // Existing root tabs remain present and retain their original indices.
         XCTAssertTrue(app.buttons["tab.0"].exists)
