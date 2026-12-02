@@ -6,6 +6,9 @@ struct ProfileView: View {
     @State private var backupBusy: String?
     @State private var refreshTick = 0
     @AppStorage("stv.home.showFootballLive") private var showFootballLive = true
+    @AppStorage("stv.appearance.style") private var appearanceStyle = "local"
+    @AppStorage("stv.player.hideLandscapeCompactProgress") private var hideLandscapeProgress = false
+    @AppStorage("stv.player.skipIntroEnabled") private var skipIntroEnabled = true
 
     @ObservedObject private var webdav = WebDAVSync.shared
     @Environment(\.layoutMetrics) private var layout
@@ -37,6 +40,7 @@ struct ProfileView: View {
 
                         VStack(alignment: .leading, spacing: 22) {
                             ProfileLinks(refreshTick: refreshTick)
+                            playerAndAppearanceSettings
                             navigationSettings
                             backupAndMaintenance
                             versionFooter
@@ -51,6 +55,7 @@ struct ProfileView: View {
                         PluginAccountsSection(message: $message, loginPluginID: $loginPluginID)
                         ProfileLibrary()
                         ProfileLinks(refreshTick: refreshTick)
+                        playerAndAppearanceSettings
                         navigationSettings
                         backupAndMaintenance
                         versionFooter
@@ -80,6 +85,24 @@ struct ProfileView: View {
     }
 
     private struct LoginTarget: Identifiable { let id: String }
+
+    @ViewBuilder private var playerAndAppearanceSettings: some View {
+        DSSection(
+            "界面与播放设置",
+            footer: "现阶段风格切换先作用于短剧播放器；首页、详情页和导航栏的双风格适配将在后续迁移批次接入。"
+        ) {
+            DSToggleRow(
+                "使用上游播放器风格",
+                isOn: Binding(
+                    get: { appearanceStyle == "upstream" },
+                    set: { appearanceStyle = $0 ? "upstream" : "local" }
+                ),
+                icon: "paintbrush"
+            )
+            DSToggleRow("隐藏横屏收起后的底部细进度条", isOn: $hideLandscapeProgress, icon: "rectangle.bottomthird.inset.filled")
+            DSToggleRow("启用跳过片头", isOn: $skipIntroEnabled, icon: "forward.end")
+        }
+    }
 
     @ViewBuilder private var navigationSettings: some View {
         DSSection(
