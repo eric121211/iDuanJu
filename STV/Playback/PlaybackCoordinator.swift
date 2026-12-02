@@ -512,6 +512,7 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
         chosen[i] = stream
         readyIndex = nil
         wantsPlayback = true
+        manuallyPaused = false
         activate(i)
     }
 
@@ -543,6 +544,7 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
         if next != i { attempts[next] = attempts.removeValue(forKey: i) }
         current = next
         wantsPlayback = true
+        manuallyPaused = false
         activate(next)
     }
 
@@ -829,6 +831,7 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
         lastAdvanceWasAuto = autoAdvance
         current = index
         wantsPlayback = true
+        manuallyPaused = false
         transportPaused = false
         activate(index)
     }
