@@ -233,15 +233,6 @@ private struct FootballDateStripTopKey: PreferenceKey {
     }
 }
 
-/// 吸顶表头自身的顶边位置。日期条位于表头内部，吸顶后仍与顶部保持固定间距，
-/// 不能用它判断是否吸顶，否则永远到不了 0。
-private struct FootballStickyHeaderTopKey: PreferenceKey {
-    static var defaultValue: CGFloat = 260
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
 @MainActor
 struct FootballLiveHomeView: View {
     @StateObject private var store: FootballLiveStore
@@ -258,8 +249,8 @@ struct FootballLiveHomeView: View {
     @State private var dateChipFrames: [Int: CGRect] = [:]
     @State private var dateStripTop: CGFloat = 260
     @State private var hasMeasuredDateStrip = false
-    /// 首页筛选头是否已吸顶；未吸顶时保持透明，让页面暖色环境光连续。
-    @State private var homeHeaderPinned = false
+    /// 首页筛选头是否随滚动进入遮罩状态；顶部静止时保持透明，与页面环境光融合。
+    @State private var homeHeaderMasked = false
     @State private var didScrubDateStrip = false
     /// 滑动赛事列表时暂时屏蔽比赛卡片点击，避免松手误进详情页。
     @State private var isSwipingList = false
@@ -538,32 +529,15 @@ struct FootballLiveHomeView: View {
                         .background(Color.clear)
                     }
                     .background {
-                        GeometryReader { proxy in
-                            Color.clear.preference(
-                                key: FootballStickyHeaderTopKey.self,
-                                value: proxy.frame(in: .named("football.home.scroll")).minY
-                            )
-                        }
+                        // 未滚动时保持透明，让顶部暖色环境光与「赛事中心」标题连成一体；
+                        // 一旦开始上滑就持续遮住底层列表，底部边缘渐隐，与页面背景融合。
+                        LiquidEdgeFade(visible: homeHeaderMasked)
                     }
-                    .background {
-                        // 未吸顶时保持透明，让顶部暖色环境光与「赛事中心」标题连成一体；
-                        // 吸顶后才铺底色，遮住滚动到下面的列表内容。
-                        if homeHeaderPinned {
-                            ZStack {
-                                STVTheme.bg
-                                FootballWarmTopGlow()
-                            }
-                            .ignoresSafeArea(edges: .top)
-                            .transition(.opacity)
-                        } else {
-                            Color.clear
-                        }
-                    }
-                    .animation(.easeInOut(duration: 0.16), value: homeHeaderPinned)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("football.home.stickyHeader")
                 }
             }
+            .compatScrollContent()
         }
         .accessibilityIdentifier("football.home.scrollView")
         .coordinateSpace(name: "football.home.scroll")
@@ -576,10 +550,8 @@ struct FootballLiveHomeView: View {
                 dateStripTop = 0
             }
         }
-        .onPreferenceChange(FootballStickyHeaderTopKey.self) { value in
-            guard value.isFinite else { return }
-            let pinned = value <= 1
-            if pinned != homeHeaderPinned { homeHeaderPinned = pinned }
+        .compatOnScrolled(threshold: 6) { scrolled in
+            if scrolled != homeHeaderMasked { homeHeaderMasked = scrolled }
         }
         // 左右滑动切换日期放在滚动视图上，避免列表内容手势影响纵向滚动；
         // 手势内部排除日期条以上的联赛标签区域。
