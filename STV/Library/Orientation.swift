@@ -23,8 +23,9 @@ final class StatusBarGate: ObservableObject {
     }
 }
 
-/// iPhone stays portrait by default. Only the football inline flow opts into sensor rotation;
-/// normal video enters landscape through an explicit fullscreen action.
+/// iPhone stays portrait by default. The football inline flow and landscape-format dramas
+/// （竖持横片）opt into sensor rotation; normal video enters landscape through an explicit
+/// fullscreen action.
 final class OrientationGate: NSObject, UIApplicationDelegate {
     private static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     static var mask: UIInterfaceOrientationMask = UIDevice.current.userInterfaceIdiom == .pad ? .all : .portrait

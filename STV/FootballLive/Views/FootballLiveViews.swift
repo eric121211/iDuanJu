@@ -226,9 +226,11 @@ private struct FootballDateChipFrameKey: PreferenceKey {
     }
 }
 
-/// 吸顶筛选头顶边在滚动视图中的位置：吸顶后停在顶部（≈0），据此决定何时铺底色遮住下方内容。
+/// 吸顶筛选头顶边的屏幕坐标（global minY）：仅在未贴顶时首采一次，与状态栏高度相减得到贴顶滚动阈值。
+/// 默认值必须与消费端「未采样」哨兵一致（0）：此前遗留的 1000 会在首帧被当作有效采样锁死，
+/// 阈值被抬高到约 953pt，遮罩条件永远达不到。
 private struct FootballStickyHeaderTopKey: PreferenceKey {
-    static var defaultValue: CGFloat = 1000
+    static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = nextValue()
     }
@@ -249,8 +251,8 @@ struct FootballLiveHomeView: View {
     /// 日期条固定的五天窗口基准；按住拖动选择时不随选中日期跳动。
     @State private var dateStripAnchor = Calendar.current.startOfDay(for: Date())
     @State private var dateChipFrames: [Int: CGRect] = [:]
-    /// 筛选头未贴顶时的首次顶边采样：与状态栏高度相减得到贴顶滚动阈值。
-    @State private var stickyHeaderTopSample: CGFloat = 0
+    /// 筛选头未贴顶时的首次顶边采样：与状态栏高度相减得到贴顶滚动阈值；nil = 尚未采样。
+    @State private var stickyHeaderTopSample: CGFloat?
     /// 贴顶滚动阈值：滚动距离达到该值即视为筛选头贴顶。
     @State private var homeHeaderThreshold: CGFloat = 0
     /// 筛选头是否已真正贴顶：贴顶后才铺底色并向上延伸覆盖状态栏；未贴顶保持透明，与页面环境光融合。
@@ -299,6 +301,12 @@ struct FootballLiveHomeView: View {
         // 缺少开球时间的比赛只归入“今天”，避免切到任意日期都重复出现。
         guard !Calendar.current.isDateInToday(selectedDate) else { return matches }
         return matches.filter { $0.kickoffAt != nil }
+    }
+
+    /// 采样与状态栏高度齐备后重算贴顶阈值；任一更新都走这里，保证阈值始终来自同一组实测值。
+    private func recomputeHomeHeaderThreshold() {
+        guard let sample = stickyHeaderTopSample, statusBarTop > 0 else { return }
+        homeHeaderThreshold = max(40, sample - statusBarTop)
     }
 
     private var visibleMatches: [FootballLiveMatch] {
@@ -565,6 +573,9 @@ struct FootballLiveHomeView: View {
                 }
             }
         }
+        // iOS 16–17 兼容路径依赖内容侧标记上报滚动距离（iOS 18+ 走原生 onScrollGeometryChange）；
+        // 此前首页缺失该标记，导致老系统上滚动信号不来、吸顶遮罩永不出现。
+        .compatScrollYContent()
         .accessibilityIdentifier("football.home.scrollView")
         .coordinateSpace(name: "football.home.scroll")
         // 横向滑动切日期：与纵向滚动同时识别，手势结束再判定（横向位移足够大且明显大于纵向）。
@@ -589,14 +600,10 @@ struct FootballLiveHomeView: View {
             if masked != homeHeaderMasked { homeHeaderMasked = masked }
         }
         .onPreferenceChange(FootballStickyHeaderTopKey.self) { value in
-            guard value.isFinite else { return }
-            // 只采未贴顶时的值（贴顶后该 preference 不可靠）；首次采样即锁定阈值。
-            if stickyHeaderTopSample == 0, value > 0 {
-                stickyHeaderTopSample = value
-                if statusBarTop > 0 {
-                    homeHeaderThreshold = max(40, stickyHeaderTopSample - statusBarTop)
-                }
-            }
+            guard value.isFinite, value > 0, stickyHeaderTopSample == nil else { return }
+            // 只采未贴顶时的首个有效值（默认值 0 会被上面的 >0 过滤，不会被误锁）。
+            stickyHeaderTopSample = value
+            recomputeHomeHeaderThreshold()
         }
         .background {
             // 实测状态栏顶部高度：贴顶判定与遮罩延伸量都以它为准。
@@ -604,15 +611,11 @@ struct FootballLiveHomeView: View {
                 Color.clear
                     .onAppear {
                         statusBarTop = geo.safeAreaInsets.top
-                        if stickyHeaderTopSample > 0 {
-                            homeHeaderThreshold = max(40, stickyHeaderTopSample - statusBarTop)
-                        }
+                        recomputeHomeHeaderThreshold()
                     }
                     .compatOnChange(of: geo.safeAreaInsets.top) { value in
                         statusBarTop = value
-                        if stickyHeaderTopSample > 0 {
-                            homeHeaderThreshold = max(40, stickyHeaderTopSample - statusBarTop)
-                        }
+                        recomputeHomeHeaderThreshold()
                     }
             }
         }
@@ -1894,8 +1897,6 @@ struct FootballMatchDetailView: View {
         return verticalSizeClass == .compact || (layoutMetrics.isPad && layoutMetrics.isLandscape)
     }
 
-    /// 详情页状态栏顶部高度（安全区顶）：竖屏播放器定位 = 状态栏下缘 + 收缩比分条。
-    @State private var statusBarTopDetail: CGFloat = 0
     /// 一次滑动手势只切换一个 Tab，避免连续触发。
     @State private var didSwipeDetailTab = false
     @State private var detailHeaderExpandedHeight: CGFloat = 220
@@ -1966,14 +1967,6 @@ struct FootballMatchDetailView: View {
         }
         .coordinateSpace(name: "football.detail.root")
         .compatOnSize { detailRootSize = $0 }
-        .background {
-            // 实测状态栏顶部高度：竖屏内嵌播放器的顶部定位 = 状态栏下缘 + 收缩比分条。
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { statusBarTopDetail = geo.safeAreaInsets.top }
-                    .compatOnChange(of: geo.safeAreaInsets.top) { statusBarTopDetail = $0 }
-            }
-        }
         // 播放器常驻详情页顶层：竖屏定位到比分卡下方，横屏直接铺满，不重建、不换页面。
         .overlay {
             GeometryReader { geometry in
@@ -1983,6 +1976,7 @@ struct FootballMatchDetailView: View {
                         source: source,
                         line: line,
                         isFullscreen: isDetailLandscape,
+                        chromeInsets: geometry.safeAreaInsets,
                         onClose: {
                             withAnimation(DS.select) {
                                 inlineLine = nil
@@ -2006,10 +2000,12 @@ struct FootballMatchDetailView: View {
                     )
                     .offset(
                         // 横屏铺满时把黑底与画面一起延伸进安全区，避免边缘露出详情页；
-                        // 竖屏位置固定：状态栏下缘 + 收缩比分条（58pt）下方的 16:9 区域，
-                        // 不再依赖 preference 测量（pinned header 内的测量在部分系统版本不可靠）。
+                        // 竖屏 y=58：overlay 与吸顶头在同一容器坐标系（原点相同），
+                        // 收缩比分条高 58，播放器由此精确落在比分条与 Tab 条之间的 16:9 占位区，
+                        // 宽高也与占位区一致。不得叠加状态栏高度——overlay 原点已在状态栏下缘，
+                        // 再加一次会让播放器整体下移约一倍状态栏高度，盖住下方 Tab 条。
                         x: isDetailLandscape ? -geometry.safeAreaInsets.leading : 0,
-                        y: isDetailLandscape ? -geometry.safeAreaInsets.top : statusBarTopDetail + 58
+                        y: isDetailLandscape ? -geometry.safeAreaInsets.top : 58
                     )
                 }
             }
@@ -3857,6 +3853,8 @@ private struct FootballInlineLivePlayer: View {
     let line: HGPlayLine
     /// 横屏铺满状态由详情页布局决定；不再打开新的全屏播放器页面。
     let isFullscreen: Bool
+    /// 详情页 overlay 传出的安全区 insets：全屏铺满后播控据此抬高内边距，避免贴到物理屏幕边缘。
+    let chromeInsets: EdgeInsets
     var onClose: () -> Void
 
     private var detail: HGSeriesDetail { source.detail }
@@ -3873,18 +3871,34 @@ private struct FootballInlineLivePlayer: View {
         source: FootballLivePluginBridge.Source,
         line: HGPlayLine,
         isFullscreen: Bool,
+        chromeInsets: EdgeInsets,
         onClose: @escaping () -> Void
     ) {
         self.match = match
         self.source = source
         self.line = line
         self.isFullscreen = isFullscreen
+        self.chromeInsets = chromeInsets
         self.onClose = onClose
         let coordinator = FootballPiPSessionOwner.shared.claimCoordinator(for: match.id)
             ?? (source.pluginID == FootballLiveMockLines.pluginID
                 ? FootballLiveMockLines.makeCoordinator(series: source.series, line: line)
                 : PlaybackCoordinator(series: source.series))
         _coordinator = StateObject(wrappedValue: coordinator)
+    }
+
+    /// 播控内边距：竖屏内嵌 10pt 贴边；全屏铺满后画面延伸进安全区，改用安全区感知内边距
+    /// （数值与短剧横屏播控 footballLandscapeControls 对齐），避免按钮贴到物理屏幕边缘。
+    private var chromePadding: EdgeInsets {
+        let h = max(max(chromeInsets.leading, chromeInsets.trailing), 24)
+        return isFullscreen
+            ? EdgeInsets(
+                top: max(chromeInsets.top, 12) + 4,
+                leading: h,
+                bottom: max(chromeInsets.bottom, 14) + 4,
+                trailing: h
+            )
+            : EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10)
     }
 
     var body: some View {
@@ -3961,7 +3975,7 @@ private struct FootballInlineLivePlayer: View {
                 }
             }
             .foregroundStyle(.white)
-            .padding(10)
+            .padding(chromePadding)
             .opacity(controlsVisible || coordinator.paused ? 1 : 0)
             .allowsHitTesting(controlsVisible || coordinator.paused)
         }
