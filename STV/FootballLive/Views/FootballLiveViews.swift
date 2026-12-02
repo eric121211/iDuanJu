@@ -4037,6 +4037,8 @@ private struct FootballInlineLivePlayer: View {
     private var detail: HGSeriesDetail { source.detail }
 
     @StateObject private var coordinator: PlaybackCoordinator
+    /// 亮度/音量手势调节（与系统播放器共用 PlayerAdjuster 组件）。
+    @StateObject private var adjuster = PlayerAdjuster()
     @State private var controlsVisible = true
     @State private var controlsHideTask: Task<Void, Never>?
     @Environment(\.appNavigationPath) private var appNavigationPath
@@ -4068,13 +4070,25 @@ private struct FootballInlineLivePlayer: View {
                 .allowsHitTesting(false)
             LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom)
                 .allowsHitTesting(false)
-            // Keep the tap target above decorative gradients and below the control buttons.
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture {
+            // Tap target above decorative gradients and below the control buttons;
+            // the catcher also owns the brightness/volume strips (outer 20% vertical pans).
+            PlayerTouchCatcher(
+                playbackReady: coordinator.readyIndex != nil,
+                edgeBackWidth: 0,
+                speedMode: false,
+                speedEnabled: false,
+                onTap: {
                     withAnimation(.easeOut(duration: 0.16)) { controlsVisible = true }
                     scheduleControlsHide()
-                }
+                },
+                onSpeedBegan: {},
+                onSpeedChanged: { _ in },
+                onSpeedEnded: {},
+                landscape: isFullscreen,
+                onAdjustBegan: { adjuster.begin($0) },
+                onAdjustChanged: { adjuster.change($0, fraction: $1) },
+                onAdjustEnded: { adjuster.end() }
+            )
             VStack(spacing: 0) {
                 HStack(spacing: 7) {
                     Image(systemName: "dot.radiowaves.left.and.right")
@@ -4128,6 +4142,22 @@ private struct FootballInlineLivePlayer: View {
         }
         .background(Color.black)
         .clipped()
+        // 亮度/音量调节 HUD：顶部居中，位于线路名 chrome 行下方。
+        .overlay(alignment: .top) {
+            if let h = adjuster.hud {
+                PlayerAdjustHUD(side: h.side, value: h.value)
+                    .padding(.top, 46)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
+        }
+        // 屏幕外的 MPVolumeView 桥：iOS 写系统音量的唯一受支持方式。
+        .background {
+            HiddenVolumeView(adjuster: adjuster)
+                .frame(width: 160, height: 36)
+                .offset(x: -3000, y: -3000)
+                .allowsHitTesting(false)
+        }
         .accessibilityIdentifier("football.inlinePlayer")
         .task {
             coordinator.start()
@@ -4169,6 +4199,8 @@ private struct FootballInlineLivePlayer: View {
         }
         .onDisappear {
             controlsHideTask?.cancel()
+            // 关闭/离开播放器时恢复进入前的屏幕亮度。
+            adjuster.restoreBrightness()
             // 离开详情页时清理赛事的横屏快照，并恢复 App 默认竖屏。
             OrientationGate.exitLandscape()
             OrientationGate.lockPortrait()
