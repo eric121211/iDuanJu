@@ -2214,11 +2214,8 @@ struct FootballMatchDetailView: View {
     private func setScoreHeaderCompact(_ compact: Bool) {
         guard compact || inlineLine == nil else { return }
         guard compact != isScoreHeaderCompact else { return }
-        // 该状态由滚动手势连续驱动；不在拖动过程中补间修改吸顶头高度，
-        // 避免首帧收缩与 ScrollView 内容偏移叠加，产生第一次上滑“弹一下”。
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { isScoreHeaderCompact = compact }
+        // 布局高度立即切换，避免滚动偏移与高度补间叠加；视觉过渡由吸顶头内部单独负责。
+        isScoreHeaderCompact = compact
     }
 
     /// 隐藏调试开关：长按刷新按钮切换模拟线路，用于没有真实直播源时验证 3 条线路与播放。
@@ -2558,12 +2555,16 @@ struct FootballMatchDetailView: View {
                     .scaleEffect(isScoreHeaderCompact ? 0.94 : 1, anchor: .top)
                     .allowsHitTesting(!isScoreHeaderCompact)
                     .accessibilityHidden(isScoreHeaderCompact)
+                    // 只动画展开态自身的透明度与缩放，不把动画扩散到外层高度布局。
+                    .animation(DS.select, value: isScoreHeaderCompact)
 
                 compactDetailBar
                     .opacity(isScoreHeaderCompact ? 1 : 0)
                     .offset(y: isScoreHeaderCompact ? 0 : -8)
                     .allowsHitTesting(isScoreHeaderCompact)
                     .accessibilityHidden(!isScoreHeaderCompact)
+                    // 紧凑条仅淡入并轻微位移；外层 58pt 高度仍即时切换。
+                    .animation(DS.select, value: isScoreHeaderCompact)
             }
             .frame(
                 height: isScoreHeaderCompact ? 58 : max(detailHeaderExpandedHeight, 120),
