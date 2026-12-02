@@ -1428,6 +1428,32 @@ private struct FootballMatchScoreHero: View {
         [.live, .halftime, .extraTime, .penalties].contains(match.state)
     }
 
+    private func redCardCount(for team: FootballLiveTeam) -> Int {
+        match.events.filter { $0.kind == .redCard && $0.teamID == team.id }.count
+    }
+
+    @ViewBuilder
+    private func redCardBadge(for team: FootballLiveTeam) -> some View {
+        let count = redCardCount(for: team)
+        if count > 0 {
+            HStack(spacing: 2) {
+                Image(systemName: "rectangle.fill")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.red)
+                if count > 1 {
+                    Text("\(count)")
+                        .font(.system(size: 9, weight: .bold).monospacedDigit())
+                        .foregroundStyle(.red)
+                }
+            }
+            .padding(.horizontal, 3)
+            .padding(.vertical, 1.5)
+            .background(isLightSurface ? Color.white : Color.black.opacity(0.75), in: Capsule())
+            .overlay(Capsule().strokeBorder(onSurfaceFaint.opacity(0.45), lineWidth: 0.6))
+            .accessibilityLabel("\(count) 张红牌")
+        }
+    }
+
     private var topStatus: String {
         switch match.state {
         case .live: "直播中"
@@ -1603,6 +1629,10 @@ private struct FootballMatchScoreHero: View {
                 size: 58,
                 placeholderColor: isLightSurface ? Color.primary.opacity(0.3) : Color.white.opacity(0.55)
             )
+            .overlay(alignment: .bottomTrailing) {
+                redCardBadge(for: team)
+                    .offset(x: 5, y: 3)
+            }
             VStack(spacing: 2) {
                 Text(team.displayName)
                     .font(.subheadline.weight(.semibold))
@@ -2770,12 +2800,20 @@ struct FootballMatchDetailView: View {
     private var compactScoreHeader: some View {
         HStack(spacing: 8) {
             FootballLogoView(url: currentMatch.homeTeam.logoURL, size: 26)
+                .overlay(alignment: .bottomTrailing) {
+                    detailRedCardBadge(for: currentMatch.homeTeam)
+                        .offset(x: 3, y: 2)
+                }
             compactTeamName(currentMatch.homeTeam, isAway: false)
                 .frame(maxWidth: .infinity, alignment: .leading)
             compactScore
             compactTeamName(currentMatch.awayTeam, isAway: true)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             FootballLogoView(url: currentMatch.awayTeam.logoURL, size: 26)
+                .overlay(alignment: .bottomTrailing) {
+                    detailRedCardBadge(for: currentMatch.awayTeam)
+                        .offset(x: 3, y: 2)
+                }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("football.scoreHeader.compact")
@@ -2803,6 +2841,28 @@ struct FootballMatchDetailView: View {
         }
         .fixedSize(horizontal: true, vertical: false)
         .layoutPriority(1)
+    }
+
+    @ViewBuilder
+    private func detailRedCardBadge(for team: FootballLiveTeam) -> some View {
+        let count = currentMatch.events.filter { $0.kind == .redCard && $0.teamID == team.id }.count
+        if count > 0 {
+            HStack(spacing: 2) {
+                Image(systemName: "rectangle.fill")
+                    .font(.system(size: 7, weight: .bold))
+                    .foregroundStyle(.red)
+                if count > 1 {
+                    Text("\(count)")
+                        .font(.system(size: 8, weight: .bold).monospacedDigit())
+                        .foregroundStyle(.red)
+                }
+            }
+            .padding(.horizontal, 2.5)
+            .padding(.vertical, 1)
+            .background(STVTheme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(STVTheme.cardBorder, lineWidth: 0.6))
+            .accessibilityLabel("\(count) 张红牌")
+        }
     }
 
     /// 紧凑比分条里的球队：中文主名 + 下方小字英文原名，主队在前、客队在后。
