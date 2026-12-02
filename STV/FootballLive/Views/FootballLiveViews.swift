@@ -1876,7 +1876,16 @@ struct FootballMatchDetailView: View {
             store.cancelDetail(eventID: currentMatch.providerEventID)
         }
         .onChange(of: scenePhase) {
-            if $0 != .active { cancelLiveSourceRequest() }
+            if $0 != .active {
+                cancelLiveSourceRequest()
+            } else if let restored = FootballPiPSessionOwner.shared.selection(for: match.id) {
+                // If the same detail view survived backgrounding, refresh its presentation
+                // from the retained PiP session instead of relying on route reconstruction.
+                inlineLine = restored.line
+                inlineSource = restored.source
+                restoreFullscreen = restored.fullscreen
+                restoreFullscreenLocked = restored.fullscreenLocked
+            }
         }
         // 线路被刷新后若当前内嵌线路已不存在（或比赛已完赛），关闭播放器，避免残留无效播放。
         .compatOnChange(of: liveLineSignature) { _ in
@@ -3829,6 +3838,11 @@ private struct FootballInlineLivePlayer: View {
                 enterFullscreen(locked: false)
             }
             scheduleControlsHide()
+        }
+        .compatOnChange(of: restoreFullscreen) { shouldRestore in
+            if shouldRestore && !fullscreen {
+                enterFullscreen(locked: restoreFullscreenLocked)
+            }
         }
         .compatOnChange(of: isLandscape) { landscape in
             if orientationController.shouldEnterFullscreen(isLandscape: landscape, isFullscreen: fullscreen) {
