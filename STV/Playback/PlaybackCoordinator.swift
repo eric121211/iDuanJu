@@ -95,6 +95,8 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
     /// User intent survives buffering, episode replacement and system interruptions.
     @Published private var wantsPlayback = true
     @Published private var transportPaused = false
+    /// True only after a user-initiated pause; internal stalls/interruption never show the centre play button.
+    @Published private(set) var manuallyPaused = false
     var paused: Bool { !wantsPlayback || interrupted || transportPaused || current.flatMap { errors[$0] } != nil }
     /// Active playback rate (persisted across sessions; 1.0 default). Locked rate persists after speed-gesture ends.
     @Published private(set) var playbackRate: Double = {
@@ -1483,10 +1485,13 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
     func togglePause() {
         // Interrupted: playback is already stopped whatever the button shows, so this tap means ▶.
         let failed = current.flatMap { errors[$0] } != nil
-        setPaused(failed || interrupted || (readyIndex != nil && engine.isPaused && !engine.isWaiting) ? false : wantsPlayback)
+        let nextPaused = failed || interrupted || (readyIndex != nil && engine.isPaused && !engine.isWaiting) ? false : wantsPlayback
+        setPaused(nextPaused, userInitiated: true)
     }
 
-    private func setPaused(_ value: Bool) {
+    private func setPaused(_ value: Bool, userInitiated: Bool = false) {
+        // Only an explicit pause action may show the centre play button.
+        manuallyPaused = userInitiated && value
         let wasInterrupted = interrupted
         if !value {
             interrupted = false
