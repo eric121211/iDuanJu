@@ -279,7 +279,6 @@ struct PlayerScreen: View {
         .task {
             // Portrait by default for everything (landscape videos play centred). Rotating the phone (when
             // the system rotation lock is off) or the 横屏 button switches to landscape.
-            OrientationGate.unlock()
             co.start()
             if co.current == nil { await load() }
         }
