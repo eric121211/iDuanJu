@@ -9,6 +9,7 @@ final class FootballOrientationController {
         case inline
         case fullscreenFollowingDevice
         case fullscreenLocked
+        case returningToPortrait
         case ended
     }
 
@@ -27,7 +28,7 @@ final class FootballOrientationController {
             return
         }
         state = .inline
-        OrientationGate.applyVideoOrientation(isPortrait: false)
+        OrientationGate.allowDeviceRotation()
     }
 
     func shouldEnterFullscreen(isLandscape: Bool, isFullscreen: Bool) -> Bool {
@@ -49,24 +50,38 @@ final class FootballOrientationController {
             OrientationGate.enterLandscape()
         } else {
             state = .fullscreenFollowingDevice
-            OrientationGate.applyVideoOrientation(isPortrait: false)
+            OrientationGate.allowDeviceRotation()
         }
     }
 
-    func requestExitFullscreen() {
+    /// An explicit exit is a user choice: hold portrait until they enter fullscreen again.
+    /// This prevents the still-landscape device state from immediately reopening the cover.
+    func requestExitFullscreen(isLandscape: Bool) {
         switch state {
         case .fullscreenFollowingDevice, .fullscreenLocked:
-            state = .inline
-            OrientationGate.exitLandscape()
+            state = isLandscape ? .returningToPortrait : .inline
+            OrientationGate.lockPortrait()
         default:
             break
         }
     }
 
-    /// Handles both the explicit close button and the system fullScreenCover dismissal.
-    /// The second callback is intentionally a no-op after the first transition.
-    func fullscreenDidDismiss() {
-        requestExitFullscreen()
+    func didReturnToPortrait() {
+        if case .returningToPortrait = state {
+            state = .inline
+        }
+    }
+
+    /// Device-driven exit already observes portrait; keep the inline player following the sensor.
+    func completeDeviceDrivenExit() {
+        if case .fullscreenFollowingDevice = state {
+            state = .inline
+        }
+    }
+
+    /// Handles both the explicit close button and system fullScreenCover dismissal.
+    func fullscreenDidDismiss(isLandscape: Bool) {
+        requestExitFullscreen(isLandscape: isLandscape)
     }
 
     func endPlayback() {
