@@ -1,0 +1,3951 @@
+import SwiftUI
+
+struct FootballLeagueOption: Identifiable, Hashable, Codable, Sendable {
+    let slug: String
+    let name: String
+    let region: String
+    let abbreviation: String?
+    var id: String { slug }
+    var localizedName: String { Self.localizedName(for: slug, fallback: name) }
+
+    static func localizedName(for slug: String?, fallback: String) -> String {
+        if let slug, let mapped = chineseNames[slug] { return mapped }
+        if let mapped = FootballTeamNameMap.chineseLeagueName(for: fallback) { return mapped }
+        return fallback
+    }
+
+    private static let chineseNames: [String: String] = [
+        "eng.1": "英超", "eng.2": "英冠", "eng.3": "英甲", "eng.4": "英乙",
+        "esp.1": "西甲", "esp.2": "西乙", "ger.1": "德甲", "ger.2": "德乙",
+        "ita.1": "意甲", "ita.2": "意乙", "fra.1": "法甲", "fra.2": "法乙",
+        "ned.1": "荷甲", "ned.2": "荷乙", "por.1": "葡超", "por.2": "葡乙",
+        "sco.1": "苏超", "sco.2": "苏冠", "tur.1": "土超", "tur.2": "土甲",
+        "bel.1": "比甲", "bel.2": "比乙", "usa.1": "美职联", "chn.1": "中超",
+        "jpn.1": "日职联", "jpn.2": "日职乙", "kor.1": "韩K联", "aus.1": "澳超",
+        "bra.1": "巴甲", "bra.2": "巴乙", "arg.1": "阿甲", "arg.2": "阿乙",
+        "mex.1": "墨超", "ksa.1": "沙特联", "nor.1": "挪超", "swe.1": "瑞典超",
+        "aut.1": "奥超", "sui.1": "瑞士超", "gre.1": "希腊超", "cze.1": "捷甲",
+        "den.1": "丹超", "pol.1": "波甲", "rou.1": "罗甲", "rus.1": "俄超",
+        "ukr.1": "乌超", "isr.1": "以超", "cro.1": "克甲", "srb.1": "塞超",
+        "bul.1": "保甲", "hun.1": "匈甲", "svk.1": "斯洛伐克超", "svn.1": "斯洛文尼亚超",
+        "cyp.1": "塞浦路斯甲", "fin.1": "芬超", "isl.1": "冰岛超", "irl.1": "爱超",
+        "wal.1": "威尔士超", "nir.1": "北爱尔兰超", "col.1": "哥伦甲", "chi.1": "智甲",
+        "per.1": "秘鲁甲", "uru.1": "乌拉圭甲", "ecu.1": "厄瓜多尔甲", "par.1": "巴拉圭甲",
+        "ven.1": "委内瑞拉甲", "bol.1": "玻利维亚甲", "crc.1": "哥斯达黎加甲",
+        "hon.1": "洪都拉斯甲", "gua.1": "危地马拉甲", "slv.1": "萨尔瓦多甲",
+        "pan.1": "巴拿马甲", "jam.1": "牙买加超", "can.1": "加拿大超", "idn.1": "印尼超",
+        "tha.1": "泰超", "vnm.1": "越南超", "mys.1": "马来超", "sgp.1": "新加坡超",
+        "hkg.1": "港超", "ind.1": "印度超", "uae.1": "阿联酋超", "qat.1": "卡塔尔星联赛",
+        "irn.1": "伊朗超", "irq.1": "伊拉克超", "jor.1": "约旦超", "uzb.1": "乌兹别克超",
+        "kaz.1": "哈萨克超", "egy.1": "埃及超", "mar.1": "摩洛哥甲", "tun.1": "突尼斯甲",
+        "alg.1": "阿尔及利亚甲", "rsa.1": "南非超", "nga.1": "尼日利亚超", "gha.1": "加纳超",
+        "ken.1": "肯尼亚超", "uefa.champions": "欧冠", "uefa.europa": "欧联杯",
+        "uefa.europa.conf": "欧协联", "uefa.euro": "欧洲杯", "uefa.nations": "欧国联",
+        "fifa.world": "世界杯", "fifa.world.u17": "U17世界杯", "fifa.world.u20": "U20世界杯",
+        "fifa.wwc": "女足世界杯", "fifa.wworld.u17": "女足U17世界杯",
+        "fifa.olympics": "奥运会足球", "fifa.w.olympics": "奥运会女足",
+        "fifa.friendly": "国际友谊赛", "fifa.cwc": "世俱杯",
+        "fifa.intercontinental.cup": "洲际杯", "fifa.worldq.uefa": "世预赛欧洲区",
+        "fifa.worldq.conmebol": "世预赛南美区", "fifa.worldq.afc": "世预赛亚洲区",
+        "fifa.worldq.caf": "世预赛非洲区", "fifa.worldq.concacaf": "世预赛中北美区",
+        "fifa.worldq.ofc": "世预赛大洋洲区", "caf.nations": "非洲杯",
+        "caf.champions": "非洲冠军联赛", "caf.confed": "非洲联盟杯",
+        "conmebol.america": "美洲杯", "conmebol.libertadores": "解放者杯",
+        "conmebol.sudamericana": "南俱杯", "conmebol.recopa": "南美优胜者杯",
+        "afc.champions": "亚冠", "afc.asian.cup": "亚洲杯",
+        "concacaf.champions": "中北美冠军杯", "concacaf.gold": "中北美金杯赛",
+        "club.friendly": "俱乐部友谊赛",
+        "afc.champions_qual": "亚冠资格赛", "afc.cup": "亚足联杯",
+        "afc.cup_qual": "亚足联杯资格赛", "afc.cupq": "亚足联杯预选赛",
+        "afc.saff.championship": "南亚锦标赛", "afc.w.asian.cup": "女足亚洲杯",
+        "aff.championship": "东南亚锦标赛", "arg.3": "阿丙", "arg.copa": "阿根廷杯",
+        "arg.copa_de_la_superliga": "阿根廷超级联赛杯", "arg.supercopa": "阿根廷超级杯",
+        "arg.supercopa.internacional": "阿根廷国际超级杯",
+        "arg.trofeo_de_la_campeones": "阿根廷冠军杯", "aus.w.1": "澳女超",
+        "bel.promotion.relegation": "比甲升降级附加赛", "bol.copa": "玻利维亚杯",
+        "bol.ply.rel": "玻利维亚升降级附加赛", "bra.camp.carioca": "里约州联赛",
+        "bra.camp.gaucho": "高乔州联赛", "bra.camp.mineiro": "米内罗州联赛",
+        "bra.camp.paulista": "圣保罗州联赛", "bra.copa_do_brazil": "巴西杯",
+        "bra.supercopa_do_brazil": "巴西超级杯", "caf.championship": "非洲国家锦标赛",
+        "caf.cosafa": "COSAFA杯", "caf.nations_qual": "非洲杯预选赛",
+        "caf.w.nations": "女足非洲杯", "campeones.cup": "南美冠军杯",
+        "can.w.nsl": "加拿大女足超级联赛", "chi.1.promotion.relegation": "智甲升降级附加赛",
+        "chi.copa_chi": "智利杯", "chi.super_cup": "智利超级杯",
+        "chn.1.promotion.relegation": "中超升降级附加赛", "col.copa": "哥伦比亚杯",
+        "col.superliga": "哥伦比亚超级联赛", "concacaf.central.american.cup": "中北美中央美洲杯",
+        "concacaf.champions_cup": "中北美冠军杯", "concacaf.confederations_playoff": "中北美联合会杯附加赛",
+        "concacaf.gold_qual": "中北美金杯赛预选赛", "concacaf.leagues.cup": "中北美联赛杯",
+        "concacaf.nations.league": "中北美国家联赛", "concacaf.u23": "中北美U23锦标赛",
+        "concacaf.w.champions_cup": "女足中北美冠军杯", "concacaf.w.gold": "女足中北美金杯赛",
+        "concacaf.womens.championship": "女足中北美锦标赛", "conmebol.america.femenina": "女足美洲杯",
+        "eng.5": "英议联", "eng.charity": "社区盾", "eng.fa": "足总杯",
+        "eng.fa_qual": "足总杯资格赛", "eng.league_cup": "英格兰联赛杯",
+        "eng.trophy": "英格兰足总锦标", "eng.w.1": "英女超", "eng.w.fa": "女子足总杯",
+        "eng.w.league_cup": "女子联赛杯", "eng.w.promotion.relegation": "英女超升降级附加赛",
+        "esp.copa_de_la_reina": "王后杯", "esp.copa_del_rey": "国王杯",
+        "esp.joan_gamper": "甘伯杯", "esp.super_cup": "西班牙超级杯", "esp.w.1": "西女超",
+        "fifa.concacaf.olympicsq": "中北美奥运预选赛", "fifa.conmebol.olympicsq": "南美奥运预选赛",
+        "fifa.friendly.w": "女子国际友谊赛", "fifa.friendly_u21": "U21国际友谊赛",
+        "fifa.intercontinental_cup": "国际足联洲际杯", "fifa.shebelieves": "SheBelieves杯",
+        "fifa.w.champions_cup": "女足冠军杯", "fifa.w.concacaf.olympicsq": "女足中北美奥运预选赛",
+        "fifa.wcq.ply": "世界杯预选赛附加赛", "fifa.wwcq.ply": "女足世界杯预选赛附加赛",
+        "fifa.wworldq.uefa": "女足世界杯欧洲区预选赛", "fra.1.promotion.relegation": "法甲升降级附加赛",
+        "fra.coupe_de_france": "法国杯", "fra.super_cup": "法国超级杯", "fra.w.1": "法女甲",
+        "friendly.emirates_cup": "酋长杯", "ger.2.promotion.relegation": "德乙升降级附加赛",
+        "ger.dfb_pokal": "德国杯", "ger.playoff.relegation": "德甲升降级附加赛",
+        "ger.super_cup": "德国超级杯", "global.arnold.clark_cup": "阿诺德·克拉克杯",
+        "global.club_challenge": "俱乐部挑战杯", "global.finalissima": "欧美杯",
+        "global.gulf_cup": "海湾杯", "global.pinatar_cup": "皮纳塔尔杯",
+        "global.u20.intercontinental_cup": "U20洲际杯", "global.w.finalissima": "女足欧美杯",
+        "ind.2": "印度甲", "ita.coppa_italia": "意大利杯", "ita.super_cup": "意大利超级杯",
+        "jpn.world_challenge": "日本世界挑战赛", "ksa.kings.cup": "沙特国王杯",
+        "mex.2": "墨甲", "mex.campeon": "墨西哥冠军杯", "mex.w.1": "墨女超",
+        "ned.3.promotion.relegation": "荷丙升降级附加赛", "ned.cup": "荷兰杯",
+        "ned.playoff.relegation": "荷甲升降级附加赛", "ned.supercup": "荷兰超级杯",
+        "ned.w.1": "荷女甲", "ned.w.knvb_cup": "荷兰女子杯", "nonfifa": "非国际足联赛事",
+        "nor.1.promotion.relegation": "挪超升降级附加赛", "par.1.supercopa": "巴拉圭超级杯",
+        "por.1.promotion.relegation": "葡超升降级附加赛", "por.taca.portugal": "葡萄牙杯",
+        "rus.1.promotion.relegation": "俄超升降级附加赛", "sco.1.promotion.relegation": "苏超升降级附加赛",
+        "sco.2.promotion.relegation": "苏冠升降级附加赛", "sco.challenge": "苏格兰挑战杯",
+        "sco.cis": "苏格兰联赛杯", "sco.tennents": "苏格兰足总杯",
+        "sco.tennents_qual": "苏格兰足总杯资格赛", "swe.1.promotion.relegation": "瑞典超升降级附加赛",
+        "uefa.champions_qual": "欧冠资格赛", "uefa.euro.u19": "U19欧洲杯",
+        "uefa.euro_u21": "U21欧洲杯", "uefa.euro_u21_qual": "U21欧洲杯预选赛",
+        "uefa.europa.conf_qual": "欧协联资格赛", "uefa.europa_qual": "欧联资格赛",
+        "uefa.euroq": "欧洲杯预选赛", "uefa.super_cup": "欧洲超级杯",
+        "uefa.w.europa": "女足欧联", "uefa.w.nations": "女足欧国联",
+        "uefa.wchampions": "女足欧冠", "uefa.wchampions_qual": "女足欧冠资格赛",
+        "uefa.weuro": "女足欧洲杯", "uru.2": "乌拉圭乙", "usa.ncaa.m.1": "NCAA男子足球",
+        "usa.ncaa.w.1": "NCAA女子足球", "usa.nwsl": "美国女足联赛",
+        "usa.nwsl.cup": "NWSL挑战杯", "usa.open": "美国公开杯", "usa.usl.1": "USL冠军联赛",
+        "usa.usl.l1": "USL甲级联赛", "usa.usl.l1.cup": "USL甲级杯",
+        "usa.w.usl.1": "USL女足超级联赛"
+    ]
+
+    init(slug: String, name: String, region: String, abbreviation: String? = nil) {
+        self.slug = slug
+        self.name = name
+        self.region = region
+        self.abbreviation = abbreviation
+    }
+}
+
+private enum FootballLeagueCatalog {
+    // These five domestic top divisions are permanent home filters. Their order is intentional
+    // and must not depend on ESPN's directory response or the user's optional league settings.
+    static let fixedSlugs = ["eng.1", "esp.1", "ger.1", "ita.1", "fra.1"]
+    static let fixedOptions: [FootballLeagueOption] = [
+        .init(slug: "eng.1", name: "英超", region: "欧洲"),
+        .init(slug: "esp.1", name: "西甲", region: "欧洲"),
+        .init(slug: "ger.1", name: "德甲", region: "欧洲"),
+        .init(slug: "ita.1", name: "意甲", region: "欧洲"),
+        .init(slug: "fra.1", name: "法甲", region: "欧洲")
+    ]
+
+    // ESPN supplies optional competitions; the five fixed leagues are always available offline.
+    static let fallback: [FootballLeagueOption] = fixedOptions + [
+        .init(slug: "uefa.champions", name: "欧冠", region: "洲际赛事"),
+        .init(slug: "uefa.europa", name: "欧联", region: "洲际赛事"),
+        .init(slug: "fifa.world", name: "世界杯", region: "国家队"),
+        .init(slug: "usa.1", name: "美职联", region: "美洲"),
+        .init(slug: "chn.1", name: "中超", region: "亚洲 / 大洋洲")
+    ]
+
+    static let defaultEnabled = fixedSlugs + [
+        "uefa.champions", "uefa.europa", "fifa.world", "usa.1"
+    ]
+}
+
+/// 赛事直播状态红点：详情页与紧凑比分条共用同一套轻量闪烁动画。
+private struct FootballLivePulseDot: View {
+    @State private var isPulsing = false
+
+    var size: CGFloat = 6
+
+    var body: some View {
+        Circle()
+            .fill(Color.red)
+            .frame(width: size, height: size)
+            .opacity(isPulsing ? 0.38 : 1)
+            .scaleEffect(isPulsing ? 0.82 : 1.12)
+            .animation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true), value: isPulsing)
+            .onAppear { isPulsing = true }
+            .accessibilityHidden(true)
+    }
+}
+
+/// 圆形玻璃图标按钮：首页筛选/日历、详情刷新等统一使用，和全局悬浮控件一致。
+private struct FootballGlassIconButton: View {
+    let icon: String
+    var size: CGFloat = 40
+    let label: String
+    let identifier: String
+    var hint: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: size >= 44 ? 17 : 15, weight: .semibold))
+                .foregroundStyle(STVTheme.secondary)
+                .frame(width: size, height: size)
+                .liquidGlass(Circle(), interactive: true)
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressScale(scale: 0.94))
+        .accessibilityLabel(label)
+        .accessibilityHint(hint ?? "")
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// 详情页顶部暖色顶光：与首页 AmbientGlow 使用同一套颜色。
+private struct FootballWarmTopGlow: View {
+    var body: some View {
+        let colors = STVTheme.ambientWarm
+        RadialGradient(
+            stops: [
+                .init(color: colors[0], location: 0),
+                .init(color: colors[1], location: 0.36),
+                .init(color: colors[1].opacity(0), location: 0.72)
+            ],
+            center: UnitPoint(x: 0.25, y: -0.08),
+            startRadius: 0,
+            endRadius: 380
+        )
+        .allowsHitTesting(false)
+    }
+}
+
+/// 收集日期条中每个日期按钮的布局，用于按住拖动时按位置选择日期。
+private struct FootballDateChipFrameKey: PreferenceKey {
+    static var defaultValue: [Int: CGRect] = [:]
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+/// 日期条顶边在首页滚动视图中的位置：横滑切日期只从日期条及以下开始，避免联赛标签误触。
+private struct FootballDateStripTopKey: PreferenceKey {
+    static var defaultValue: CGFloat = 260
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
+@MainActor
+struct FootballLiveHomeView: View {
+    @StateObject private var store: FootballLiveStore
+    @State private var scheduler: FootballLiveScheduler
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appNavigationPath) private var appNavigationPath
+    @State private var selectedLeague = "all"
+    @State private var selectedMatchFilter: FootballMatchListFilter = .all
+    @State private var selectedDate = Calendar.current.startOfDay(for: Date())
+    @State private var datePickerDraft = Calendar.current.startOfDay(for: Date())
+    /// 日期条固定的五天窗口基准；按住拖动选择时不随选中日期跳动。
+    @State private var dateStripAnchor = Calendar.current.startOfDay(for: Date())
+    @State private var dateChipFrames: [Int: CGRect] = [:]
+    @State private var dateStripTop: CGFloat = 260
+    @State private var hasMeasuredDateStrip = false
+    /// 首页筛选头是否随滚动进入遮罩状态；顶部静止时保持透明，与页面环境光融合。
+    @State private var homeHeaderMasked = false
+    @State private var didScrubDateStrip = false
+    /// 滑动赛事列表时暂时屏蔽比赛卡片点击，避免松手误进详情页。
+    @State private var isSwipingList = false
+    @State private var isDatePickerPresented = false
+    @State private var isLeagueManagerPresented = false
+    @State private var leagueOptions = FootballLeagueCatalog.fallback
+    @State private var hasLoadedLeagueCatalog = false
+    @AppStorage("football.live.enabledLeagueSlugs")
+    private var enabledLeagueSlugs = FootballLeagueCatalog.defaultEnabled.joined(separator: ",")
+
+    private var leagues: [FootballLeagueOption] {
+        let enabled = Set(enabledLeagueSlugs.split(separator: ",").map(String.init))
+        let fixed = FootballLeagueCatalog.fixedOptions
+        let fixedSlugs = Set(FootballLeagueCatalog.fixedSlugs)
+        let optional = leagueOptions.filter {
+            !fixedSlugs.contains($0.slug) && enabled.contains($0.slug)
+        }
+        return fixed + optional
+    }
+
+    init() {
+        let store = FootballLiveStore.shared
+        _store = StateObject(wrappedValue: store)
+        _scheduler = State(initialValue: FootballLiveScheduler(store: store))
+    }
+
+    private var selectedSlugs: [String] {
+        selectedLeague == "all" ? leagues.map(\.slug) : [selectedLeague]
+    }
+
+    private var queryDate: Date {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: selectedDate)
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        return utc.date(from: parts) ?? selectedDate
+    }
+
+    private var dayMatches: [FootballLiveMatch] {
+        let matches = FootballLiveStore.matches(onLocalDate: selectedDate, from: store.matches)
+        // 缺少开球时间的比赛只归入“今天”，避免切到任意日期都重复出现。
+        guard !Calendar.current.isDateInToday(selectedDate) else { return matches }
+        return matches.filter { $0.kickoffAt != nil }
+    }
+
+    private var visibleMatches: [FootballLiveMatch] {
+        dayMatches.filter { selectedMatchFilter.includes($0.state) }.sorted {
+            let liveA = [.live, .halftime, .extraTime, .penalties].contains($0.state)
+            let liveB = [.live, .halftime, .extraTime, .penalties].contains($1.state)
+            if liveA != liveB { return liveA }
+            switch ($0.kickoffAt, $1.kickoffAt) {
+            case let (a?, b?): return a < b
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return $0.id < $1.id
+            }
+        }
+    }
+
+    private var liveMatches: [FootballLiveMatch] {
+        visibleMatches.filter { [.live, .halftime, .extraTime, .penalties].contains($0.state) }
+    }
+
+    private var upcomingMatches: [FootballLiveMatch] {
+        visibleMatches.filter { $0.state == .scheduled }
+    }
+
+    private var finishedMatches: [FootballLiveMatch] {
+        visibleMatches.filter { $0.state == .finished }
+    }
+
+    private var otherMatches: [FootballLiveMatch] {
+        visibleMatches.filter {
+            ![.live, .halftime, .extraTime, .penalties, .scheduled, .finished].contains($0.state)
+        }
+    }
+
+    @ViewBuilder
+    private func matchSectionTitle(_ title: String, count: Int, live: Bool = false) -> some View {
+        HStack(spacing: 8) {
+            if live {
+                Circle().fill(Color.red).frame(width: 7, height: 7)
+            } else {
+                RoundedRectangle(cornerRadius: 2).fill(STVTheme.accentLine).frame(width: 4, height: 15)
+            }
+            Text(title).font(.subheadline.weight(.bold)).foregroundStyle(STVTheme.text)
+            Text(count.formatted())
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(STVTheme.tertiary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(STVTheme.glass, in: Capsule())
+            Spacer()
+        }
+        .padding(.top, 5)
+        .padding(.bottom, 1)
+    }
+
+    @ViewBuilder
+    private func matchLink(_ match: FootballLiveMatch) -> some View {
+        // 用带守卫的按钮代替 NavigationLink：横向滑动切换日期松手时不会误触发进入详情页。
+        Button {
+            guard !isSwipingList else { return }
+            appNavigationPath.wrappedValue.append(match)
+        } label: {
+            FootballMatchCard(match: match)
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(!isSwipingList)
+    }
+
+    var body: some View {
+        // The title and league selector scroll away naturally; match-state and date
+        // controls remain pinned while the match list scrolls beneath them.
+        ScrollView {
+            LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .center, spacing: 10) {
+                        Image(systemName: "soccerball")
+                            .font(.system(size: 23, weight: .semibold))
+                            .foregroundStyle(STVTheme.accent)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("赛事中心")
+                                .font(.system(size: 25, weight: .bold, design: .rounded))
+                                .foregroundStyle(STVTheme.text)
+                                .accessibilityIdentifier("football.home.title")
+                            Text("MATCH CENTER")
+                                .font(.system(size: 10, weight: .semibold))
+                                .tracking(1.6)
+                                .foregroundStyle(STVTheme.tertiary)
+                        }
+                        Spacer(minLength: 8)
+                        FootballGlassIconButton(
+                            icon: "slider.horizontal.3",
+                            label: "联赛管理",
+                            identifier: "football.home.leagueButton"
+                        ) { isLeagueManagerPresented = true }
+                    }
+
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            leagueChip("全部", value: "all")
+                            ForEach(leagues) { league in
+                                leagueChip(league.localizedName, value: league.slug)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("football.home.leagueFilters")
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
+                .background(Color.clear)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("football.home.header")
+
+                Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("赛事列表").font(.system(size: 18, weight: .bold)).foregroundStyle(STVTheme.text)
+                            Spacer()
+                            Text("当前筛选 \(visibleMatches.count) 场")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(STVTheme.tertiary)
+                            let liveCount = visibleMatches.filter {
+                                [.live, .halftime, .extraTime, .penalties].contains($0.state)
+                            }.count
+                            if liveCount > 0 {
+                                HStack(spacing: 4) {
+                                    Circle().fill(Color.red).frame(width: 6, height: 6)
+                                    Text("\(liveCount) 场进行中")
+                                        .font(.caption.weight(.semibold).monospacedDigit())
+                                        .foregroundStyle(.red)
+                                }
+                            }
+                        }
+                        .padding(.top, 12)
+
+                        if store.isLoading && store.matches.isEmpty {
+                            ProgressView("正在加载赛事…").frame(maxWidth: .infinity).padding(.vertical, 48)
+                        } else if visibleMatches.isEmpty {
+                            VStack(spacing: 10) {
+                                Image(systemName: "sportscourt.fill").font(.system(size: 36)).foregroundStyle(STVTheme.tertiary)
+                                Text(selectedMatchFilter == .all ? "当天暂无赛事数据" : "当前筛选下暂无比赛")
+                                    .font(.headline)
+                                    .foregroundStyle(STVTheme.text)
+                                Text(selectedMatchFilter == .all ? "可以切换联赛或日期查看赛程" : "试试切换赛事状态或联赛筛选")
+                                    .font(.footnote).foregroundStyle(STVTheme.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 44)
+                            .background(STVTheme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .strokeBorder(STVTheme.cardBorder, lineWidth: 1)
+                            }
+                        } else {
+                            LazyVStack(spacing: 12) {
+                                if !liveMatches.isEmpty {
+                                    matchSectionTitle("正在直播", count: liveMatches.count, live: true)
+                                    ForEach(liveMatches) { match in matchLink(match) }
+                                }
+                                if !upcomingMatches.isEmpty {
+                                    matchSectionTitle("即将开始", count: upcomingMatches.count)
+                                    ForEach(upcomingMatches) { match in matchLink(match) }
+                                }
+                                if !finishedMatches.isEmpty {
+                                    matchSectionTitle("已结束", count: finishedMatches.count)
+                                    ForEach(finishedMatches) { match in matchLink(match) }
+                                }
+                                if !otherMatches.isEmpty {
+                                    matchSectionTitle("其他赛事", count: otherMatches.count)
+                                    ForEach(otherMatches) { match in matchLink(match) }
+                                }
+                            }
+                        }
+
+                        if let error = store.lastError {
+                            Text("部分赛事数据暂不可用：\(error)").font(.footnote).foregroundStyle(STVTheme.tertiary)
+                        }
+                        if store.isStale {
+                            Label("当前显示缓存数据，正在尝试更新", systemImage: "clock.arrow.circlepath")
+                                .font(.footnote).foregroundStyle(STVTheme.tertiary)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 28)
+                } header: {
+                    VStack(spacing: 0) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    matchFilterChip(.all, count: dayMatches.count)
+                                    matchFilterChip(.live, count: dayMatches.filter {
+                                        [.live, .halftime, .extraTime, .penalties].contains($0.state)
+                                    }.count)
+                                    matchFilterChip(.upcoming, count: dayMatches.filter { $0.state == .scheduled }.count)
+                                    matchFilterChip(.finished, count: dayMatches.filter { $0.state == .finished }.count)
+                                }
+                            }
+                            .accessibilityIdentifier("football.home.statusFilters")
+
+                            HStack(spacing: 6) {
+                                ForEach(-2...2, id: \.self) { offset in
+                                    if let day = Calendar.current.date(byAdding: .day, value: offset, to: dateStripAnchor) {
+                                        dateChip(day: day, offset: offset)
+                                    }
+                                }
+                                FootballGlassIconButton(
+                                    icon: "calendar",
+                                    size: 44,
+                                    label: "选择比赛日期",
+                                    identifier: "football.home.dateButton",
+                                    hint: "打开日历选择其他比赛日期"
+                                ) {
+                                    datePickerDraft = selectedDate
+                                    isDatePickerPresented = true
+                                }
+                            }
+                            .coordinateSpace(name: "football.dateStrip")
+                            .onPreferenceChange(FootballDateChipFrameKey.self) { dateChipFrames = $0 }
+                            .simultaneousGesture(dateStripScrubGesture)
+                            .background {
+                                GeometryReader { proxy in
+                                    Color.clear.preference(
+                                        key: FootballDateStripTopKey.self,
+                                        value: proxy.frame(in: .named("football.home.scroll")).minY
+                                    )
+                                }
+                            }
+                            .accessibilityIdentifier("football.home.dateSelector")
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
+                        .padding(.bottom, 10)
+                        .background(Color.clear)
+                    }
+                    .background {
+                        // 未滚动时保持透明，让顶部暖色环境光与「赛事中心」标题连成一体；
+                        // 一旦开始上滑就持续遮住底层列表，底部边缘渐隐，与页面背景融合。
+                        LiquidEdgeFade(visible: homeHeaderMasked)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("football.home.stickyHeader")
+                }
+            }
+            .compatScrollContent()
+        }
+        .accessibilityIdentifier("football.home.scrollView")
+        .coordinateSpace(name: "football.home.scroll")
+        .onPreferenceChange(FootballDateStripTopKey.self) { value in
+            guard value.isFinite else { return }
+            if value > 0 {
+                dateStripTop = value
+                hasMeasuredDateStrip = true
+            } else if hasMeasuredDateStrip {
+                dateStripTop = 0
+            }
+        }
+        .compatOnScrolled(threshold: 6) { scrolled in
+            if scrolled != homeHeaderMasked { homeHeaderMasked = scrolled }
+        }
+        // 左右滑动切换日期放在滚动视图上，避免列表内容手势影响纵向滚动；
+        // 手势内部排除日期条以上的联赛标签区域。
+        .simultaneousGesture(dateSwipeGesture)
+        .refreshable {
+            await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
+        }
+        // 与 App 首页完全同源的暖橙环境光（含状态栏安全区）。
+        .dsAmbient(cool: false)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .navigationBar)
+        // 注册在 NavigationStack 内容层；value 导航会写入 Stack(path:) 绑定的路径。
+        .navigationDestination(for: FootballLiveMatch.self) { match in
+            FootballMatchDetailView(match: match, store: store)
+        }
+        .navigationDestination(for: FootballLiveLineSelectionRoute.self) { route in
+            if let source = FootballLivePluginBridge.cachedSource(for: route.match) {
+                FootballLiveLineSelectionView(match: route.match, source: source, matchDetail: route.detail)
+            } else {
+                FootballLiveLineSelectionUnavailableView(match: route.match)
+            }
+        }
+        .sheet(isPresented: $isDatePickerPresented) {
+            NavigationView {
+                DatePicker(
+                    "比赛日期",
+                    selection: $datePickerDraft,
+                    displayedComponents: .date
+                )
+                .datePickerStyle(.graphical)
+                .labelsHidden()
+                .padding(.horizontal, 12)
+                .environment(\.calendar, Calendar.current)
+                .environment(\.timeZone, TimeZone.autoupdatingCurrent)
+                .navigationTitle("选择比赛日期")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("取消") { isDatePickerPresented = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("确定") {
+                            selectDate(datePickerDraft, recenterStrip: true)
+                            isDatePickerPresented = false
+                        }
+                    }
+                    ToolbarItem(placement: .bottomBar) {
+                        Button("今天") {
+                            datePickerDraft = Calendar.current.startOfDay(for: Date())
+                        }
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $isLeagueManagerPresented) {
+            FootballLeagueManagerView(
+                options: leagueOptions,
+                enabledSlugs: $enabledLeagueSlugs,
+                onRefreshCatalog: { await loadLeagueCatalog(forceRefresh: true) }
+            )
+        }
+        .task { await loadLeagueCatalog() }
+        .onAppear {
+            scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
+            scheduler.setForeground(scenePhase == .active)
+            scheduler.setVisible(true)
+        }
+        .onDisappear {
+            // 进入详情/播放器等二级页面时保持首页轮询，返回时不再重新加载整份赛程；
+            // 只有离开赛事 Tab（导航栈为空）才停止。
+            if appNavigationPath.wrappedValue.isEmpty {
+                scheduler.stop()
+            }
+        }
+        .onChange(of: selectedLeague) { _ in reloadSelection() }
+        .onChange(of: selectedDate) { _ in reloadSelection() }
+        .onChange(of: enabledLeagueSlugs) { _ in
+            if selectedLeague != "all", !leagues.contains(where: { $0.slug == selectedLeague }) {
+                selectedLeague = "all"
+            } else {
+                reloadSelection()
+            }
+        }
+        .onChange(of: scenePhase) { scheduler.setForeground($0 == .active) }
+    }
+
+    private func leagueChip(_ title: String, value: String) -> some View {
+        let selected = selectedLeague == value
+        return Button { selectedLeague = value } label: {
+            Text(title).font(.subheadline.weight(selected ? .semibold : .medium))
+                .foregroundStyle(selected ? STVTheme.onAccent : STVTheme.text)
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .background(Capsule().fill(selected ? STVTheme.accent : STVTheme.glass))
+                .overlay(Capsule().strokeBorder(selected ? .clear : STVTheme.glassBorder, lineWidth: 0.6))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func matchFilterChip(_ filter: FootballMatchListFilter, count: Int) -> some View {
+        let selected = selectedMatchFilter == filter
+        return Button {
+            withAnimation(DS.select) { selectedMatchFilter = filter }
+        } label: {
+            HStack(spacing: 5) {
+                if filter == .live {
+                    Circle().fill(selected ? STVTheme.onAccent : Color.red).frame(width: 6, height: 6)
+                }
+                Text(filter.title)
+                Text(count.formatted())
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(selected ? STVTheme.onAccent.opacity(0.75) : STVTheme.tertiary)
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(selected ? STVTheme.onAccent : STVTheme.text)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Capsule().fill(selected ? STVTheme.accent : STVTheme.glass))
+            .overlay(Capsule().strokeBorder(selected ? .clear : STVTheme.glassBorder, lineWidth: 0.6))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// 选中某一天。日期条默认保持当前五天窗口不动，只有选中日超出窗口时才整体平移一格，
+    /// 避免点击某个星期后整条日期重新居中、导致下一次点击落到错误的日期上。
+    private func selectDate(_ date: Date, recenterStrip: Bool) {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: date)
+        if recenterStrip {
+            dateStripAnchor = start
+        } else if let delta = calendar.dateComponents([.day], from: dateStripAnchor, to: start).day {
+            if delta < -2 {
+                dateStripAnchor = calendar.date(byAdding: .day, value: delta + 2, to: dateStripAnchor) ?? start
+            } else if delta > 2 {
+                dateStripAnchor = calendar.date(byAdding: .day, value: delta - 2, to: dateStripAnchor) ?? start
+            }
+        }
+        if start != selectedDate { selectedDate = start }
+    }
+
+    private func shiftDate(_ offset: Int) {
+        if let date = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) {
+            selectDate(date, recenterStrip: false)
+        }
+    }
+
+    /// 单个星期按钮；选中态使用 iOS 原生玻璃质感。
+    private func dateChip(day: Date, offset: Int) -> some View {
+        let isSelected = Calendar.current.isDate(day, inSameDayAs: selectedDate)
+        return Button {
+            // 日期条按住拖动时松手也会触发按钮点击，这里跳过，避免刚拖到的日期被弹回起点。
+            guard !didScrubDateStrip else { return }
+            withAnimation(DS.select) {
+                selectDate(day, recenterStrip: false)
+            }
+        } label: {
+            VStack(spacing: 4) {
+                Text(Calendar.current.isDateInToday(day) ? "今天" : day.formatted(.dateTime.weekday(.wide)))
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(isSelected ? STVTheme.onAccent.opacity(0.82) : STVTheme.tertiary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(day.formatted(.dateTime.month(.twoDigits).day(.twoDigits)))
+                    .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(isSelected ? STVTheme.onAccent : STVTheme.text)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background {
+                if isSelected {
+                    Capsule(style: .continuous)
+                        .fill(Color.clear)
+                        .liquidGlassCapsule(tone: .tinted(STVTheme.accent), interactive: true)
+                }
+            }
+            .contentShape(Capsule())
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: FootballDateChipFrameKey.self,
+                        value: [offset: proxy.frame(in: .named("football.dateStrip"))]
+                    )
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// 按住日期条（尤其是蓝色选中按钮）左右滑动，按手指位置选择日期。
+    private var dateStripScrubGesture: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                let dx = abs(value.translation.width)
+                let dy = abs(value.translation.height)
+                // 纵向滚动优先，避免在日期条上滑动时误切换日期。
+                if dy > 12, dy > dx { return }
+                if dx > 8 { didScrubDateStrip = true }
+                guard let day = dateForScrub(at: value.location.x) else { return }
+                let start = Calendar.current.startOfDay(for: day)
+                if start != selectedDate {
+                    withAnimation(.snappy(duration: 0.14)) { selectedDate = start }
+                }
+            }
+            .onEnded { _ in
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 200_000_000)
+                    didScrubDateStrip = false
+                }
+            }
+    }
+
+    private func dateForScrub(at x: CGFloat) -> Date? {
+        guard !dateChipFrames.isEmpty else { return nil }
+        // 只响应日期按钮范围，避免在日历按钮上拖动时误选日期。
+        let minX = dateChipFrames.values.map(\.minX).min() ?? 0
+        let maxX = dateChipFrames.values.map(\.maxX).max() ?? 0
+        guard x >= minX - 8, x <= maxX + 8 else { return nil }
+        if let hit = dateChipFrames.first(where: { $0.value.minX <= x && x <= $0.value.maxX }) {
+            return Calendar.current.date(byAdding: .day, value: hit.key, to: dateStripAnchor)
+        }
+        guard let nearest = dateChipFrames.min(by: { abs($0.value.midX - x) < abs($1.value.midX - x) }) else {
+            return nil
+        }
+        return Calendar.current.date(byAdding: .day, value: nearest.key, to: dateStripAnchor)
+    }
+
+    /// 左右滑动赛事列表切换日期：左滑看后一天，右滑看前一天。
+    private var dateSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .onChanged { value in
+                guard value.startLocation.y >= dateStripTop - 1 else { return }
+                let horizontal = abs(value.translation.width)
+                let vertical = abs(value.translation.height)
+                // 横向意图明确后临时屏蔽比赛卡片点击，避免滑动松手误触发进入详情页。
+                if !isSwipingList, horizontal > 16, horizontal > vertical * 1.2 {
+                    isSwipingList = true
+                }
+            }
+            .onEnded { value in
+                guard value.startLocation.y >= dateStripTop - 1 else { return }
+                let horizontal = value.translation.width
+                let vertical = value.translation.height
+                // 日期条上的按住拖动已经切换过日期，避免再叠加一天。
+                if didScrubDateStrip {
+                    didScrubDateStrip = false
+                } else if abs(horizontal) > 56, abs(horizontal) > abs(vertical) * 1.5 {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        shiftDate(horizontal < 0 ? 1 : -1)
+                    }
+                }
+                // 延迟复位，确保同一次松手不会在复位后再次触发卡片点击。
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                    isSwipingList = false
+                }
+            }
+    }
+
+    private func reloadSelection() {
+        let slugs = selectedSlugs
+        // 切换日期/联赛时先同步换上已请求过的内存快照，避免出现“暂无赛事”的空档。
+        store.activate(leagueSlugs: slugs, date: queryDate)
+        scheduler.configure(leagueSlugs: slugs, date: queryDate)
+        if slugs.isEmpty {
+            // Clearing every league must also clear the previous query's visible snapshot.
+            Task { await store.load(leagueSlugs: [], date: queryDate) }
+        }
+    }
+
+    private func loadLeagueCatalog(forceRefresh: Bool = false) async {
+        guard forceRefresh || !hasLoadedLeagueCatalog else { return }
+        hasLoadedLeagueCatalog = true
+        do {
+            let loaded = try await ESPNFootballProvider().fetchLeagueCatalog(forceRefresh: forceRefresh)
+            guard !loaded.isEmpty else { return }
+
+            let fixedSlugs = Set(FootballLeagueCatalog.fixedSlugs)
+            leagueOptions = FootballLeagueCatalog.fixedOptions
+                + loaded.filter { !fixedSlugs.contains($0.slug) }
+
+            let known = Set(leagueOptions.map(\.slug))
+            let saved = Set(enabledLeagueSlugs.split(separator: ",").map(String.init))
+                .intersection(known)
+            var normalized = saved.isEmpty
+                ? Set(FootballLeagueCatalog.defaultEnabled).intersection(known)
+                : saved
+            normalized.formUnion(FootballLeagueCatalog.fixedSlugs)
+            enabledLeagueSlugs = leagueOptions
+                .map(\.slug)
+                .filter { normalized.contains($0) }
+                .joined(separator: ",")
+
+            if selectedLeague != "all", !known.contains(selectedLeague) { selectedLeague = "all" }
+            scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
+        } catch {
+            // 允许下次出现时重试（例如 .task 因切页被取消）。
+            hasLoadedLeagueCatalog = false
+            // Keep the last-known/offline catalog when ESPN directory is unavailable.
+        }
+    }
+
+}
+
+
+private struct FootballLeagueManagerView: View {
+    let options: [FootballLeagueOption]
+    @Binding var enabledSlugs: String
+    let onRefreshCatalog: () async -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var isRefreshingCatalog = false
+    @State private var searchText = ""
+
+    private var enabled: Set<String> {
+        Set(enabledSlugs.split(separator: ",").map(String.init))
+            .union(FootballLeagueCatalog.fixedSlugs)
+    }
+
+    private var enabledCatalogCount: Int {
+        enabled.intersection(Set(options.map(\.slug))).count
+    }
+
+    private var regions: [String] {
+        let order = ["欧洲", "亚洲", "非洲", "北美洲", "南美洲", "大洋洲", "洲际赛事 / 国家队", "其他地区"]
+        return Array(Set(filteredOptions.map(\.region))).sorted {
+            let a = order.firstIndex(of: $0) ?? order.count
+            let b = order.firstIndex(of: $1) ?? order.count
+            return a == b ? $0.localizedCompare($1) == .orderedAscending : a < b
+        }
+    }
+
+    private var filteredOptions: [FootballLeagueOption] {
+        guard !searchText.isEmpty else { return options }
+        return options.filter {
+            $0.localizedName.localizedCaseInsensitiveContains(searchText) ||
+            $0.name.localizedCaseInsensitiveContains(searchText) ||
+            $0.slug.localizedCaseInsensitiveContains(searchText) ||
+            ($0.abbreviation?.localizedCaseInsensitiveContains(searchText) ?? false) ||
+            $0.region.localizedCaseInsensitiveContains(searchText)
+        }
+    }
+
+    var body: some View {
+        NavigationView {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("ESPN 足球联赛目录").font(.headline)
+                        Text("共 \(options.count) 个联赛 · 已启用 \(enabledCatalogCount) 个")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 18) {
+                        Button("全部启用") { set(leagues: filteredOptions, enabled: true) }
+                        Button("全部关闭") { set(leagues: filteredOptions, enabled: false) }
+                    }
+                    .font(.subheadline)
+                    Text("目录来自 ESPN 足球联赛索引，地区按联赛代码归类。只有启用的联赛会显示在首页导航，并参与赛程和比分请求。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button {
+                        Task {
+                            isRefreshingCatalog = true
+                            await onRefreshCatalog()
+                            isRefreshingCatalog = false
+                        }
+                    } label: {
+                        HStack {
+                            if isRefreshingCatalog {
+                                ProgressView().padding(.trailing, 4)
+                                Text("正在更新联赛目录…")
+                            } else {
+                                Label("刷新 ESPN 联赛目录", systemImage: "arrow.clockwise")
+                            }
+                        }
+                    }
+                    .disabled(isRefreshingCatalog)
+                }
+
+                ForEach(regions, id: \.self) { region in
+                    let leagues = filteredOptions.filter { $0.region == region }
+                    if !leagues.isEmpty {
+                        Section {
+                            ForEach(leagues) { league in
+                                Toggle(isOn: binding(for: league)) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(league.localizedName)
+                                        Text(
+                                            FootballLeagueCatalog.fixedSlugs.contains(league.slug)
+                                                ? "\(league.slug) · 固定联赛"
+                                                : [league.slug, league.abbreviation].compactMap { $0 }.joined(separator: " · ")
+                                        )
+                                        .font(.caption2.monospaced()).foregroundStyle(.tertiary)
+                                    }
+                                }
+                                .disabled(FootballLeagueCatalog.fixedSlugs.contains(league.slug))
+                            }
+                        } header: {
+                            HStack {
+                                Text("\(region) · \(leagues.count)")
+                                Spacer()
+                                let allEnabled = Set(leagues.map(\.slug)).isSubset(of: enabled)
+                                Button(allEnabled ? "全部关闭" : "全部启用") {
+                                    set(leagues: leagues, enabled: !allEnabled)
+                                }
+                                .font(.caption)
+                                .textCase(nil)
+                            }
+                        }
+                    }
+                }
+            }
+            .searchable(text: $searchText, prompt: "搜索地区、联赛名称或代码")
+            .navigationTitle("联赛管理")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func set(leagues: [FootballLeagueOption], enabled shouldEnable: Bool) {
+        var updated = enabled
+        for league in leagues {
+            if shouldEnable { updated.insert(league.slug) }
+            else { updated.remove(league.slug) }
+        }
+        updated.formUnion(FootballLeagueCatalog.fixedSlugs)
+        enabledSlugs = options.map(\.slug).filter { updated.contains($0) }.joined(separator: ",")
+    }
+
+    private func binding(for league: FootballLeagueOption) -> Binding<Bool> {
+        Binding(
+            get: { enabled.contains(league.slug) },
+            set: { shouldEnable in
+                var updated = enabled
+                guard !FootballLeagueCatalog.fixedSlugs.contains(league.slug) else { return }
+                if shouldEnable { updated.insert(league.slug) }
+                else { updated.remove(league.slug) }
+                updated.formUnion(FootballLeagueCatalog.fixedSlugs)
+                enabledSlugs = options.map(\.slug).filter { updated.contains($0) }.joined(separator: ",")
+            }
+        )
+    }
+}
+
+private enum FootballMatchListFilter: String, CaseIterable {
+    case all
+    case live
+    case upcoming
+    case finished
+
+    var title: String {
+        switch self {
+        case .all: "全部"
+        case .live: "进行中"
+        case .upcoming: "未开始"
+        case .finished: "已结束"
+        }
+    }
+
+    func includes(_ state: FootballLiveMatchState) -> Bool {
+        switch self {
+        case .all: true
+        case .live: [.live, .halftime, .extraTime, .penalties].contains(state)
+        case .upcoming: state == .scheduled
+        case .finished: state == .finished
+        }
+    }
+}
+
+private struct FootballMatchCard: View {
+    let match: FootballLiveMatch
+    @State private var liveDotVisible = true
+
+    private var isLive: Bool {
+        [.live, .halftime, .extraTime, .penalties].contains(match.state)
+    }
+
+    private var statusColor: Color {
+        if isLive { return .red }
+        switch match.state {
+        case .finished: return STVTheme.secondary
+        case .scheduled: return STVTheme.secondary
+        case .postponed, .cancelled, .suspended: return .orange
+        default: return STVTheme.secondary
+        }
+    }
+
+    private func redCardCount(for team: FootballLiveTeam) -> Int {
+        match.events.filter { $0.kind == .redCard && $0.teamID == team.id }.count
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            competitionHeader
+
+            HStack(alignment: .center, spacing: 8) {
+                teamColumn(match.homeTeam)
+
+                VStack(spacing: 6) {
+                    if match.state == .scheduled {
+                        Text("VS")
+                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .foregroundStyle(STVTheme.tertiary)
+                        Text(kickoffDisplayText(match))
+                            .font(.caption2.weight(.medium).monospacedDigit())
+                            .foregroundStyle(STVTheme.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    } else {
+                        HStack(spacing: 8) {
+                            Text(match.homeScore.map(String.init) ?? "–")
+                            Text(":").foregroundStyle(STVTheme.tertiary)
+                            Text(match.awayScore.map(String.init) ?? "–")
+                        }
+                        .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(STVTheme.text)
+                        if let clock = footballLiveClockText(match) {
+                            Text(clock)
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(statusColor)
+                        }
+                        if match.state == .finished, let dateText = matchDateText(match) {
+                            Text(dateText)
+                                .font(.caption2.weight(.medium).monospacedDigit())
+                                .foregroundStyle(STVTheme.tertiary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                    }
+                }
+                .frame(minWidth: 82)
+
+                teamColumn(match.awayTeam)
+            }
+            .padding(.vertical, 2)
+
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(STVTheme.card.shadow(.drop(color: STVTheme.shadowSoft, radius: 12, y: 7)))
+                .overlay(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [statusColor.opacity(isLive ? 0.10 : 0.045), .clear],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(isLive ? Color.red.opacity(0.24) : STVTheme.cardBorder, lineWidth: 1)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("football.matchCard.\(match.id)")
+        .onAppear {
+            if isLive { liveDotVisible = false }
+        }
+        .onChange(of: isLive) { active in
+            if active { liveDotVisible = false }
+            else { liveDotVisible = true }
+        }
+    }
+
+    private var competitionHeader: some View {
+        HStack(spacing: 7) {
+            competitionLogo
+            Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(STVTheme.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            HStack(spacing: 5) {
+                if isLive {
+                    Circle()
+                        .fill(Color.red)
+                        .frame(width: 6, height: 6)
+                        .opacity(liveDotVisible ? 1 : 0.25)
+                        .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: liveDotVisible)
+                }
+                Text(scoreStatusText(match))
+                    .font(.caption.weight(.bold))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(statusColor)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(statusColor.opacity(0.10), in: Capsule())
+        }
+    }
+
+    @ViewBuilder
+    private var competitionLogo: some View {
+        FootballLogoView(url: match.competition.logoURL, size: 18, placeholder: "trophy")
+    }
+
+    private func teamColumn(_ team: FootballLiveTeam) -> some View {
+        VStack(spacing: 6) {
+            FootballLogoView(url: team.logoURL, size: 38)
+                // 红牌角标叠在队徽右下角，不再单独占一行高度。
+                .overlay(alignment: .bottomTrailing) {
+                    redCardBadge(for: team)
+                        .offset(x: 7, y: 4)
+                }
+            VStack(spacing: 1) {
+                Text(team.displayName)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                    .foregroundStyle(STVTheme.text)
+                if let english = team.displayEnglishName {
+                    Text(english)
+                        .font(.system(size: 10))
+                        .foregroundStyle(STVTheme.tertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private func redCardBadge(for team: FootballLiveTeam) -> some View {
+        let count = redCardCount(for: team)
+        if count > 0 {
+            HStack(spacing: 2) {
+                Image(systemName: "rectangle.fill")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.red)
+                if count > 1 {
+                    Text("\(count)")
+                        .font(.system(size: 9, weight: .bold).monospacedDigit())
+                        .foregroundStyle(.red)
+                }
+            }
+            .padding(.horizontal, 3)
+            .padding(.vertical, 1.5)
+            .background(STVTheme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(STVTheme.cardBorder, lineWidth: 0.6))
+            .accessibilityLabel("\(count) 张红牌")
+        }
+    }
+
+    /// 未开始比赛的开球时间，显示在 VS 下方。
+    private func kickoffDisplayText(_ match: FootballLiveMatch) -> String {
+        guard let kickoff = match.kickoffAt else { return "时间待定" }
+        let calendar = Calendar.current
+        let time = FootballLiveDateFormatter.string(
+            from: kickoff,
+            pattern: "HH:mm",
+            timeZone: .autoupdatingCurrent
+        ) ?? ""
+        if calendar.isDateInToday(kickoff) { return "今天 \(time)" }
+        if calendar.isDateInTomorrow(kickoff) { return "明天 \(time)" }
+        let day = FootballLiveDateFormatter.string(
+            from: kickoff,
+            pattern: "MM-dd",
+            timeZone: .autoupdatingCurrent
+        ) ?? ""
+        return "\(day) \(time)"
+    }
+
+    /// 已完赛比赛卡片展示的比赛日期与时间。
+    private func matchDateText(_ match: FootballLiveMatch) -> String? {
+        FootballLiveDateFormatter.string(
+            from: match.kickoffAt,
+            pattern: "MM-dd HH:mm",
+            timeZone: .autoupdatingCurrent
+        )
+    }
+
+    private func scoreStatusText(_ match: FootballLiveMatch) -> String {
+        switch match.state {
+        case .live: "直播中"
+        case .halftime: "中场休息"
+        case .extraTime: "加时赛"
+        case .penalties: "点球大战"
+        case .finished: "完场"
+        default: statusText(match)
+        }
+    }
+
+    private func statusText(_ match: FootballLiveMatch) -> String {
+        switch match.state {
+        case .scheduled: "未开始"
+        case .live: match.displayClock ?? "进行中"
+        case .halftime: "中场"
+        case .extraTime: match.displayClock ?? "加时"
+        case .penalties: "点球"
+        case .suspended: "比赛中断"
+        case .postponed: "比赛延期"
+        case .cancelled: "比赛取消"
+        case .finished: "完场"
+        case .unknown: match.rawStatus ?? "状态未知"
+        }
+    }
+}
+
+/// 线路选择页只承接插件已经匹配出的线路，不重新执行赛事匹配。
+private struct FootballLiveLineSelectionRoute: Hashable {
+    let match: FootballLiveMatch
+    let detail: FootballLiveMatchDetail?
+}
+
+/// 比分下方只显示进行中的比赛时钟；状态统一放在右上角徽标里，
+/// 避免「中场休息」「完场」等在同一张比分卡上重复出现。
+private func footballLiveClockText(_ match: FootballLiveMatch) -> String? {
+    switch match.state {
+    case .live, .extraTime, .penalties:
+        return match.displayClock
+    default:
+        return nil
+    }
+}
+
+private struct FootballMatchScoreHero: View {
+    let match: FootballLiveMatch
+    let accessibilityID: String
+    /// 详情页在卡片左上角叠加融合式返回控件，联赛行相应右移避免遮挡。
+    let leadingInset: CGFloat
+    /// 详情页顶部使用无圆角、无描边的平铺样式，与下方选项卡直接相接。
+    let isFullBleed: Bool
+    /// 详情页使用浅色表面：背景、文字和图标都按浅色风格绘制。
+    let isLightSurface: Bool
+
+    init(
+        match: FootballLiveMatch,
+        accessibilityID: String = "football.scoreHeader",
+        leadingInset: CGFloat = 0,
+        isFullBleed: Bool = false,
+        isLightSurface: Bool = false
+    ) {
+        self.match = match
+        self.accessibilityID = accessibilityID
+        self.leadingInset = leadingInset
+        self.isFullBleed = isFullBleed
+        self.isLightSurface = isLightSurface
+    }
+
+    private var onSurfacePrimary: Color { isLightSurface ? .primary : .white }
+    private var onSurfaceSecondary: Color { isLightSurface ? .secondary : .white.opacity(0.82) }
+    private var onSurfaceTertiary: Color { isLightSurface ? .secondary.opacity(0.85) : .white.opacity(0.68) }
+    private var onSurfaceFaint: Color { isLightSurface ? .secondary.opacity(0.75) : .white.opacity(0.62) }
+
+    private var isLive: Bool {
+        [.live, .halftime, .extraTime, .penalties].contains(match.state)
+    }
+
+    private var topStatus: String {
+        switch match.state {
+        case .live: "直播中"
+        case .halftime: "中场"
+        case .extraTime: "加时"
+        case .penalties: "点球"
+        default: statusName
+        }
+    }
+
+    private var statusName: String {
+        switch match.state {
+        case .scheduled: "未开始"
+        case .live: "进行中"
+        case .halftime: "中场休息"
+        case .extraTime: "加时赛"
+        case .penalties: "点球大战"
+        case .suspended: "比赛中断"
+        case .postponed: "比赛延期"
+        case .cancelled: "比赛取消"
+        case .finished: "完场"
+        case .unknown: "状态未知"
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack(spacing: 7) {
+                FootballLogoView(
+                    url: match.competition.logoURL,
+                    size: 22,
+                    placeholder: "trophy",
+                    placeholderColor: onSurfaceSecondary
+                )
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name))
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(onSurfacePrimary)
+                        .lineLimit(1)
+                        .accessibilityIdentifier("football.detail.navigationTitle")
+                    if FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name) != match.competition.name {
+                        Text(match.competition.name)
+                            .font(.system(size: 10))
+                            .foregroundStyle(onSurfaceTertiary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                }
+                Spacer(minLength: 6)
+                HStack(spacing: 5) {
+                    if isLive { FootballLivePulseDot(size: 6) }
+                    Text(topStatus).font(.caption.weight(.bold)).monospacedDigit()
+                }
+                .foregroundStyle(isLive ? Color.red : onSurfaceSecondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    (isLive ? Color.red : (isLightSurface ? Color.primary : Color.white))
+                        .opacity(isLive ? 0.12 : (isLightSurface ? 0.07 : 0.14)),
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule().strokeBorder(
+                        (isLive ? Color.red : (isLightSurface ? Color.primary : Color.white))
+                            .opacity(isLive ? 0.26 : (isLightSurface ? 0.12 : 0.22)),
+                        lineWidth: 0.8
+                    )
+                )
+            }
+            .padding(.leading, leadingInset)
+
+            HStack(alignment: .center, spacing: 8) {
+                team(match.homeTeam)
+                VStack(spacing: 8) {
+                    if match.state == .scheduled {
+                        Text("VS")
+                            .font(.system(size: 25, weight: .bold, design: .rounded))
+                            .foregroundStyle(onSurfaceSecondary)
+                    } else {
+                        Text("\(match.homeScore.map(String.init) ?? "–") : \(match.awayScore.map(String.init) ?? "–")")
+                            .font(.system(size: 39, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(onSurfacePrimary)
+                            .minimumScaleFactor(0.8)
+                            .lineLimit(1)
+                    }
+                    if let clock = footballLiveClockText(match) {
+                        Text(clock)
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(isLive ? Color.red : onSurfaceSecondary)
+                    }
+                    if let kickoff = FootballLiveDateFormatter.string(
+                        from: match.kickoffAt,
+                        pattern: "yyyy-MM-dd HH:mm",
+                        timeZone: .autoupdatingCurrent
+                    ) {
+                        Text(kickoff)
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(onSurfaceTertiary)
+                            .multilineTextAlignment(.center)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                team(match.awayTeam)
+            }
+
+            if let venue = match.venueName, !venue.isEmpty {
+                HStack(spacing: 5) {
+                    Image(systemName: "mappin.and.ellipse")
+                    Text([venue, match.venueCity].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .font(.caption2)
+                .foregroundStyle(onSurfaceFaint)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 20)
+        .background {
+            if isLightSurface {
+                if isFullBleed {
+                    // 详情页由固定头统一绘制背景（状态栏 + 比分头 + 紧凑条共用一层），
+                    // 这里保持透明，避免两层渐变在状态栏与比分卡之间产生接缝。
+                    Color.clear
+                } else {
+                    ZStack {
+                        LinearGradient(colors: [STVTheme.bg, STVTheme.surface], startPoint: .top, endPoint: .bottom)
+                        if isLive {
+                            LinearGradient(
+                                colors: [Color.red.opacity(0.08), .clear],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        } else {
+                            FootballWarmTopGlow()
+                        }
+                    }
+                }
+            } else {
+                stadiumBackdrop
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: isFullBleed ? 0 : 26, style: .continuous))
+        .overlay {
+            if !isFullBleed {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+            }
+        }
+        .shadow(
+            color: Color.black.opacity(isFullBleed ? 0 : 0.13),
+            radius: isFullBleed ? 0 : 16,
+            x: 0,
+            y: isFullBleed ? 0 : 8
+        )
+        .accessibilityIdentifier(accessibilityID)
+    }
+
+    private func team(_ team: FootballLiveTeam) -> some View {
+        VStack(spacing: 8) {
+            FootballLogoView(
+                url: team.logoURL,
+                size: 58,
+                placeholderColor: isLightSurface ? Color.primary.opacity(0.3) : Color.white.opacity(0.55)
+            )
+            VStack(spacing: 2) {
+                Text(team.displayName)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(onSurfacePrimary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+                if let english = team.displayEnglishName {
+                    Text(english)
+                        .font(.system(size: 10))
+                        .foregroundStyle(onSurfaceTertiary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var stadiumBackdrop: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.025, green: 0.075, blue: 0.16),
+                        Color(red: 0.045, green: 0.13, blue: 0.23),
+                        Color(red: 0.025, green: 0.085, blue: 0.15)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                RadialGradient(
+                    colors: [Color.blue.opacity(0.28), .clear],
+                    center: .center,
+                    startRadius: 8,
+                    endRadius: max(width * 0.58, 180)
+                )
+                .frame(width: width * 1.25, height: height * 1.2)
+                .position(x: width * 0.5, y: height * 0.18)
+                Ellipse()
+                    .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                    .frame(width: width * 1.42, height: height * 0.86)
+                    .position(x: width * 0.5, y: height * 0.17)
+                Ellipse()
+                    .stroke(Color.white.opacity(0.07), lineWidth: 1)
+                    .frame(width: width * 1.12, height: height * 0.68)
+                    .position(x: width * 0.5, y: height * 0.2)
+                HStack(spacing: 18) {
+                    ForEach(0..<9, id: \.self) { _ in
+                        Circle()
+                            .fill(Color.white.opacity(0.8))
+                            .frame(width: 2.5, height: 2.5)
+                            .shadow(color: .white.opacity(0.85), radius: 5)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, 9)
+                VStack {
+                    Spacer()
+                    LinearGradient(
+                        colors: [.clear, Color.green.opacity(0.13), Color.green.opacity(0.24)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: height * 0.34)
+                }
+                Rectangle()
+                    .fill(Color.white.opacity(0.10))
+                    .frame(height: 0.7)
+                    .position(x: width * 0.5, y: height * 0.83)
+            }
+            .frame(width: width, height: height)
+            .clipped()
+        }
+    }
+}
+
+private struct FootballLiveLineSelectionView: View {
+    let match: FootballLiveMatch
+    let source: FootballLivePluginBridge.Source
+    let matchDetail: FootballLiveMatchDetail?
+    @Environment(\.appNavigationPath) private var appNavigationPath
+    @State private var selectedLineID: String?
+    @State private var isStartingPlayback = false
+
+    private var selectedLine: HGPlayLine? {
+        source.detail.lines.first { $0.id == selectedLineID }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button {
+                    if !appNavigationPath.wrappedValue.isEmpty {
+                        appNavigationPath.wrappedValue.removeLast()
+                    }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 40, height: 40)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.07)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("返回比赛详情")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("选择直播线路").font(.headline)
+                    Text("确认信号源后开始播放").font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.ultraThinMaterial)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    matchSummary
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("可用线路").font(.headline)
+                            Spacer()
+                            Text("\(source.detail.lines.count) 条")
+                                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                        if source.detail.lines.isEmpty {
+                            VStack(spacing: 9) {
+                                Image(systemName: "antenna.radiowaves.left.and.right.slash")
+                                    .font(.system(size: 30))
+                                    .foregroundStyle(.tertiary)
+                                Text("暂无可用直播线路")
+                                    .font(.subheadline.weight(.semibold))
+                                Text("返回比赛详情刷新线路，或稍后重试")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 30)
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                        } else {
+                            ForEach(source.detail.lines, id: \.id) { line in
+                                Button {
+                                    selectedLineID = line.id
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: selectedLineID == line.id ? "checkmark.circle.fill" : "circle")
+                                            .font(.system(size: 25, weight: .medium))
+                                            .foregroundStyle(selectedLineID == line.id ? Color.accentColor : Color.secondary)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(line.name)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                                .truncationMode(.tail)
+                                        }
+                                        Spacer()
+                                        if selectedLineID == line.id {
+                                            Text("已选择")
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(Color.accentColor)
+                                        }
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 15)
+                                    .background {
+                                        RoundedRectangle(cornerRadius: 17, style: .continuous)
+                                            .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                                            .overlay {
+                                                if selectedLineID == line.id {
+                                                    RoundedRectangle(cornerRadius: 17, style: .continuous)
+                                                        .fill(Color.accentColor.opacity(0.075))
+                                                }
+                                            }
+                                    }
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 17, style: .continuous)
+                                            .strokeBorder(
+                                                selectedLineID == line.id ? Color.accentColor : Color.primary.opacity(0.055),
+                                                lineWidth: selectedLineID == line.id ? 1.5 : 1
+                                            )
+                                    }
+                                }
+                                .buttonStyle(PressScale(scale: 0.985))
+                                .accessibilityIdentifier("football.selectLine.\(line.id)")
+                                .accessibilityValue(selectedLineID == line.id ? "已选择" : "未选择")
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+                .padding(.bottom, 20)
+            }
+            .background(Color(uiColor: .systemGroupedBackground))
+
+            VStack(spacing: 8) {
+                Button {
+                    guard let line = selectedLine, !isStartingPlayback else { return }
+                    isStartingPlayback = true
+                    PlayLinePrefs.set(line.id, for: source.series)
+                    // Replace the temporary line-picker route with the player route.
+                    // The shared player's back action then returns directly to match detail.
+                    appNavigationPath.wrappedValue.removeLast()
+                    appNavigationPath.wrappedValue.append(Route.footballPlay(source.series, 0, match, matchDetail))
+                } label: {
+                    HStack(spacing: 8) {
+                        if isStartingPlayback { ProgressView().tint(.white) }
+                        Text("进入播放")
+                        Image(systemName: "play.fill").font(.caption)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(selectedLine == nil ? Color.secondary.opacity(0.45) : Color.accentColor,
+                                in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                }
+                .buttonStyle(PressScale(scale: 0.98))
+                .disabled(selectedLine == nil || isStartingPlayback)
+                .accessibilityIdentifier("football.confirmPlay")
+                Text("播放将使用应用现有播放器")
+                    .font(.caption2).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 12)
+            .background {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .ignoresSafeArea(edges: .bottom)
+            }
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .toolbar(.hidden, for: .navigationBar)
+        .onAppear {
+            if selectedLineID == nil {
+                let preferred = PlayLinePrefs.preferred(source.series)
+                selectedLineID = source.detail.lines.first {
+                    $0.id == preferred || $0.name == preferred
+                }?.id ?? source.detail.lines.first?.id
+            }
+        }
+        .accessibilityIdentifier("football.lineSelection")
+    }
+
+    private var matchSummary: some View {
+        FootballMatchScoreHero(match: match, accessibilityID: "football.lineSelection.matchSummary")
+    }
+
+}
+
+private struct FootballLiveLineSelectionUnavailableView: View {
+    let match: FootballLiveMatch
+    @Environment(\.appNavigationPath) private var appNavigationPath
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "antenna.radiowaves.left.and.right.slash")
+                .font(.largeTitle).foregroundStyle(.secondary)
+            Text("线路数据已失效").font(.headline)
+            Text("请返回比赛详情重新获取线路")
+                .font(.footnote).foregroundStyle(.secondary)
+            Button("返回比赛详情") {
+                if !appNavigationPath.wrappedValue.isEmpty {
+                    appNavigationPath.wrappedValue.removeLast()
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .toolbar(.hidden, for: .navigationBar)
+        .accessibilityIdentifier("football.lineSelectionUnavailable")
+    }
+}
+
+private enum FootballDetailTab: String, CaseIterable {
+    case live = "直播"
+    case overview = "概览"
+    case events = "事件"
+    case lineup = "阵容"
+    case statistics = "数据"
+    case commentary = "文字直播"
+}
+
+private struct FootballDetailHeaderHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
+@MainActor
+struct FootballMatchDetailView: View {
+    let match: FootballLiveMatch
+    @ObservedObject var store: FootballLiveStore
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var pluginStore = PluginStore.shared
+    @State private var liveProviderSources: [FootballLivePluginBridge.Source] = []
+    @State private var liveSourceLoading = false
+    @State private var liveSourceRequestID: UUID?
+    /// 当前线路加载任务；刷新、切换页面或离场时显式取消，避免旧 Provider 请求继续占用资源。
+    @State private var liveSourceLoadTask: Task<Void, Never>?
+    @State private var liveSourceError: String?
+    @State private var selectedDetailTab: FootballDetailTab = .overview
+    @State private var isScoreHeaderCompact = false
+    /// 点击线路后在吸顶头下方内嵌播放的线路；非空即展开 16:9 播放器。
+    @State private var inlineLine: HGPlayLine?
+    /// 当前内嵌线路所属的 Provider；与线路一起决定播放内核与选中态。
+    @State private var inlineSource: FootballLivePluginBridge.Source?
+    /// PiP 恢复时还原进入 PiP 前的内嵌/全屏呈现形态。
+    @State private var restoreFullscreen = false
+    @State private var restoreFullscreenLocked = true
+    /// 一次滑动手势只切换一个 Tab，避免连续触发。
+    @State private var didSwipeDetailTab = false
+    @State private var detailHeaderExpandedHeight: CGFloat = 220
+    @Environment(\.appNavigationPath) private var appNavigationPath
+
+    init(match: FootballLiveMatch, store: FootballLiveStore) {
+        self.match = match
+        self.store = store
+        let restored = FootballPiPSessionOwner.shared.selection(for: match.id)
+        _inlineLine = State(initialValue: restored?.line)
+        _inlineSource = State(initialValue: restored?.source)
+        _restoreFullscreen = State(initialValue: restored?.fullscreen ?? false)
+        _restoreFullscreenLocked = State(initialValue: restored?.fullscreenLocked ?? true)
+    }
+
+    private var currentMatch: FootballLiveMatch { store.match(id: match.id) ?? match }
+    private var detail: FootballLiveMatchDetail? { store.matchDetails[currentMatch.providerEventID] }
+    private var isLiveMatch: Bool {
+        [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // 比分卡 + Tab 条固定在顶部，不参与下拉刷新；只有下方详细内容下拉刷新。
+            detailPinnedHeader
+
+            ScrollView {
+                matchDataPanel
+                    .padding(.bottom, 28)
+                    .compatScrollContent()
+            }
+            .accessibilityIdentifier("football.detail.scrollView")
+            // 上滑收起比分卡；下滑恢复由下面的手势处理。
+            .compatOnScrolled(threshold: 16) { scrolled in
+                if scrolled { setScoreHeaderCompact(true) }
+            }
+            // 横向滑动切换 Tab；纵向滑动：上滑收起、下滑恢复。
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 10)
+                    .onChanged { value in
+                        let dx = abs(value.translation.width)
+                        let dy = abs(value.translation.height)
+                        if dy > dx, dy > 10 {
+                            if value.translation.height < -8 {
+                                setScoreHeaderCompact(true)
+                            } else if value.translation.height > 12 {
+                                setScoreHeaderCompact(false)
+                            }
+                            return
+                        }
+                        guard dx > 44, dx > dy * 1.4, !didSwipeDetailTab else { return }
+                        didSwipeDetailTab = true
+                        DS.tick()
+                        shiftDetailTab(value.translation.width < 0 ? 1 : -1)
+                        // 手势若未收到 onEnded（被取消或视图重建），兜底复位，避免之后无法再切 Tab。
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 600_000_000)
+                            didSwipeDetailTab = false
+                        }
+                    }
+                    .onEnded { _ in
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 140_000_000)
+                            didSwipeDetailTab = false
+                        }
+                    }
+            )
+            .scrollIndicators(.hidden)
+            .refreshable {
+                await refreshCurrentTab()
+            }
+        }
+        // 全页统一白底；顶部再铺一层渐变，保证状态栏区域不会露出白块。
+        .background(alignment: .top) {
+            ZStack(alignment: .top) {
+                STVTheme.surface
+                LinearGradient(colors: [STVTheme.bg, STVTheme.surface], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 180)
+            }
+            .ignoresSafeArea(edges: .top)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .onDisappear {
+            cancelLiveSourceRequest()
+            store.cancelDetail(eventID: currentMatch.providerEventID)
+        }
+        .onChange(of: scenePhase) {
+            if $0 != .active {
+                cancelLiveSourceRequest()
+            } else if let restored = FootballPiPSessionOwner.shared.selection(for: match.id) {
+                // If the same detail view survived backgrounding, refresh its presentation
+                // from the retained PiP session instead of relying on route reconstruction.
+                inlineLine = restored.line
+                inlineSource = restored.source
+                restoreFullscreen = restored.fullscreen
+                restoreFullscreenLocked = restored.fullscreenLocked
+            }
+        }
+        // 线路被刷新后若当前内嵌线路已不存在（或比赛已完赛），关闭播放器，避免残留无效播放。
+        .compatOnChange(of: liveLineSignature) { _ in
+            guard let line = inlineLine, let source = inlineSource else { return }
+            if !liveLineSignature.contains("\(source.pluginID)#\(line.id)") {
+                closeInlinePlayer()
+            }
+        }
+        .compatOnChange(of: currentMatch.state) { state in
+            if state == .finished { closeInlinePlayer() }
+        }
+        .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(scenePhase == .active)") {
+            async let initialDetail: Void = loadDetail(force: false)
+            async let initialMatch: Void = refreshCurrentMatch()
+            _ = await (initialDetail, initialMatch)
+            while !Task.isCancelled, scenePhase == .active,
+                  let interval = FootballLiveScheduler.detailRefreshInterval(for: currentMatch.state) {
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                } catch {
+                    break
+                }
+                guard !Task.isCancelled else { break }
+                // 详情/事件/文字直播自动更新，同时刷新比分头，保持与首页比分和进行时间一致。
+                async let detailRefresh: Void = loadDetail(force: true)
+                async let matchRefresh: Void = refreshCurrentMatch()
+                _ = await (detailRefresh, matchRefresh)
+            }
+        }
+        .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(currentMatch.kickoffAt?.timeIntervalSince1970 ?? -1):\(scenePhase == .active)") {
+            guard scenePhase == .active else { return }
+            await loadLiveSources()
+            guard !Task.isCancelled,
+                  case .notStarted = FootballLiveSourceRequestPolicy.availability(for: currentMatch),
+                  let kickoff = currentMatch.kickoffAt else { return }
+            let delay = kickoff.addingTimeInterval(-FootballLiveSourceRequestPolicy.leadTime).timeIntervalSinceNow
+            guard delay > 0 else { return }
+            do {
+                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, scenePhase == .active else { return }
+            await loadLiveSources()
+        }
+    }
+
+    /// 当前唯一赛事直播插件；线路提供方由插件内部聚合，不再由 App 单独管理。
+    private var configuredLiveProviders: [InstalledPlugin] {
+        guard let plugin = PluginStore.snapshot(FootballLivePluginBridge.pluginID),
+              plugin.enabled,
+              FootballLiveProviderCapability.isCompatible(plugin) else { return [] }
+        return [plugin]
+    }
+
+    /// 调试用模拟线路作为一个独立 Provider，与真实 Provider 共用列表和播放器逻辑。
+    private var mockLiveSource: FootballLivePluginBridge.Source? {
+        guard FootballLiveMockLines.isEnabled, currentMatch.state != .finished else { return nil }
+        return FootballLiveMockLines.source(for: currentMatch)
+    }
+
+    /// 当前详情页实际展示的直播源：模拟源优先，否则使用已启用 Provider 的缓存/请求结果。
+    private var effectiveLiveSources: [FootballLivePluginBridge.Source] {
+        if let mockLiveSource { return [mockLiveSource] }
+        guard !configuredLiveProviders.isEmpty,
+              liveSourceAvailability == .allowed || liveSourceAvailability == .notStarted else { return [] }
+        let enabled = Set(configuredLiveProviders.map(\.id))
+        return liveProviderSources.filter { enabled.contains($0.pluginID) }
+    }
+
+    private var liveSourceAvailability: FootballLiveSourceRequestAvailability {
+        // 已完赛的比赛不再提供直播线路，避免点开已结束的直播信号。
+        if currentMatch.state == .finished { return .postMatchExpired }
+        return FootballLiveSourceRequestPolicy.availability(for: currentMatch)
+    }
+
+    /// 当前可用的直播线路：汇总所有 Provider，供「N 条线路」标签使用。
+    private var availableLiveLines: [HGPlayLine] {
+        effectiveLiveSources.flatMap { $0.detail.lines }
+    }
+
+    /// 线路刷新后用于判断当前内嵌线路是否仍存在（Provider ID + 线路 ID）。
+    private var liveLineSignature: [String] {
+        effectiveLiveSources.flatMap { source in
+            source.detail.lines.map { "\(source.pluginID)#\($0.id)" }
+        }
+    }
+
+    private func providerDisplayName(_ source: FootballLivePluginBridge.Source) -> String {
+        if source.pluginID == FootballLiveMockLines.pluginID { return "模拟直播源" }
+        return pluginStore.plugins.first(where: { $0.id == source.pluginID })?.manifest.name ?? source.pluginID
+    }
+
+    private var liveSourceSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // 直播区不再放独立刷新按钮，下拉详细内容即可刷新；长按线路数量胶囊可切换调试模拟线路。
+            if !availableLiveLines.isEmpty {
+                liveLineCountPill
+                    .simultaneousGesture(
+                        LongPressGesture(minimumDuration: 1.2)
+                            .onEnded { _ in toggleMockLiveLines() }
+                    )
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
+            }
+
+            if !effectiveLiveSources.isEmpty {
+                liveProviderGroups
+                if let liveSourceError {
+                    Text(liveSourceError)
+                        .font(.caption2)
+                        .foregroundStyle(STVTheme.tertiary)
+                        .padding(.bottom, 15)
+                }
+            } else if liveSourceAvailability == .postMatchExpired {
+                liveEmptyState(
+                    icon: currentMatch.state == .finished ? "flag.checkered" : "clock",
+                    title: currentMatch.state == .finished ? "比赛已结束" : "直播线路已停止更新",
+                    message: currentMatch.state == .finished
+                        ? "已完赛的比赛不再提供直播线路\n可继续查看比赛数据与事件"
+                        : "比赛结束 1 小时后不再请求线路"
+                )
+            } else if liveSourceAvailability == .notPlayable {
+                liveEmptyState(
+                    icon: "xmark.circle",
+                    title: currentMatch.state == .cancelled ? "比赛已取消" : "比赛已延期",
+                    message: "本场比赛不提供直播线路\n可继续查看比赛数据与事件"
+                )
+            } else if liveSourceAvailability == .kickoffUnknown {
+                liveEmptyState(
+                    icon: "info.circle",
+                    title: "开赛时间待确认",
+                    message: "确认开赛时间后会自动加载线路"
+                )
+            } else if configuredLiveProviders.isEmpty && mockLiveSource == nil {
+                liveEmptyState(
+                    icon: "puzzlepiece.extension",
+                    title: "尚未添加直播源",
+                    message: "请先在插件中心安装并启用赛事直播插件"
+                )
+            } else if liveSourceLoading {
+                liveLoadingRow
+            } else if let liveSourceError {
+                Text(liveSourceError)
+                    .font(.footnote)
+                    .foregroundStyle(STVTheme.secondary)
+                    .padding(.bottom, 15)
+            } else if liveSourceAvailability == .notStarted {
+                manualLiveLoadRow
+            } else {
+                liveEmptyState(
+                    icon: "antenna.radiowaves.left.and.right.slash",
+                    title: "暂无可用直播线路",
+                    message: "下拉刷新重试"
+                )
+            }
+        }
+        .accessibilityIdentifier("football.liveSourcePanel")
+    }
+
+    /// 按 Provider 分组展示线路，保留每个 Provider 的名称与失败隔离。
+    private var liveProviderGroups: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(effectiveLiveSources) { source in
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 6) {
+                        Text(providerDisplayName(source))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(STVTheme.secondary)
+                        if source.pluginID == FootballLiveMockLines.pluginID {
+                            Text("模拟")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(STVTheme.onAccent)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(STVTheme.accentWarm, in: Capsule())
+                        }
+                    }
+                    liveLinesList(source: source)
+                }
+            }
+        }
+    }
+
+    private var liveLineCountPill: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "dot.radiowaves.left.and.right")
+                .font(.system(size: 11, weight: .semibold))
+            Text(FootballLiveMockLines.isEnabled
+                 ? "\(availableLiveLines.count) 条线路 · 模拟"
+                 : "\(availableLiveLines.count) 条线路")
+                .font(.system(size: 11, weight: .semibold))
+        }
+        .foregroundStyle(STVTheme.accent)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(STVTheme.accentSoft, in: Capsule())
+        .accessibilityIdentifier("football.liveLineCount")
+        .accessibilityLabel("\(availableLiveLines.count) 条线路")
+    }
+
+    /// 无线路/不可用时的空状态：图标 + 标题 + 说明，填充直播区的视觉空白。
+    private func liveEmptyState(icon: String, title: String, message: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 26))
+                .foregroundStyle(STVTheme.tertiary)
+                .padding(.bottom, 2)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(STVTheme.text)
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(STVTheme.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 22)
+        .background(STVTheme.glass, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(STVTheme.glassBorder, lineWidth: 0.6)
+        }
+        .padding(.bottom, 15)
+        .accessibilityIdentifier("football.liveEmptyState")
+        // 无线路时保留隐藏调试入口：长按空状态开启/关闭模拟线路。
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 1.2)
+                .onEnded { _ in toggleMockLiveLines() }
+        )
+    }
+
+    /// Provider 匹配出的直播线路（国内线路1、国内线路2…），点击直接在详情页内嵌播放。
+    /// 线路卡使用轻量独立底色；只调整直播卡片，不触碰比分头与原有 Tab 导航样式。
+    private func liveLinesList(source: FootballLivePluginBridge.Source) -> some View {
+        VStack(spacing: 10) {
+            ForEach(source.detail.lines) { line in
+                let isActive = inlineSource?.pluginID == source.pluginID && inlineLine?.id == line.id
+                Button {
+                    playLiveLine(line, source: source)
+                } label: {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .fill(isActive ? STVTheme.accent.opacity(0.12) : STVTheme.accent)
+                                .frame(width: 38, height: 38)
+                            Image(systemName: isActive ? "waveform" : "play.fill")
+                                .font(.system(size: isActive ? 17 : 13, weight: .bold))
+                                .foregroundStyle(isActive ? STVTheme.accent : .white)
+                                .offset(x: isActive ? 0 : 1)
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(line.name.isEmpty ? "直播线路" : line.name)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(STVTheme.text)
+                                .lineLimit(1)
+                            HStack(spacing: 5) {
+                                if isActive {
+                                    FootballLivePulseDot(size: 5)
+                                }
+                                Text(isActive ? "正在内嵌播放" : "点击直接播放")
+                                    .font(.system(size: 11, weight: isActive ? .semibold : .regular))
+                                    .foregroundStyle(isActive ? STVTheme.accent : STVTheme.tertiary)
+                            }
+                        }
+                        Spacer(minLength: 6)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(isActive ? STVTheme.accent.opacity(0.8) : STVTheme.tertiary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 13)
+                    .frame(minHeight: 72)
+                    .background {
+                        RoundedRectangle(cornerRadius: 17, style: .continuous)
+                            .fill(isActive ? STVTheme.accentSoft : STVTheme.surface)
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 17, style: .continuous)
+                            .strokeBorder(
+                                isActive ? STVTheme.accent.opacity(0.42) : STVTheme.hairline,
+                                lineWidth: isActive ? 1 : 0.7
+                            )
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+                }
+                .buttonStyle(PressScale(scale: 0.985))
+                .accessibilityIdentifier("football.liveLine.\(line.id)")
+            }
+        }
+        .padding(.bottom, 15)
+    }
+
+    private func playLiveLine(_ line: HGPlayLine, source: FootballLivePluginBridge.Source) {
+        guard !didSwipeDetailTab,
+              ![.finished, .cancelled, .postponed].contains(currentMatch.state) else { return }
+        guard !line.episodes.isEmpty else { return }
+        PlayLinePrefs.set(line.id, for: source.series)
+        Catalog.primeDetail(source.detail, for: source.series)
+        withAnimation(DS.select) {
+            inlineSource = source
+            inlineLine = line
+            isScoreHeaderCompact = true
+        }
+    }
+
+    private func closeInlinePlayer() {
+        guard inlineLine != nil || inlineSource != nil else { return }
+        withAnimation(DS.select) {
+            inlineLine = nil
+            inlineSource = nil
+        }
+    }
+
+    /// 统一收紧/恢复比分卡；播放器打开期间只允许收起，恢复必须等播放器关闭。
+    private func setScoreHeaderCompact(_ compact: Bool) {
+        guard compact || inlineLine == nil else { return }
+        guard compact != isScoreHeaderCompact else { return }
+        withAnimation(DS.select) { isScoreHeaderCompact = compact }
+    }
+
+    /// 隐藏调试开关：长按刷新按钮切换模拟线路，用于没有真实直播源时验证 3 条线路与播放。
+    private func toggleMockLiveLines() {
+        closeInlinePlayer()
+        FootballLiveMockLines.isEnabled.toggle()
+        Task { await loadLiveSources(force: true, manual: true) }
+    }
+
+    /// 未开赛时允许手动加载线路，不再等待开赛前 2 小时。
+    private var manualLiveLoadRow: some View {
+        Button {
+            Task { await loadLiveSources(force: true, manual: true) }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "arrow.down.circle")
+                Text("加载直播线路")
+                Spacer()
+                Text("未开赛可手动加载")
+                    .font(.caption2)
+                    .foregroundStyle(STVTheme.tertiary)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(STVTheme.accent)
+            .padding(.bottom, 15)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(liveSourceLoading)
+        .accessibilityIdentifier("football.manualLoadLines")
+        // 未开赛手动加载入口也保留隐藏调试开关。
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 1.2)
+                .onEnded { _ in toggleMockLiveLines() }
+        )
+    }
+
+    private var liveLoadingRow: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+            Text("正在获取直播线路…").font(.footnote).foregroundStyle(STVTheme.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 15)
+    }
+
+
+    private func availableDetailTabs(for detail: FootballLiveMatchDetail) -> [FootballDetailTab] {
+        let hasEvents = detail.events.contains(where: { $0.kind != .other })
+        let hasStatistics = detail.teamStatistics.contains(where: { !$0.statistics.isEmpty })
+        let hasCommentary = detail.commentary.contains {
+            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        let hasFormation = detail.teamStatistics.contains {
+            !($0.formation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        }
+        let hasLineup = !detail.players.isEmpty || hasFormation
+
+        var tabs: [FootballDetailTab] = [.live]
+        // “概览”只承载事件/阵容/文字直播；统计数据已由“数据”Tab 完整展示，避免赛前两个 Tab 内容完全一样。
+        if hasEvents || hasCommentary || hasLineup {
+            tabs.append(.overview)
+        }
+        if hasEvents { tabs.append(.events) }
+        if hasLineup { tabs.append(.lineup) }
+        if hasStatistics { tabs.append(.statistics) }
+        if hasCommentary { tabs.append(.commentary) }
+        return tabs
+    }
+
+    private var matchDataPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 20) {
+                switch detailActiveTab {
+                case .live:
+                    VStack(alignment: .leading, spacing: 14) {
+                        liveSourceSection
+                        if detail == nil {
+                            detailFallbackContent
+                        }
+                    }
+                case .overview:
+                    if let detail { overviewSection(detail) } else { detailFallbackContent }
+                case .events:
+                    if let detail {
+                        eventsSection(detail.events.filter { $0.kind != .other })
+                    } else {
+                        detailFallbackContent
+                    }
+                case .lineup:
+                    if let detail {
+                        playersSection(detail.players, teams: detail.teamStatistics)
+                    } else {
+                        detailFallbackContent
+                    }
+                case .statistics:
+                    if let detail {
+                        statisticsSection(detail.teamStatistics)
+                    } else {
+                        detailFallbackContent
+                    }
+                case .commentary:
+                    if let detail {
+                        commentarySection(detail.commentary.filter {
+                            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        })
+                    } else {
+                        detailFallbackContent
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
+            .accessibilityIdentifier("football.matchDataScroll")
+
+            if let detail {
+                if let attendance = detail.attendance {
+                    Label("现场观众：\(attendance.formatted())", systemImage: "person.2")
+                        .font(.footnote).foregroundStyle(STVTheme.secondary)
+                }
+                if !detail.officials.isEmpty {
+                    Label("裁判：\(detail.officials.joined(separator: "、"))", systemImage: "person.fill")
+                        .font(.footnote).foregroundStyle(STVTheme.secondary)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(STVTheme.surface)
+        .accessibilityIdentifier("football.matchDataPanel")
+    }
+
+    @ViewBuilder
+    private var detailFallbackContent: some View {
+        if store.detailLoadingIDs.contains(currentMatch.providerEventID) {
+            ProgressView("正在加载比赛详情…")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+        } else if let error = store.detailErrors[currentMatch.providerEventID] {
+            VStack(spacing: 10) {
+                Label("详情暂不可用", systemImage: "exclamationmark.triangle")
+                    .font(.headline)
+                    .foregroundStyle(STVTheme.text)
+                Text(error).font(.footnote).foregroundStyle(STVTheme.secondary)
+                Button("重试") { Task { await loadDetail(force: true) } }
+                    .font(.footnote.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 20)
+        } else {
+            emptyDetailCard("暂无比赛数据", subtitle: "正在等待赛事数据")
+        }
+    }
+
+    private func shiftDetailTab(_ offset: Int) {
+        let tabs = detailTabs
+        guard let index = tabs.firstIndex(of: detailActiveTab) else { return }
+        let next = min(max(index + offset, 0), tabs.count - 1)
+        guard next != index else { return }
+        withAnimation(.snappy(duration: 0.2)) {
+            selectedDetailTab = tabs[next]
+        }
+    }
+
+    private func detailTabBar(tabs: [FootballDetailTab], active: FootballDetailTab) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 24) {
+                ForEach(tabs, id: \.self) { tab in
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            selectedDetailTab = tab
+                        }
+                    } label: {
+                        VStack(spacing: 7) {
+                            Text(tab.rawValue)
+                                .font(.subheadline.weight(tab == active ? .bold : .regular))
+                                .foregroundStyle(tab == active ? STVTheme.text : STVTheme.secondary)
+                                .frame(minWidth: 28)
+                            Capsule()
+                                .fill(STVTheme.accent)
+                                .frame(width: 26, height: 2.5)
+                                .opacity(tab == active ? 1 : 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressScale(scale: 0.96))
+                    .accessibilityIdentifier("football.detailTab.\(tab.rawValue)")
+                    .accessibilityAddTraits(tab == active ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(height: detailTabBarHeight)
+        }
+        .accessibilityIdentifier("football.detailTabs")
+    }
+
+    private func emptyDetailCard(_ title: String, subtitle: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: "chart.bar.xaxis").font(.title2).foregroundStyle(STVTheme.tertiary)
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(STVTheme.text)
+            Text(subtitle).font(.caption).foregroundStyle(STVTheme.secondary).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36).padding(.horizontal, 16)
+    }
+
+    /// 串行化线路加载：新的加载会取消上一次，页面离场/后台时也会取消。
+    private func loadLiveSources(force: Bool = false, manual: Bool = false) async {
+        liveSourceLoadTask?.cancel()
+        liveSourceRequestID = nil
+        let task = Task { await performLoadLiveSources(force: force, manual: manual) }
+        liveSourceLoadTask = task
+        await task.value
+    }
+
+    private func performLoadLiveSources(force: Bool = false, manual: Bool = false) async {
+        guard !Task.isCancelled else { return }
+        // 模拟线路优先：包装成独立 Source，与真实 Provider 共用展示和播放逻辑。
+        if FootballLiveMockLines.isEnabled,
+           currentMatch.state != .finished,
+           FootballLiveMockLines.source(for: currentMatch) != nil {
+            liveSourceRequestID = nil
+            liveSourceLoading = false
+            liveSourceError = nil
+            liveProviderSources = []
+            return
+        }
+        switch liveSourceAvailability {
+        case .notStarted:
+            // 自动请求仍按开赛前 2 小时；用户手动加载不受该限制，已有线路也保留。
+            guard manual else { return }
+        case .kickoffUnknown, .postMatchExpired, .notPlayable:
+            liveSourceError = nil
+            liveProviderSources = []
+            return
+        case .allowed:
+            break
+        }
+        guard currentMatch.providerID == "espn" else {
+            liveSourceError = "当前赛事数据源暂不支持直播源匹配"
+            return
+        }
+
+        guard let installed = PluginStore.snapshot(FootballLivePluginBridge.pluginID) else {
+            liveProviderSources = []
+            liveSourceError = "赛事直播插件尚未安装"
+            return
+        }
+        guard installed.enabled else {
+            liveProviderSources = []
+            liveSourceError = "赛事直播插件已在插件中心停用"
+            return
+        }
+        guard FootballLiveProviderCapability.isCompatible(installed) else {
+            liveProviderSources = []
+            liveSourceError = "赛事直播插件版本不兼容，请更新插件"
+            return
+        }
+
+        // 缓存优先：从播放器返回或重新进入详情页时先展示已有线路，不再清空重载。
+        if !force, !manual {
+            let cached = FootballLivePluginBridge.cachedSources(for: currentMatch)
+            if !cached.isEmpty {
+                liveProviderSources = cached
+                for source in cached { Catalog.primeDetail(source.detail, for: source.series) }
+                if cached.allSatisfy({ Date().timeIntervalSince($0.savedAt) < FootballLivePluginBridge.cacheLifetime }) { return }
+            }
+        }
+
+        let requestID = UUID()
+        liveSourceRequestID = requestID
+        liveSourceLoading = true
+        liveSourceError = nil
+        defer {
+            if liveSourceRequestID == requestID {
+                liveSourceRequestID = nil
+                liveSourceLoading = false
+            }
+        }
+
+        let result = await FootballLiveProviderHub.fetchSources(for: currentMatch, forceRefresh: force || manual) { source in
+            guard liveSourceRequestID == requestID else { return }
+            if let index = liveProviderSources.firstIndex(where: { $0.pluginID == source.pluginID }) {
+                liveProviderSources[index] = source
+            } else {
+                liveProviderSources.append(source)
+            }
+            Catalog.primeDetail(source.detail, for: source.series)
+        }
+        guard !Task.isCancelled, liveSourceRequestID == requestID else { return }
+        liveProviderSources = result.sources
+        for source in result.sources {
+            Catalog.primeDetail(source.detail, for: source.series)
+        }
+        liveSourceError = result.errors.isEmpty ? nil : result.errors.joined(separator: "；")
+    }
+
+    private func cancelLiveSourceRequest() {
+        liveSourceLoadTask?.cancel()
+        liveSourceLoadTask = nil
+        liveSourceRequestID = nil
+        liveSourceLoading = false
+        FootballLivePluginBridge.invalidatePendingRequest(for: currentMatch)
+    }
+
+    private var scoreHeader: some View {
+        expandedScoreHeader
+    }
+
+    private var detailTabBarHeight: CGFloat { 46 }
+
+    private var detailTabs: [FootballDetailTab] {
+        detail.map { availableDetailTabs(for: $0) } ?? [.live]
+    }
+
+    private var detailActiveTab: FootballDetailTab {
+        detailTabs.contains(selectedDetailTab) ? selectedDetailTab : (detailTabs.first ?? .live)
+    }
+
+    /// 固定在顶部的比分卡：展开时平铺整个顶部，滚过卡片后收缩为紧凑比分条。
+    @ViewBuilder
+    private var detailPinnedHeader: some View {
+        VStack(spacing: 0) {
+            ZStack(alignment: .top) {
+                // 展开态与紧凑态常驻同一容器，用透明度 + 轻微缩放做过渡，避免由大变小瞬间替换。
+                scoreHeader
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: FootballDetailHeaderHeightKey.self,
+                                value: proxy.size.height
+                            )
+                        }
+                    }
+                    .opacity(isScoreHeaderCompact ? 0 : 1)
+                    .scaleEffect(isScoreHeaderCompact ? 0.94 : 1, anchor: .top)
+                    .allowsHitTesting(!isScoreHeaderCompact)
+                    .accessibilityHidden(isScoreHeaderCompact)
+
+                compactDetailBar
+                    .opacity(isScoreHeaderCompact ? 1 : 0)
+                    .offset(y: isScoreHeaderCompact ? 0 : -8)
+                    .allowsHitTesting(isScoreHeaderCompact)
+                    .accessibilityHidden(!isScoreHeaderCompact)
+            }
+            .frame(
+                height: isScoreHeaderCompact ? 58 : max(detailHeaderExpandedHeight, 120),
+                alignment: .top
+            )
+            .clipped()
+
+            if let line = inlineLine,
+               let source = inlineSource {
+                FootballInlineLivePlayer(
+                    match: currentMatch,
+                    source: source,
+                    line: line,
+                    restoreFullscreen: restoreFullscreen,
+                    restoreFullscreenLocked: restoreFullscreenLocked,
+                    onClose: {
+                        withAnimation(DS.select) {
+                            inlineLine = nil
+                            inlineSource = nil
+                        }
+                    }
+                )
+                .id("\(source.pluginID)#\(line.id)")
+            }
+
+            // 播放器位于比分卡下方、Tab 条上方；Tab 条始终贴着内容区顶部。
+            detailPinnedTabBar
+        }
+        .background(alignment: .top) {
+            // 与比分头使用同一条浅灰→白渐变 + 暖色顶光，状态栏、紧凑比分条因此连成一体。
+            ZStack {
+                LinearGradient(colors: [STVTheme.bg, STVTheme.surface], startPoint: .top, endPoint: .bottom)
+                if isLiveMatch {
+                    LinearGradient(
+                        colors: [Color.red.opacity(0.08), .clear],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                } else {
+                    FootballWarmTopGlow()
+                }
+            }
+            .ignoresSafeArea(edges: .top)
+        }
+        .animation(DS.select, value: isScoreHeaderCompact)
+        .onPreferenceChange(FootballDetailHeaderHeightKey.self) { height in
+            guard height > 0, abs(height - detailHeaderExpandedHeight) > 0.5 else { return }
+            detailHeaderExpandedHeight = height
+        }
+    }
+
+    private var detailPinnedTabBar: some View {
+        detailTabBar(tabs: detailTabs, active: detailActiveTab)
+            .frame(height: detailTabBarHeight)
+            // 透明背景，让固定头的统一渐变贯穿状态栏、比分卡与选项卡。
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(STVTheme.hairline)
+                    .frame(height: 0.5)
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(STVTheme.hairline)
+                    .frame(height: 0.5)
+            }
+    }
+
+    /// 上滑后固定在顶部的紧凑比分条，与展开态在同一容器内交叉淡入。
+    private var compactDetailBar: some View {
+        HStack(spacing: 10) {
+            detailBackButton(iconColor: STVTheme.text, accessibilityID: "football.detail.backCompact", size: 32)
+            compactScoreHeader
+                .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 58)
+        .contentShape(Rectangle())
+    }
+
+    private func detailBackButton(iconColor: Color, accessibilityID: String, size: CGFloat = 36) -> some View {
+        Button {
+            appNavigationPath.wrappedValue = NavigationPath()
+        } label: {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(iconColor)
+                .frame(width: size, height: size)
+                .liquidGlass(Circle(), interactive: true)
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressScale(scale: 0.94))
+        .accessibilityLabel("返回赛事首页")
+        .accessibilityIdentifier(accessibilityID)
+    }
+
+    private var compactScoreHeader: some View {
+        HStack(spacing: 8) {
+            FootballLogoView(url: currentMatch.homeTeam.logoURL, size: 26)
+            compactTeamName(currentMatch.homeTeam, isAway: false)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            compactScore
+            compactTeamName(currentMatch.awayTeam, isAway: true)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            FootballLogoView(url: currentMatch.awayTeam.logoURL, size: 26)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("football.scoreHeader.compact")
+    }
+
+    /// 紧凑比分条中央的比分与比赛时间。
+    private var compactScore: some View {
+        VStack(spacing: 2) {
+            Text(currentMatch.state == .scheduled
+                 ? "VS"
+                 : "\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
+                .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(STVTheme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            HStack(spacing: 4) {
+                if [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) {
+                    FootballLivePulseDot(size: 5)
+                }
+                Text(currentMatch.displayClock ?? statusName(currentMatch.state))
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(isLiveMatch ? Color.red : STVTheme.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .layoutPriority(1)
+    }
+
+    /// 紧凑比分条里的球队：中文主名 + 下方小字英文原名，主队在前、客队在后。
+    @ViewBuilder
+    private func compactTeamName(_ team: FootballLiveTeam, isAway: Bool) -> some View {
+        VStack(alignment: isAway ? .trailing : .leading, spacing: 0) {
+            Text(team.displayName)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(STVTheme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            if let english = team.displayEnglishName {
+                Text(english)
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(STVTheme.tertiary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+        }
+    }
+
+    private var expandedScoreHeader: some View {
+        FootballMatchScoreHero(
+            match: currentMatch,
+            leadingInset: 38,
+            isFullBleed: true,
+            isLightSurface: true
+        )
+        .overlay(alignment: .topLeading) {
+            detailBackButton(iconColor: STVTheme.text, accessibilityID: "football.detail.back")
+                .padding(.leading, 16)
+                .padding(.top, 14)
+        }
+    }
+
+    private func overviewSection(_ detail: FootballLiveMatchDetail) -> some View {
+        let events = Array(detail.events.filter { $0.kind != .other }.prefix(4))
+        let hasLineup = !detail.players.isEmpty || detail.teamStatistics.contains {
+            !($0.formation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        }
+
+        return VStack(alignment: .leading, spacing: 16) {
+            overviewSummary(detail)
+            if !events.isEmpty {
+                eventsSection(events)
+            }
+            if events.isEmpty && hasLineup {
+                playersSection(detail.players, teams: detail.teamStatistics)
+            }
+            if events.isEmpty && !hasLineup {
+                commentarySection(detail.commentary.filter {
+                    !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }.prefix(6).map { $0 })
+            }
+        }
+    }
+
+    /// 概览首屏摘要：双方前三项技术统计，用细线分栏平铺，避免首屏大片留白。
+    @ViewBuilder
+    private func overviewSummary(_ detail: FootballLiveMatchDetail) -> some View {
+        let home = detail.teamStatistics.first { $0.teamID == currentMatch.homeTeam.id }?.statistics ?? []
+        let away = detail.teamStatistics.first { $0.teamID == currentMatch.awayTeam.id }?.statistics ?? []
+        var seen = Set<String>()
+        let names = (home + away).map(\.name).filter { !$0.isEmpty && seen.insert($0).inserted }
+        let picks = Array(names.prefix(3))
+
+        if !picks.isEmpty {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Text(currentMatch.homeTeam.displayName)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(STVTheme.secondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("比赛摘要")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(STVTheme.tertiary)
+                    Text(currentMatch.awayTeam.displayName)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(STVTheme.secondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .padding(.bottom, 6)
+
+                ForEach(picks, id: \.self) { name in
+                    Hairline()
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(home.first { $0.name == name }?.displayValue ?? "—")
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(STVTheme.accent)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(FootballStatNames.chinese(name))
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(STVTheme.secondary)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Text(away.first { $0.name == name }?.displayValue ?? "—")
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(Color.red)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .padding(.vertical, 9)
+                }
+                Hairline()
+            }
+        }
+    }
+
+    private func eventsSection(_ events: [FootballLiveEvent]) -> some View {
+        // 保留数据层对同一分钟事件的原始顺序；仅按可用比赛秒数排序，
+        // 缺少时间的事件排在末尾并维持原顺序，避免同分钟事件按 ID 被重新洗牌。
+        let sortedEvents = events.enumerated()
+            .filter { $0.element.kind != .other }
+            .sorted { lhs, rhs in
+                switch (lhs.element.elapsedSeconds, rhs.element.elapsedSeconds) {
+                case let (left?, right?) where left != right: return left < right
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: return lhs.offset < rhs.offset
+                }
+            }
+            .map(\.element)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("比赛事件").font(.system(size: 17, weight: .bold)).foregroundStyle(STVTheme.text)
+                    Text("按比赛时间排列 · 主队在左，客队在右")
+                        .font(.caption2)
+                        .foregroundStyle(STVTheme.tertiary)
+                }
+                Spacer()
+                Text("\(sortedEvents.count) 项")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(STVTheme.tertiary)
+            }
+
+            VStack(spacing: 0) {
+                ForEach(Array(sortedEvents.enumerated()), id: \.element.id) { _, event in
+                    HStack(alignment: .center, spacing: 7) {
+                        if event.teamID == currentMatch.homeTeam.id {
+                            eventCard(event, alignment: .trailing, textAlignment: .trailing)
+                            eventTimelineMarker(event)
+                            Color.clear.frame(maxWidth: .infinity)
+                        } else if event.teamID == currentMatch.awayTeam.id {
+                            Color.clear.frame(maxWidth: .infinity)
+                            eventTimelineMarker(event)
+                            eventCard(event, alignment: .leading, textAlignment: .leading)
+                        } else {
+                            // 无法归属主客队的事件采用独立居中布局：时间节点仍落在中轴，
+                            // 事件卡片放在节点下方并横跨内容区，避免被挤到中轴左侧。
+                            VStack(spacing: 6) {
+                                eventTimelineMarker(event)
+                                eventCard(event, alignment: .center, textAlignment: .center)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                    .background(alignment: .center) {
+                        // 仅在可归属主客队的侧向事件行绘制连接线。
+                        // 中立事件的卡片位于时间节点下方，若继续贯穿整行会把轴线画进卡片。
+                        if event.teamID == currentMatch.homeTeam.id ||
+                            event.teamID == currentMatch.awayTeam.id {
+                            Rectangle()
+                                .fill(STVTheme.glassBorder)
+                                .frame(width: 2)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func eventTimelineMarker(_ event: FootballLiveEvent) -> some View {
+        VStack(spacing: 5) {
+            Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—")
+                .font(.caption2.weight(.bold).monospacedDigit())
+                .foregroundStyle(STVTheme.tertiary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 3)
+                .padding(.vertical, 3)
+
+            ZStack {
+                Circle()
+                    .fill(STVTheme.surface)
+                Circle()
+                    .fill(eventColor(event.kind).opacity(0.14))
+                Image(systemName: eventIcon(event.kind))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(eventColor(event.kind))
+            }
+            .frame(width: 30, height: 30)
+            .overlay(Circle().strokeBorder(eventColor(event.kind).opacity(0.32), lineWidth: 1))
+        }
+        .frame(width: 52)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func eventCard(
+        _ event: FootballLiveEvent,
+        alignment: HorizontalAlignment,
+        textAlignment: TextAlignment
+    ) -> some View {
+        VStack(alignment: alignment, spacing: 5) {
+            HStack(spacing: 5) {
+                Text(eventFallback(event.kind))
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(eventColor(event.kind))
+                if let teamID = event.teamID {
+                    Text(teamName(teamID))
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(STVTheme.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            if let detail = eventSubtitle(event) {
+                Text(detail)
+                    .font(.caption2)
+                    .foregroundStyle(STVTheme.secondary)
+                    .multilineTextAlignment(textAlignment)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !event.playerNames.isEmpty {
+                Text(event.playerNames.joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(STVTheme.secondary)
+                    .multilineTextAlignment(textAlignment)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: alignment == .trailing ? .trailing : alignment == .center ? .center : .leading)
+        .padding(.vertical, 4)
+        .padding(.horizontal, 2)
+    }
+
+    private func eventSubtitle(_ event: FootballLiveEvent) -> String? {
+        guard var value = event.description?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty else { return nil }
+
+        let normalized = value.lowercased()
+        let prefixes = [
+            "goal - ", "goal: ", "yellow card - ", "red card - ",
+            "substitution - ", "penalty - "
+        ]
+        for prefix in prefixes where normalized.hasPrefix(prefix) {
+            value = String(value.dropFirst(prefix.count))
+            break
+        }
+
+        let detail = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !detail.isEmpty else { return nil }
+        let key = detail.lowercased()
+        let genericLabels: Set<String> = [
+            "goal", "yellow card", "red card", "substitution",
+            "added time", "stoppage time", "penalty", "penalty kick"
+        ]
+        guard !genericLabels.contains(key) else { return nil }
+
+        switch key {
+        case "header": return "头球"
+        case "own goal": return "乌龙球"
+        case "penalty missed", "missed penalty": return "点球未进"
+        case "penalty scored", "penalty goal": return "点球命中"
+        case "free kick": return "任意球"
+        case "left-footed shot": return "左脚射门"
+        case "right-footed shot": return "右脚射门"
+        default: return detail
+        }
+    }
+
+    private func eventColor(_ kind: FootballLiveEventKind) -> Color {
+        switch kind {
+        case .goal, .ownGoal, .penalty: .green
+        case .yellowCard: .yellow
+        case .redCard: .red
+        case .substitution: .blue
+        case .stoppageTime: .orange
+        case .other: .secondary
+        }
+    }
+
+    private func eventFallback(_ kind: FootballLiveEventKind) -> String {
+        switch kind {
+        case .goal: "进球"
+        case .ownGoal: "乌龙球"
+        case .penalty: "点球"
+        case .yellowCard: "黄牌"
+        case .redCard: "红牌"
+        case .substitution: "换人"
+        case .stoppageTime: "补时"
+        case .other: "比赛事件"
+        }
+    }
+
+    private func commentarySection(_ items: [FootballLiveCommentary]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("文字直播").font(.system(size: 17, weight: .bold)).foregroundStyle(STVTheme.text)
+            ForEach(items.prefix(40)) { item in
+                VStack(spacing: 0) {
+                    Hairline()
+                    HStack(alignment: .top, spacing: 10) {
+                        Text(item.clock ?? " ")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(STVTheme.tertiary)
+                            .frame(width: 46, alignment: .leading)
+                        Text(item.text)
+                            .font(.footnote)
+                            .foregroundStyle(STVTheme.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.vertical, 9)
+                }
+            }
+        }
+    }
+
+    private func statisticsSection(_ teams: [FootballLiveTeamDetail]) -> some View {
+        let homeStats = teams.first { $0.teamID == currentMatch.homeTeam.id }?.statistics ?? []
+        let awayStats = teams.first { $0.teamID == currentMatch.awayTeam.id }?.statistics ?? []
+        var seenNames = Set<String>()
+        let statNames = (homeStats + awayStats).compactMap { stat in
+            seenNames.insert(stat.name).inserted ? stat.name : nil
+        }
+
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("技术统计").font(.system(size: 17, weight: .bold)).foregroundStyle(STVTheme.text)
+            HStack(spacing: 8) {
+                teamStatHeader(currentMatch.homeTeam, isHome: true)
+                Spacer(minLength: 4)
+                teamStatHeader(currentMatch.awayTeam, isHome: false)
+            }
+
+            if statNames.isEmpty {
+                Text("暂无双方可展示的统计数据")
+                    .font(.caption)
+                    .foregroundStyle(STVTheme.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(statNames, id: \.self) { name in
+                        Hairline()
+                        statisticComparisonRow(
+                            name,
+                            home: homeStats.first { $0.name == name },
+                            away: awayStats.first { $0.name == name }
+                        )
+                        .padding(.vertical, 10)
+                    }
+                    Hairline()
+                }
+            }
+        }
+    }
+
+    private func teamStatHeader(_ team: FootballLiveTeam, isHome: Bool) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(isHome ? STVTheme.accent : Color.red)
+                .frame(width: 7, height: 7)
+            Text(team.displayName)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(STVTheme.text)
+                .lineLimit(1)
+        }
+    }
+
+    private func statisticComparisonRow(
+        _ name: String,
+        home: FootballLiveStatistic?,
+        away: FootballLiveStatistic?
+    ) -> some View {
+        let homeValue = home?.displayValue ?? "—"
+        let awayValue = away?.displayValue ?? "—"
+        return VStack(spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(homeValue)
+                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .foregroundStyle(home == nil ? STVTheme.secondary : STVTheme.accent)
+                    .frame(minWidth: 44, alignment: .leading)
+                Spacer(minLength: 3)
+                Text(FootballStatNames.chinese(name))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(STVTheme.secondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .frame(maxWidth: 116)
+                Spacer(minLength: 3)
+                Text(awayValue)
+                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .foregroundStyle(away == nil ? STVTheme.secondary : Color.red)
+                    .frame(minWidth: 44, alignment: .trailing)
+            }
+
+            if let left = home.map({ FootballLiveStatisticValue.number($0.displayValue) }).flatMap({ $0 }),
+               let right = away.map({ FootballLiveStatisticValue.number($0.displayValue) }).flatMap({ $0 }),
+               max(left, right) > 0 {
+                GeometryReader { proxy in
+                    let halfWidth = max(0, (proxy.size.width - 3) * 0.5)
+                    let total = max(left, right)
+                    HStack(spacing: 3) {
+                        HStack {
+                            Spacer(minLength: 0)
+                            Capsule()
+                                .fill(STVTheme.accent.opacity(0.9))
+                                .frame(width: halfWidth * left / total)
+                        }
+                        .frame(width: halfWidth)
+                        HStack {
+                            Capsule()
+                                .fill(Color.red.opacity(0.82))
+                                .frame(width: halfWidth * right / total)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(width: halfWidth)
+                    }
+                }
+                .frame(height: 5)
+                .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func playersSection(_ players: [FootballLivePlayerDetail], teams: [FootballLiveTeamDetail]) -> some View {
+        let homePlayers = players.filter { $0.teamID == currentMatch.homeTeam.id }
+            .sorted { playerStatusRank($0) < playerStatusRank($1) }
+        let awayPlayers = players.filter { $0.teamID == currentMatch.awayTeam.id }
+            .sorted { playerStatusRank($0) < playerStatusRank($1) }
+        let unassigned = players.filter { $0.teamID != currentMatch.homeTeam.id && $0.teamID != currentMatch.awayTeam.id }
+        let homeFormation = teams.first { $0.teamID == currentMatch.homeTeam.id }?.formation
+        let awayFormation = teams.first { $0.teamID == currentMatch.awayTeam.id }?.formation
+        let homeStarters = homePlayers.filter { $0.isStarter == true }
+        let awayStarters = awayPlayers.filter { $0.isStarter == true }
+        let homeUnmapped = homeStarters.filter { !canLocateInFormation($0) }.count
+        let awayUnmapped = awayStarters.filter { !canLocateInFormation($0) }.count
+        let hasFormation = !(homeFormation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ||
+            !(awayFormation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("阵容与球员").font(.system(size: 17, weight: .bold)).foregroundStyle(STVTheme.text)
+
+            if !homeStarters.isEmpty && !awayStarters.isEmpty &&
+                isValidFormation(homeFormation) && isValidFormation(awayFormation) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("首发阵型").font(.subheadline.weight(.semibold)).foregroundStyle(STVTheme.text)
+                        Spacer()
+                        Text("阵型及位置以 ESPN 返回数据为准")
+                            .font(.caption2).foregroundStyle(STVTheme.tertiary)
+                    }
+                    formationPitch(
+                        homePlayers: homeStarters,
+                        awayPlayers: awayStarters,
+                        homeFormation: homeFormation,
+                        awayFormation: awayFormation
+                    )
+                    if homeUnmapped + awayUnmapped > 0 {
+                        Label("有\(homeUnmapped + awayUnmapped) 名首发球员的位置暂缺，未在球场图中定位；完整名单仍保留在下方。", systemImage: "info.circle")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else if !homeStarters.isEmpty || !awayStarters.isEmpty || hasFormation {
+                let homeHasStarters = !homeStarters.isEmpty
+                let awayHasStarters = !awayStarters.isEmpty
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("阵容信息").font(.subheadline.weight(.semibold))
+                    HStack(alignment: .top, spacing: 12) {
+                        formationInfoColumn(currentMatch.homeTeam, formation: homeFormation)
+                        formationInfoColumn(currentMatch.awayTeam, formation: awayFormation)
+                    }
+                    if homeHasStarters && awayHasStarters {
+                        Text("双方首发名单已返回，但至少一方阵型信息缺失或无效；暂不绘制球场站位，完整名单仍按位置展示。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if homeHasStarters != awayHasStarters {
+                        Text(homeHasStarters
+                             ? "目前仅收到主队首发名单，客队首发暂缺；完整名单请查看下方。"
+                             : "目前仅收到客队首发名单，主队首发暂缺；完整名单请查看下方。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("已收到部分阵型信息，但首发名单不完整；暂不绘制球场站位。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+
+            if !homePlayers.isEmpty || !awayPlayers.isEmpty {
+                HStack(alignment: .top, spacing: 10) {
+                    playerTeamColumn(currentMatch.homeTeam, players: homePlayers)
+                    playerTeamColumn(currentMatch.awayTeam, players: awayPlayers)
+                }
+            } else {
+                Text("暂无球员名单")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 22)
+                    .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            if !unassigned.isEmpty {
+                Text("其他球员").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                ForEach(unassigned) { playerRow($0) }
+            }
+        }
+    }
+
+    private func isValidFormation(_ formation: String?) -> Bool {
+        FootballLiveFormation.lineCounts(formation) != nil
+    }
+
+    private func canLocateInFormation(_ player: FootballLivePlayerDetail) -> Bool {
+        if let place = player.formationPlace, (1...11).contains(place) { return true }
+        return formationRole(player.position) != nil
+    }
+
+    private func formationInfoColumn(_ team: FootballLiveTeam, formation: String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(team.displayName)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+            Text((formation ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                 ? "阵型未提供"
+                 : (formation ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func formationPitch(
+        homePlayers: [FootballLivePlayerDetail],
+        awayPlayers: [FootballLivePlayerDetail],
+        homeFormation: String?,
+        awayFormation: String?
+    ) -> some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            ZStack {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Color(red: 0.10, green: 0.39, blue: 0.25))
+                ForEach(0..<8, id: \.self) { stripe in
+                    Rectangle()
+                        .fill(Color.white.opacity(stripe.isMultiple(of: 2) ? 0.045 : 0.015))
+                        .frame(width: size.width / 8, height: size.height)
+                        .position(
+                            x: size.width * (CGFloat(stripe) + 0.5) / 8,
+                            y: size.height / 2
+                        )
+                }
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.5), lineWidth: 1)
+                    .padding(8)
+
+                // 竖屏全场：中线、中圈与两端禁区。
+                Rectangle()
+                    .fill(Color.white.opacity(0.42))
+                    .frame(height: 1)
+                    .position(x: size.width / 2, y: size.height / 2)
+                Circle()
+                    .stroke(Color.white.opacity(0.42), lineWidth: 1)
+                    .frame(width: min(size.width * 0.26, 92), height: min(size.width * 0.26, 92))
+                    .position(x: size.width / 2, y: size.height / 2)
+                Circle()
+                    .fill(Color.white.opacity(0.55))
+                    .frame(width: 3, height: 3)
+                    .position(x: size.width / 2, y: size.height / 2)
+                pitchBox(width: size.width * 0.62, height: size.height * 0.15)
+                    .position(x: size.width / 2, y: size.height * 0.075)
+                pitchBox(width: size.width * 0.30, height: size.height * 0.06)
+                    .position(x: size.width / 2, y: size.height * 0.030)
+                pitchBox(width: size.width * 0.62, height: size.height * 0.15)
+                    .position(x: size.width / 2, y: size.height * 0.925)
+                pitchBox(width: size.width * 0.30, height: size.height * 0.06)
+                    .position(x: size.width / 2, y: size.height * 0.970)
+
+                ForEach(Array(formationCoordinates(homePlayers, formation: homeFormation, isHome: true, size: size).enumerated()), id: \.offset) { item in
+                    formationPlayerMarker(item.element.player)
+                        .position(item.element.point)
+                }
+                ForEach(Array(formationCoordinates(awayPlayers, formation: awayFormation, isHome: false, size: size).enumerated()), id: \.offset) { item in
+                    formationPlayerMarker(item.element.player)
+                        .position(item.element.point)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .frame(height: 540)
+        .overlay(alignment: .topLeading) {
+            formationTeamLabel(currentMatch.homeTeam, formation: homeFormation)
+                .padding(.leading, 12)
+                .padding(.top, 10)
+        }
+        .overlay(alignment: .bottomLeading) {
+            formationTeamLabel(currentMatch.awayTeam, formation: awayFormation)
+                .padding(.leading, 12)
+                .padding(.bottom, 10)
+        }
+    }
+
+    private func pitchBox(width: CGFloat, height: CGFloat) -> some View {
+        Rectangle()
+            .stroke(Color.white.opacity(0.38), lineWidth: 1)
+            .frame(width: width, height: height)
+    }
+
+    private func formationTeamLabel(_ team: FootballLiveTeam, formation: String?) -> some View {
+        let isHome = team.id == currentMatch.homeTeam.id
+        return HStack(spacing: 6) {
+            if !isHome {
+                teamFormationColorDot(isHome: false)
+            }
+            VStack(alignment: isHome ? .leading : .trailing, spacing: 2) {
+                Text(team.displayName)
+                    .font(.caption.weight(.bold))
+                    .lineLimit(1)
+                Text((formation ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                     ? "阵型未提供"
+                     : (formation ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            if isHome {
+                teamFormationColorDot(isHome: true)
+            }
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: 130, alignment: isHome ? .leading : .trailing)
+    }
+
+    private func teamFormationColorDot(isHome: Bool) -> some View {
+        Circle()
+            .fill(isHome ? STVTheme.accent : Color.red)
+            .frame(width: 7, height: 7)
+            .overlay(Circle().strokeBorder(Color.white.opacity(0.9), lineWidth: 0.8))
+    }
+
+    private func formationCoordinates(
+        _ players: [FootballLivePlayerDetail],
+        formation: String?,
+        isHome: Bool,
+        size: CGSize
+    ) -> [(player: FootballLivePlayerDetail, point: CGPoint)] {
+        // ESPN formationPlace 是 Opta 的阵型槽位编号：1 为门将，
+        // 后续编号按 formation 中各条线的球员数量连续分配。
+        guard let counts = FootballLiveFormation.lineCounts(formation) else {
+            return []
+        }
+
+        func lineIndex(for player: FootballLivePlayerDetail) -> Int? {
+            guard let place = player.formationPlace, (1...11).contains(place) else {
+                return nil
+            }
+            if place == 1 { return 0 }
+            var upperBound = 1
+            for (index, count) in counts.enumerated() {
+                upperBound += count
+                if place <= upperBound { return index + 1 }
+            }
+            return nil
+        }
+
+        func fallbackLine(for player: FootballLivePlayerDetail) -> Int? {
+            guard let role = formationRole(player.position) else { return nil }
+            switch role {
+            case 0: return 0
+            case 1: return 1
+            case 2: return min(2, counts.count)
+            default: return counts.count
+            }
+        }
+
+        let lineTotal = counts.count + 1
+        // 竖屏全场：主队从上方进攻、客队从下方镜像，双方在中线附近相接。
+        let yStart: CGFloat = isHome ? 0.065 : 0.935
+        let yEnd: CGFloat = isHome ? 0.455 : 0.545
+        let xMargin: CGFloat = 0.10
+        var result: [(player: FootballLivePlayerDetail, point: CGPoint)] = []
+
+        for line in 0..<lineTotal {
+            let members = players.filter {
+                (lineIndex(for: $0) ?? fallbackLine(for: $0)) == line
+            }.sorted {
+                switch ($0.formationPlace, $1.formationPlace) {
+                case let (left?, right?) where left != right: return left < right
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: return $0.name.localizedCompare($1.name) == .orderedAscending
+                }
+            }
+            guard !members.isEmpty else { continue }
+
+            let yFraction = lineTotal == 1 ? 0 : CGFloat(line) / CGFloat(max(lineTotal - 1, 1))
+            let y = size.height * (yStart + (yEnd - yStart) * yFraction)
+            for (index, player) in members.enumerated() {
+                let xFraction: CGFloat
+                if members.count == 1 {
+                    xFraction = 0.5
+                } else {
+                    xFraction = xMargin + (1 - 2 * xMargin) * CGFloat(index) / CGFloat(members.count - 1)
+                }
+                result.append((player, CGPoint(x: size.width * xFraction, y: y)))
+            }
+        }
+        return result
+    }
+
+    private func formationRole(_ position: String?) -> Int? {
+        guard let value = position?.lowercased(), !value.isEmpty else { return nil }
+        if value.contains("goalkeeper") || value.contains("goalie") ||
+            ["keeper", "gk", "g"].contains(value) { return 0 }
+        if value.contains("defender") || value.contains("defence") || value.contains("defense") ||
+            value.contains("back") || ["df", "d", "cb", "lb", "rb", "lwb", "rwb", "fb", "wb"].contains(value) {
+            return 1
+        }
+        if value.contains("midfielder") || value.contains("midfield") ||
+            ["mf", "m", "dm", "cm", "am", "lm", "rm"].contains(value) { return 2 }
+        if value.contains("forward") || value.contains("striker") || value.contains("attacker") ||
+            value.contains("winger") || value.contains("att") ||
+            ["fw", "f", "st", "cf", "lw", "rw", "ss"].contains(value) { return 3 }
+        return nil
+    }
+
+    private func formationPlayerMarker(_ player: FootballLivePlayerDetail) -> some View {
+        let markerColor = player.teamID == currentMatch.homeTeam.id ? STVTheme.accent : Color.red
+        return VStack(spacing: 3) {
+            Text(player.jersey ?? "•")
+                .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.white)
+                .frame(width: 26, height: 26)
+                .background(markerColor, in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.9), lineWidth: 1.2))
+                .shadow(color: .black.opacity(0.25), radius: 2, x: 0, y: 1)
+            Text(player.name)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(width: 60)
+                .shadow(color: .black.opacity(0.85), radius: 2, x: 0, y: 1)
+        }
+    }
+
+    private func playerStatusRank(_ player: FootballLivePlayerDetail) -> Int {
+        switch player.isStarter {
+        case true: 0
+        case false: 1
+        case nil: 2
+        }
+    }
+
+    private func playerTeamColumn(_ team: FootballLiveTeam, players: [FootballLivePlayerDetail]) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(team.displayName)
+                .font(.subheadline.weight(.bold))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if players.isEmpty {
+                Text("暂无阵容").font(.caption).foregroundStyle(.tertiary)
+            } else {
+                let starters = players.filter { $0.isStarter == true }
+                let substitutes = players.filter { $0.isStarter == false }
+                let unconfirmed = players.filter { $0.isStarter == nil }
+                if !starters.isEmpty {
+                    Text("首发").font(.caption2.weight(.bold)).foregroundStyle(.green)
+                    ForEach(starters) { playerRow($0) }
+                }
+                if !substitutes.isEmpty {
+                    Text("替补").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                    ForEach(substitutes) { playerRow($0) }
+                }
+                if !unconfirmed.isEmpty {
+                    Text("名单（身份未确认）").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                    ForEach(unconfirmed) { playerRow($0) }
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func playerRow(_ player: FootballLivePlayerDetail) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if let jersey = player.jersey {
+                    Text("#\(jersey)").font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
+                }
+                Text(player.name).font(.caption.weight(.semibold)).lineLimit(2)
+            }
+            HStack(spacing: 6) {
+                if let position = player.position, !position.isEmpty {
+                    Text(position).font(.caption2).foregroundStyle(.secondary)
+                }
+                if player.subbedOut == true {
+                    Text("已换下").font(.caption2.weight(.medium)).foregroundStyle(.orange)
+                } else if player.subbedIn == true {
+                    Text("已换入").font(.caption2.weight(.medium)).foregroundStyle(.blue)
+                }
+            }
+            if !player.statistics.isEmpty {
+                Text(player.statistics.joined(separator: " · "))
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 5)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.primary.opacity(0.07)).frame(height: 0.5) }
+    }
+
+    private func teamName(_ id: String) -> String {
+        if id == currentMatch.homeTeam.id { return currentMatch.homeTeam.displayName }
+        if id == currentMatch.awayTeam.id { return currentMatch.awayTeam.displayName }
+        return "球队"
+    }
+
+    private func eventIcon(_ kind: FootballLiveEventKind) -> String {
+        switch kind {
+        case .goal: "soccerball"
+        case .ownGoal: "arrow.uturn.backward"
+        case .yellowCard, .redCard: "rectangle.fill"
+        case .substitution: "arrow.left.arrow.right"
+        case .penalty: "scope"
+        case .stoppageTime: "clock"
+        case .other: "circle"
+        }
+    }
+
+    private func statusName(_ state: FootballLiveMatchState) -> String {
+        switch state {
+        case .scheduled: "未开始"
+        case .live: "进行中"
+        case .halftime: "中场休息"
+        case .extraTime: "加时赛"
+        case .penalties: "点球大战"
+        case .suspended: "比赛中断"
+        case .postponed: "比赛延期"
+        case .cancelled: "比赛取消"
+        case .finished: "完场"
+        case .unknown: "状态未知"
+        }
+    }
+
+    private func loadDetail(force: Bool) async {
+        guard let slug = currentMatch.leagueSlug else { return }
+        await store.loadDetail(leagueSlug: slug, eventID: currentMatch.providerEventID, forceRefresh: force)
+    }
+
+    /// 下拉刷新只刷新当前 Tab 需要的数据；顶部比分卡始终同步当前比赛。
+    private func refreshCurrentTab() async {
+        switch detailActiveTab {
+        case .live:
+            async let matchRefresh: Void = refreshCurrentMatch(force: true)
+            async let sourceRefresh: Void = loadLiveSources(force: true, manual: true)
+            _ = await (matchRefresh, sourceRefresh)
+        default:
+            async let matchRefresh: Void = refreshCurrentMatch(force: true)
+            async let detailRefresh: Void = loadDetail(force: true)
+            _ = await (matchRefresh, detailRefresh)
+        }
+    }
+
+    /// 下拉刷新时一并刷新当前这一场：比分、状态、比赛时间都会同步到顶部比分卡。
+    /// 首页调度器刚刷新过整份比分时直接复用 store 数据，一次请求同时服务两个页面。
+    private func refreshCurrentMatch(force: Bool = false) async {
+        guard let slug = currentMatch.leagueSlug else { return }
+        if !force,
+           store.match(id: currentMatch.id) != nil,
+           let receivedAt = store.lastReceivedAt,
+           Date().timeIntervalSince(receivedAt) < FootballLiveScheduler.sharedScoreboardFreshness {
+            return
+        }
+        await store.refreshMatch(
+            leagueSlug: slug,
+            eventID: currentMatch.providerEventID,
+            date: currentMatch.kickoffAt
+        )
+    }
+}
+
+/// Holds the football playback coordinator while the detail route is temporarily removed for PiP.
+@MainActor
+private final class FootballPiPSessionOwner {
+    static let shared = FootballPiPSessionOwner()
+
+    private var retainedCoordinator: PlaybackCoordinator?
+    private var retainedMatchID: String?
+    private var retainedSource: FootballLivePluginBridge.Source?
+    private var retainedLine: HGPlayLine?
+    private var retainedFullscreen = false
+    private var retainedFullscreenLocked = true
+    private var restoreRoute: (() -> Void)?
+
+    func selection(for matchID: String) -> (
+        source: FootballLivePluginBridge.Source,
+        line: HGPlayLine,
+        fullscreen: Bool,
+        fullscreenLocked: Bool
+    )? {
+        guard retainedMatchID == matchID, let source = retainedSource, let line = retainedLine else { return nil }
+        return (source, line, retainedFullscreen, retainedFullscreenLocked)
+    }
+
+    func retain(
+        _ coordinator: PlaybackCoordinator,
+        match: FootballLiveMatch,
+        source: FootballLivePluginBridge.Source,
+        line: HGPlayLine,
+        fullscreen: Bool,
+        fullscreenLocked: Bool,
+        path: Binding<NavigationPath>
+    ) {
+        retainedCoordinator = coordinator
+        retainedMatchID = match.id
+        retainedSource = source
+        retainedLine = line
+        retainedFullscreen = fullscreen
+        retainedFullscreenLocked = fullscreenLocked
+        coordinator.waitsForPiPRestoreCompletion = true
+        // NavigationPath is opaque: its count cannot prove which route is present.
+        // Keep the exact stack snapshot and restore it only when AVKit explicitly asks
+        // to bring this PiP session back into the app. Assigning the snapshot is idempotent
+        // and cannot append a duplicate match detail route.
+        let originalPath = path.wrappedValue
+        restoreRoute = {
+            path.wrappedValue = originalPath
+        }
+        coordinator.onPiPRestoreUI = { [weak self] in
+            guard let self, self.retainedMatchID == match.id else { return false }
+            self.restoreRoute?()
+            return true
+        }
+        coordinator.onPiPDidStop = { [weak self, weak coordinator] in
+            self?.scheduleRelease(coordinator)
+        }
+    }
+
+    func claimCoordinator(for matchID: String) -> PlaybackCoordinator? {
+        guard retainedMatchID == matchID, let coordinator = retainedCoordinator else { return nil }
+        retainedCoordinator = nil
+        retainedMatchID = nil
+        retainedSource = nil
+        retainedLine = nil
+        retainedFullscreen = false
+        retainedFullscreenLocked = true
+        restoreRoute = nil
+        coordinator.onPiPRestoreUI = nil
+        coordinator.onPiPWillStart = nil
+        coordinator.onPiPDidStop = nil
+        return coordinator
+    }
+
+    private func scheduleRelease(_ coordinator: PlaybackCoordinator?) {
+        guard let coordinator else { return }
+        // A user-initiated PiP restore can take longer than a normal PiP dismissal:
+        // keep the owner alive while SwiftUI rebuilds the detail route and claims the session.
+        let releaseDelay: Duration = coordinator.restoringPiP ? .seconds(12) : .seconds(3)
+        Task { @MainActor [weak self, weak coordinator] in
+            try? await Task.sleep(for: releaseDelay)
+            guard let self, let coordinator,
+                  self.retainedCoordinator === coordinator,
+                  !coordinator.pipActive, !coordinator.restoringPiP else { return }
+            self.retainedCoordinator = nil
+            self.retainedMatchID = nil
+            self.retainedSource = nil
+            self.retainedLine = nil
+            self.retainedFullscreen = false
+            self.retainedFullscreenLocked = true
+            self.restoreRoute = nil
+            coordinator.onPiPRestoreUI = nil
+            coordinator.onPiPWillStart = nil
+            coordinator.onPiPDidStop = nil
+        }
+    }
+}
+
+/// 详情页吸顶头内的 16:9 直播播放器：复用全局播放内核，支持暂停、静音、全屏与关闭。
+/// 全屏使用同一个播放内核，退出全屏/返回后继续在详情页内播放，不会重新加载。
+@MainActor
+private struct FootballInlineLivePlayer: View {
+    let match: FootballLiveMatch
+    let source: FootballLivePluginBridge.Source
+    let line: HGPlayLine
+    let restoreFullscreen: Bool
+    let restoreFullscreenLocked: Bool
+    var onClose: () -> Void
+
+    private var series: HGSeries { source.series }
+    private var detail: HGSeriesDetail { source.detail }
+    /// 始终显示 Coordinator 当前实际使用的线路；自动切换/手动切换后同步更新。
+    private var activeLineName: String {
+        coordinator.lines.indices.contains(coordinator.lineIndex)
+            ? coordinator.lines[coordinator.lineIndex].name
+            : line.name
+    }
+
+    @StateObject private var coordinator: PlaybackCoordinator
+    @State private var fullscreen = false
+    /// 全屏层展示/关闭动画期间隐藏内嵌视频表面，避免同一个引擎表面被两处同时挂载。
+    @State private var holdInlineSurface = false
+    /// 退出全屏时冻结的最后一帧：视频表面重新挂载前用它过渡，避免出现黑帧。
+    @State private var exitSnapshot: UIImage?
+    /// 赛事方向状态由独立控制器管理；不把赛事策略写入通用 OrientationGate。
+    @State private var orientationController = FootballOrientationController()
+    @State private var controlsVisible = true
+    @State private var controlsHideTask: Task<Void, Never>?
+    @Environment(\.appNavigationPath) private var appNavigationPath
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.layoutMetrics) private var layoutMetrics
+
+    private var isLandscape: Bool {
+        verticalSizeClass == .compact || (layoutMetrics.isPad && layoutMetrics.isLandscape)
+    }
+
+    init(
+        match: FootballLiveMatch,
+        source: FootballLivePluginBridge.Source,
+        line: HGPlayLine,
+        restoreFullscreen: Bool,
+        restoreFullscreenLocked: Bool,
+        onClose: @escaping () -> Void
+    ) {
+        self.match = match
+        self.source = source
+        self.line = line
+        self.restoreFullscreen = restoreFullscreen
+        self.restoreFullscreenLocked = restoreFullscreenLocked
+        self.onClose = onClose
+        let coordinator = FootballPiPSessionOwner.shared.claimCoordinator(for: match.id)
+            ?? (source.pluginID == FootballLiveMockLines.pluginID
+                ? FootballLiveMockLines.makeCoordinator(series: source.series, line: line)
+                : PlaybackCoordinator(series: source.series))
+        _coordinator = StateObject(wrappedValue: coordinator)
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black
+            // 退出全屏后先用最后一帧垫底，视频表面重新挂载后再被实时画面覆盖。
+            if let exitSnapshot {
+                Image(uiImage: exitSnapshot)
+                    .resizable()
+                    .scaledToFill()
+                    .clipped()
+                    .allowsHitTesting(false)
+            }
+            // 全屏层挂载期间隐藏内嵌视频表面，避免同一个引擎表面被两处同时挂载。
+            if !holdInlineSurface {
+                PlayerLayerView(coordinator: coordinator, fill: false, engine: coordinator.engineKind)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        controlsVisible = true
+                        scheduleControlsHide()
+                    }
+            }
+            LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
+            LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom)
+            VStack(spacing: 0) {
+                HStack(spacing: 7) {
+                    Image(systemName: "dot.radiowaves.left.and.right")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(activeLineName.isEmpty ? "直播线路" : activeLineName)
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                        .accessibilityIdentifier("football.inlinePlayer.lineName")
+                    Spacer(minLength: 0)
+                    controlButton("xmark", identifier: "football.inlinePlayer.close") {
+                        // 关闭时立即恢复表面标记，确保 onDisappear 能正常释放播放内核。
+                        holdInlineSurface = false
+                        onClose()
+                    }
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 10) {
+                    controlButton(
+                        coordinator.paused ? "play.fill" : "pause.fill",
+                        identifier: "football.inlinePlayer.playPause"
+                    ) {
+                        coordinator.togglePause()
+                    }
+                    controlButton(
+                        coordinator.muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                        identifier: "football.inlinePlayer.mute"
+                    ) {
+                        coordinator.setMuted(!coordinator.muted)
+                    }
+                    Spacer(minLength: 0)
+                    controlButton(
+                        "arrow.up.left.and.arrow.down.right",
+                        identifier: "football.inlinePlayer.fullscreen"
+                    ) {
+                        enterFullscreen(locked: true)
+                    }
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(10)
+            .opacity(controlsVisible || coordinator.paused ? 1 : 0)
+            .allowsHitTesting(controlsVisible || coordinator.paused)
+        }
+        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+        .background(Color.black)
+        .clipped()
+        .accessibilityIdentifier("football.inlinePlayer")
+        .task {
+            coordinator.start()
+            coordinator.detail = detail
+            // Recreated views keep the retained live line and current episode; only a fresh
+            // coordinator adopts the preferred line and starts at its first channel.
+            if coordinator.current == nil {
+                coordinator.adoptPreferredLine()
+                if !coordinator.episodes.isEmpty { coordinator.select(0) }
+            }
+            coordinator.onPiPWillStart = { [weak coordinator] in
+                guard let coordinator else { return }
+                // Persist the line actually active in the coordinator, not the initial
+                // line argument captured when this SwiftUI view was first created.
+                let activeLine = coordinator.lines.indices.contains(coordinator.lineIndex)
+                    ? coordinator.lines[coordinator.lineIndex]
+                    : line
+                FootballPiPSessionOwner.shared.retain(
+                    coordinator,
+                    match: match,
+                    source: source,
+                    line: activeLine,
+                    fullscreen: fullscreen,
+                    fullscreenLocked: orientationController.isFullscreenLocked,
+                    path: appNavigationPath
+                )
+            }
+            // 赛事方向策略独立管理：横屏设备可进入全屏，竖屏保持详情内嵌。
+            orientationController.beginInlinePlayback()
+            if restoreFullscreen {
+                // PiP 返回时恢复原来的全屏形态；保留用户主动锁定横屏的选择。
+                enterFullscreen(locked: restoreFullscreenLocked)
+            } else if orientationController.shouldEnterFullscreen(isLandscape: isLandscape, isFullscreen: fullscreen) {
+                // 详情页若在设备已横屏时首次打开，也应直接进入赛事全屏。
+                enterFullscreen(locked: false)
+            }
+            scheduleControlsHide()
+        }
+        .compatOnChange(of: restoreFullscreen) { shouldRestore in
+            if shouldRestore && !fullscreen {
+                enterFullscreen(locked: restoreFullscreenLocked)
+            }
+        }
+        .compatOnChange(of: isLandscape) { landscape in
+            if orientationController.shouldEnterFullscreen(isLandscape: landscape, isFullscreen: fullscreen) {
+                enterFullscreen(locked: false)
+            } else if orientationController.shouldExitFullscreen(isLandscape: landscape, isFullscreen: fullscreen) {
+                exitFullscreen()
+            }
+        }
+        .compatOnChange(of: coordinator.paused) { paused in
+            if paused {
+                controlsHideTask?.cancel()
+                controlsVisible = true
+            } else {
+                scheduleControlsHide()
+            }
+        }
+        .onDisappear {
+            controlsHideTask?.cancel()
+            // 全屏层覆盖时不算离开详情页，保持播放与旋转状态。
+            guard !holdInlineSurface else { return }
+            // PiP owns the coordinator while the detail view is off-screen. Do not stop its engine.
+            guard !coordinator.pipActive, !coordinator.restoringPiP else { return }
+            coordinator.teardown()
+            orientationController.endPlayback()
+        }
+        .fullScreenCover(
+            isPresented: $fullscreen,
+            onDismiss: {
+                // onSharedExit 只覆盖播放器内的主动退出；系统关闭路径也必须先冻结画面。
+                freezeExitFrameIfNeeded()
+                // 等全屏层完全移除后再恢复内嵌视频表面，避免表面被来回抢占。
+                holdInlineSurface = false
+                orientationController.fullscreenDidDismiss()
+            }
+        ) {
+            // 赛事专用全屏 UI；继续使用同一个 Coordinator 和 Engine，不进入通用 PlayerScreen。
+            FootballLiveFullscreenPlayer(
+                coordinator: coordinator,
+                lineName: activeLineName,
+                onExit: {
+                    freezeExitFrameIfNeeded()
+                    orientationController.requestExitFullscreen()
+                    fullscreen = false
+                }
+            )
+        }
+    }
+
+    private func enterFullscreen(locked: Bool) {
+        guard !fullscreen else { return }
+        exitSnapshot = nil
+        orientationController.enterFullscreen(explicitLock: locked)
+        holdInlineSurface = true
+        fullscreen = true
+    }
+
+    private func freezeExitFrameIfNeeded() {
+        // 多个退出回调可能连续触发；只保留本次全屏退出的第一张有效快照。
+        guard exitSnapshot == nil else { return }
+        exitSnapshot = PlaybackCoordinator.snapshot(coordinator.engine.surface)
+    }
+
+    private func exitFullscreen() {
+        guard fullscreen else { return }
+        // 冻结当前画面：全屏层完全消失、视频表面重新挂载前，用它避免黑帧。
+        freezeExitFrameIfNeeded()
+        fullscreen = false
+        // 退出全屏回到详情页；方向控制器负责幂等恢复。
+        orientationController.requestExitFullscreen()
+    }
+
+    private func scheduleControlsHide() {
+        controlsHideTask?.cancel()
+        guard !coordinator.paused else { controlsVisible = true; return }
+        controlsVisible = true
+        controlsHideTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, !coordinator.paused, !fullscreen else { return }
+            withAnimation(.easeOut(duration: 0.2)) { controlsVisible = false }
+        }
+    }
+
+    private func controlButton(
+        _ icon: String,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            controlsVisible = true
+            scheduleControlsHide()
+            action()
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(Color.black.opacity(0.35), in: Circle())
+                .overlay {
+                    Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.6)
+                }
+        }
+        .buttonStyle(PressScale(scale: 0.92))
+        .accessibilityIdentifier(identifier)
+    }
+}
