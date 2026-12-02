@@ -1,6 +1,6 @@
 # 赛事专用播放器独立化改造方案
 
-> 状态：方案确认；第一阶段静态审查已完成，播放器实现待进行  
+> 状态：实施中；已增加共享 Coordinator 的可选 PiP UI 恢复钩子，赛事侧接入与播放器拆分进行中  
 > 目标分支：`feature/live-match-score-card`  
 > 范围：仅赛事（FootballLive）模块。短剧、TVBox 的播放界面和播放行为保持不变。
 
@@ -140,6 +140,20 @@
 - 线路选择页使用 `FootballLiveLineSelectionRoute`，但 PiP 返回目标应为对应比赛详情页。
 
 路由恢复实施规则：详情页仍可见时不重复 push；详情页已不在当前导航目标时，才使用保存的 `FootballLiveMatch` 重新进入详情。必须使用当前共享导航路径，不创建独立 NavigationStack。PiP session owner 在 PiP 活跃时保留 coordinator，等同一详情页播放器 surface 重新挂载后再释放保活引用。
+
+
+## 11. 实施记录（2026-12-02）
+
+### 已完成：共享 PiP 恢复扩展点（提交 `429816f`）
+
+文件：`STV/Playback/PlaybackCoordinator.swift`
+
+- 新增可选 `onPiPRestoreUI` 回调，供赛事模块在系统要求恢复 PiP UI 时恢复赛事导航。
+- 新增可选 `onPiPDidStop` 生命周期通知，供赛事专用 session owner 清理保活引用。
+- 两个回调默认均为 `nil`；未注册回调的短剧/TVBox 仍走原 observer 恢复逻辑。
+- PiP 启动失败时也会通知可选生命周期回调，避免赛事侧保活状态悬挂。
+
+本提交只增加可选扩展点，尚未完成赛事 owner 注册、路由恢复或播放器 UI 替换；未运行 Xcode 构建/测试，未触发 IPA workflow。
 
 ## 9. 回归与验收清单
 
