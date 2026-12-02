@@ -15,7 +15,12 @@ final class FootballOrientationController {
     private var state: State = .idle
 
     func beginInlinePlayback() {
-        guard state == .idle || state == .ended else { return }
+        switch state {
+        case .idle, .ended:
+            break
+        default:
+            return
+        }
         state = .inline
         OrientationGate.applyVideoOrientation(isPortrait: false)
     }
@@ -60,7 +65,7 @@ final class FootballOrientationController {
     }
 
     func endPlayback() {
-        guard state != .ended else { return }
+        if case .ended = state { return }
         state = .ended
         OrientationGate.lockPortrait()
     }
