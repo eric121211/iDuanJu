@@ -234,3 +234,12 @@
 - 全屏按钮退出和 `fullScreenCover` 的 `onDismiss` 可能连续触发，状态机只执行一次方向恢复，避免重复旋转请求。
 
 本次仅完成静态代码修改与源码级核对；未运行 Xcode 构建、单元测试或设备验证，未触发 IPA workflow。
+
+
+### 本轮深审修正：PiP 当前线路与会话释放窗口
+
+- PiP 启动时不再直接保存播放器创建时传入的初始线路参数，而是优先从 `coordinator.lines[coordinator.lineIndex]` 读取当前实际线路，覆盖用户手动切换和自动切线后的状态。
+- PiP 停止若处于 UI 恢复流程，Session Owner 的兜底释放窗口延长到 12 秒；普通关闭或启动失败仍为 3 秒。详情页若提前重建，会立即 claim Coordinator 并清除 owner 持有。
+- 导航恢复仍采用 `NavigationPath.count` 与进入 PiP 时的栈深度作判断。SwiftUI 的 `NavigationPath` 是不透明容器，当前实现无法可靠枚举并比较其中的具体 route；同深度替换 route 是已知边界，不能通过盲目 append 来修复，否则会在详情页仍存在时制造重复页面。
+- 当前 MPV 引擎的 `makePiPController()` 返回 nil，原生 AVKit PiP 仅适用于支持 PiP 的 AVPlayer 路径；MPV 仍需验证普通播放、全屏 surface 交接和退场，不应宣称已支持原生 PiP。
+- 本轮仍未运行 Xcode 构建或设备测试。
