@@ -23,63 +23,100 @@ final class StatusBarGate: ObservableObject {
     }
 }
 
-/// Portrait by default on iPhone; unlock all orientations on iPad and while the player is on screen.
+/// iPhone stays portrait by default. Only the football inline flow opts into sensor rotation;
+/// normal video enters landscape through an explicit fullscreen action.
 final class OrientationGate: NSObject, UIApplicationDelegate {
     private static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     static var mask: UIInterfaceOrientationMask = UIDevice.current.userInterfaceIdiom == .pad ? .all : .portrait
     private static var rotationGeneration = 0
     @MainActor private static var fullscreenSnapshot: (mask: UIInterfaceOrientationMask, orientation: UIInterfaceOrientation)?
+
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         Self.isPad ? .all : Self.mask
     }
 
-    /// Portrait videos lock portrait; landscape videos allow automatic device rotation
-    /// without forcing an immediate rotation when playback begins.
-    @MainActor static func applyVideoOrientation(isPortrait: Bool) {
+    @MainActor private static var foregroundScene: UIWindowScene? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.first(where: { $0.activationState == .foregroundActive })
+            ?? scenes.first(where: { $0.activationState == .foregroundInactive })
+            ?? scenes.first
+    }
+
+    /// Wait until UIKit has observed the updated app-delegate orientation mask before requesting geometry.
+    @MainActor private static func request(
+        _ orientation: UIInterfaceOrientationMask,
+        in scene: UIWindowScene,
+        generation: Int
+    ) {
+        Task { @MainActor in
+            await Task.yield()
+            guard generation == rotationGeneration else { return }
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientation)) { error in
+                NSLog("[OrientationGate] geometry update to %@ failed: %@",
+                      String(describing: orientation), error.localizedDescription)
+            }
+        }
+    }
+
+    /// Used only by the football inline player, whose design follows physical device rotation.
+    @MainActor static func allowDeviceRotation() {
         guard fullscreenSnapshot == nil else { return }
         rotationGeneration += 1
-        if isPad { mask = .all; refresh(); return }
-        if isPortrait {
-            mask = .portrait
-            activeScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in }
-        } else {
-            // Allow iOS to follow the device's physical rotation for landscape video.
-            // Do not force an immediate rotation when playback starts.
-            mask = .allButUpsideDown
-        }
+        mask = isPad ? .all : .allButUpsideDown
         refresh()
     }
 
-    /// End player/fullscreen orientation overrides and return control to the system.
+    /// Compatibility alias for callers that explicitly want to release the orientation lock.
     @MainActor static func unlock() {
-        rotationGeneration += 1
-        fullscreenSnapshot = nil
-        mask = isPad ? .all : .portrait
-        refresh()
+        allowDeviceRotation()
     }
 
-    /// Enter fullscreen only on explicit user action, remembering both the prior mask and orientation.
+    /// Enter landscape and remember the exact orientation policy that was active before fullscreen.
     @MainActor static func enterLandscape() {
         rotationGeneration += 1
+        let generation = rotationGeneration
         if fullscreenSnapshot == nil {
-            fullscreenSnapshot = (mask, activeScene?.interfaceOrientation ?? .portrait)
+            fullscreenSnapshot = (mask, foregroundScene?.interfaceOrientation ?? .portrait)
         }
         mask = isPad ? .all : .landscape
         refresh()
-        activeScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in }
+        if let scene = foregroundScene {
+            request(.landscapeRight, in: scene, generation: generation)
+        } else {
+            NSLog("[OrientationGate] no foreground UIWindowScene for landscape request")
+        }
     }
 
-    /// Exit fullscreen to portrait, then release the orientation lock so device rotation works again.
+    /// Return to portrait first, then restore the pre-fullscreen mask. A portrait-locked player
+    /// therefore stays portrait; a football inline player may resume following device rotation.
     @MainActor static func exitLandscape() {
         rotationGeneration += 1
+        let generation = rotationGeneration
+        let restoreMask = fullscreenSnapshot?.mask ?? .portrait
         fullscreenSnapshot = nil
-        mask = isPad ? .all : .allButUpsideDown
+        guard !isPad else {
+            mask = .all
+            refresh()
+            return
+        }
+        mask = .portrait
         refresh()
-        activeScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in }
+        if let scene = foregroundScene {
+            request(.portrait, in: scene, generation: generation)
+        } else {
+            NSLog("[OrientationGate] no foreground UIWindowScene for portrait request")
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 650_000_000)
+            guard generation == rotationGeneration else { return }
+            mask = restoreMask
+            refresh()
+        }
     }
 
     @MainActor static func lockPortrait() {
         rotationGeneration += 1
+        let generation = rotationGeneration
         fullscreenSnapshot = nil
         if isPad {
             mask = .all
@@ -87,15 +124,12 @@ final class OrientationGate: NSObject, UIApplicationDelegate {
             return
         }
         mask = .portrait
-        activeScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in }
         refresh()
+        if let scene = foregroundScene {
+            request(.portrait, in: scene, generation: generation)
+        }
     }
 
-    @MainActor private static var activeScene: UIWindowScene? {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive }
-    }
     @MainActor private static func refresh() {
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
             for win in scene.windows {
