@@ -1782,6 +1782,8 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceError: String?
     @State private var selectedDetailTab: FootballDetailTab = .overview
     @State private var isScoreHeaderCompact = false
+    /// 详情内容是否停在顶部；只有回到顶部才允许下拉恢复大比分卡。
+    @State private var isDetailAtTop = true
     /// 点击线路后在吸顶头下方内嵌播放的线路；非空即展开 16:9 播放器。
     @State private var inlineLine: HGPlayLine?
     /// 当前内嵌线路所属的 Provider；与线路一起决定播放内核与选中态。
@@ -1808,17 +1810,27 @@ struct FootballMatchDetailView: View {
                     .compatScrollContent()
             }
             .accessibilityIdentifier("football.detail.scrollView")
-            // 上滑收缩比分卡、回到顶部恢复；下拉刷新只作用于下方详细内容。
-            .compatOnScrolled(threshold: 24) { scrolled in
-                guard scrolled != isScoreHeaderCompact else { return }
-                withAnimation(DS.select) { isScoreHeaderCompact = scrolled }
+            // 滚动只负责收起比分卡；展开必须由用户在顶部主动下拉触发，
+            // 避免收起后内容变短、偏移被夹回 0 时又自动弹回大卡。
+            .compatOnScrolled(threshold: 16) { scrolled in
+                isDetailAtTop = !scrolled
+                if scrolled { setScoreHeaderCompact(true) }
             }
-            // 横向滑动在当前手势内稳定切换 Tab。
+            // 横向滑动切换 Tab；纵向滑动负责比分卡的收起/恢复。
             .simultaneousGesture(
                 DragGesture(minimumDistance: 10)
                     .onChanged { value in
                         let dx = abs(value.translation.width)
                         let dy = abs(value.translation.height)
+                        if dy > dx, dy > 10 {
+                            if value.translation.height < -8 {
+                                setScoreHeaderCompact(true)
+                            } else if value.translation.height > 12,
+                                      isDetailAtTop {
+                                setScoreHeaderCompact(false)
+                            }
+                            return
+                        }
                         guard dx > 44, dx > dy * 1.4, !didSwipeDetailTab else { return }
                         didSwipeDetailTab = true
                         DS.tick()
@@ -2172,6 +2184,13 @@ struct FootballMatchDetailView: View {
             inlineLine = nil
             inlineSource = nil
         }
+    }
+
+    /// 统一收紧/恢复比分卡；播放器打开期间只允许收起，恢复必须等播放器关闭。
+    private func setScoreHeaderCompact(_ compact: Bool) {
+        guard compact || inlineLine == nil else { return }
+        guard compact != isScoreHeaderCompact else { return }
+        withAnimation(DS.select) { isScoreHeaderCompact = compact }
     }
 
     /// 隐藏调试开关：长按刷新按钮切换模拟线路，用于没有真实直播源时验证 3 条线路与播放。
