@@ -15,8 +15,13 @@ struct FootballLiveFullscreenPlayer: View {
             Color.black.ignoresSafeArea()
             PlayerLayerView(coordinator: coordinator, fill: false, engine: coordinator.engineKind)
                 .ignoresSafeArea()
+
+            // A SwiftUI hit surface above the UIKit video layer reliably receives taps
+            // even when the native render surface itself is non-interactive.
+            Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture { revealControls() }
+                .ignoresSafeArea()
 
             if controlsVisible || coordinator.paused {
                 LinearGradient(
