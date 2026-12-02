@@ -91,6 +91,8 @@ enum Route: Hashable {
     case series(HGSeries)
     case board(BoardSpec)
     case play(HGSeries, Int?)
+    /// Football playback carries match context while continuing to use the shared native player.
+    case footballPlay(HGSeries, Int?, FootballLiveMatch, FootballLiveMatchDetail?)
     case actor(HGCelebrity)
     case search
     case searchFromSource(DramaSource)
@@ -143,6 +145,8 @@ extension View {
             case .series(let s): DramaDetailView(series: s)
             case .board(let b): BoardListView(board: b)
             case .play(let s, let i): VerticalPlayerView(series: s, startIndex: i)
+            case .footballPlay(let s, let i, let match, let detail):
+                FootballLivePlayerRouteView(series: s, startIndex: i, match: match, detail: detail)
             case .actor(let a): ActorView(actor: a)
             case .search: SearchView(pushed: true)
             case .searchFromSource(let source): SearchView(pushed: true, initialSource: source)
