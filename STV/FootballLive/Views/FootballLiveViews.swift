@@ -1791,6 +1791,14 @@ struct FootballMatchDetailView: View {
     @State private var detailHeaderExpandedHeight: CGFloat = 220
     @Environment(\.appNavigationPath) private var appNavigationPath
 
+    init(match: FootballLiveMatch, store: FootballLiveStore) {
+        self.match = match
+        self.store = store
+        let restored = FootballPiPSessionOwner.shared.selection(for: match.id)
+        _inlineLine = State(initialValue: restored?.line)
+        _inlineSource = State(initialValue: restored?.source)
+    }
+
     private var currentMatch: FootballLiveMatch { store.match(id: match.id) ?? match }
     private var detail: FootballLiveMatchDetail? { store.matchDetails[currentMatch.providerEventID] }
     private var isLiveMatch: Bool {
@@ -3562,11 +3570,26 @@ private final class FootballPiPSessionOwner {
 
     private var retainedCoordinator: PlaybackCoordinator?
     private var retainedMatchID: String?
+    private var retainedSource: FootballLivePluginBridge.Source?
+    private var retainedLine: HGPlayLine?
     private var restoreRoute: (() -> Void)?
 
-    func retain(_ coordinator: PlaybackCoordinator, match: FootballLiveMatch, path: Binding<NavigationPath>) {
+    func selection(for matchID: String) -> (source: FootballLivePluginBridge.Source, line: HGPlayLine)? {
+        guard retainedMatchID == matchID, let source = retainedSource, let line = retainedLine else { return nil }
+        return (source, line)
+    }
+
+    func retain(
+        _ coordinator: PlaybackCoordinator,
+        match: FootballLiveMatch,
+        source: FootballLivePluginBridge.Source,
+        line: HGPlayLine,
+        path: Binding<NavigationPath>
+    ) {
         retainedCoordinator = coordinator
         retainedMatchID = match.id
+        retainedSource = source
+        retainedLine = line
         let routeDepth = path.wrappedValue.count
         restoreRoute = {
             // The detail route may still be present when AVKit asks for restoration.
@@ -3589,6 +3612,8 @@ private final class FootballPiPSessionOwner {
         guard retainedMatchID == matchID, let coordinator = retainedCoordinator else { return nil }
         retainedCoordinator = nil
         retainedMatchID = nil
+        retainedSource = nil
+        retainedLine = nil
         restoreRoute = nil
         coordinator.onPiPRestoreUI = nil
         coordinator.onPiPWillStart = nil
@@ -3605,6 +3630,8 @@ private final class FootballPiPSessionOwner {
                   !coordinator.pipActive, !coordinator.restoringPiP else { return }
             self.retainedCoordinator = nil
             self.retainedMatchID = nil
+            self.retainedSource = nil
+            self.retainedLine = nil
             self.restoreRoute = nil
             coordinator.onPiPRestoreUI = nil
             coordinator.onPiPWillStart = nil
@@ -3738,15 +3765,19 @@ private struct FootballInlineLivePlayer: View {
         .task {
             coordinator.start()
             coordinator.detail = detail
-            coordinator.adoptPreferredLine()
-            if coordinator.current == nil, !coordinator.episodes.isEmpty {
-                coordinator.select(0)
+            // Recreated views keep the retained live line and current episode; only a fresh
+            // coordinator adopts the preferred line and starts at its first channel.
+            if coordinator.current == nil {
+                coordinator.adoptPreferredLine()
+                if !coordinator.episodes.isEmpty { coordinator.select(0) }
             }
             coordinator.onPiPWillStart = { [weak coordinator] in
                 guard let coordinator else { return }
                 FootballPiPSessionOwner.shared.retain(
                     coordinator,
                     match: match,
+                    source: source,
+                    line: line,
                     path: appNavigationPath
                 )
             }
