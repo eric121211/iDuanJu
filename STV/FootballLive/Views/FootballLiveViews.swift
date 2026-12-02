@@ -529,9 +529,16 @@ struct FootballLiveHomeView: View {
                         .background(Color.clear)
                     }
                     .background {
-                        // 未滚动时保持透明，让顶部暖色环境光与「赛事中心」标题连成一体；
-                        // 一旦开始上滑就持续遮住底层列表，底部边缘渐隐，与页面背景融合。
-                        LiquidEdgeFade(visible: homeHeaderMasked)
+                        ZStack {
+                            // 吸顶后必须先铺满不透明底色；仅使用渐隐渐变会让滚动中的比赛卡片透出来。
+                            if homeHeaderMasked {
+                                Color(uiColor: .systemBackground)
+                            } else {
+                                Color.clear
+                            }
+                            // 保留原有底部边缘渐隐效果，但渐隐只能作用于遮罩边缘，不能透出列表内容。
+                            LiquidEdgeFade(visible: homeHeaderMasked)
+                        }
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("football.home.stickyHeader")
