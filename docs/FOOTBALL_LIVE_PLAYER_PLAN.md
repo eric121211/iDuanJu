@@ -1,6 +1,6 @@
 # 赛事专用播放器独立化改造方案
 
-> 状态：实施中；共享 PiP 恢复扩展点、赛事 PiP Session Owner、赛事专用全屏 UI 与控制栏自动隐藏已提交，方向状态机与设备回归仍待完成  
+> 状态：实施中；PiP 会话保活/恢复、赛事专用全屏 UI、控制栏自动隐藏与赛事方向状态机已提交，仍待构建和设备回归  
 > 目标分支：`feature/live-match-score-card`  
 > 范围：仅赛事（FootballLive）模块。短剧、TVBox 的播放界面和播放行为保持不变。
 
@@ -220,3 +220,17 @@
 ## 10. 本阶段范围
 
 本阶段完成方案文档与静态审查记录；尚未实施播放器代码改造，未触发 IPA 构建。后续继续在 `feature/live-match-score-card` 分支开发，不提前合并 main。
+
+
+### 已完成：赛事专用方向状态机（本次提交）
+
+新增文件：`STV/FootballLive/Views/FootballOrientationController.swift`
+
+- 赛事方向策略从 `FootballInlineLivePlayer` 的零散布尔状态中抽离，使用 `inline`、`fullscreenFollowingDevice`、`fullscreenLocked`、`suspendedForPiP`、`ended` 状态。
+- 横屏设备旋转触发全屏；由设备旋转进入的全屏在回到竖屏时退出。
+- 用户主动点击全屏进入时锁定横屏，不因设备方向短暂变化自动退出；主动退出或系统关闭全屏层时幂等恢复。
+- PiP 启动时将赛事方向控制器置为挂起态，详情视图离场不释放方向策略；详情页重新创建后由新控制器重新接管。
+- 仅赛事控制器调用现有 `OrientationGate` 作为系统适配层；没有修改 `STV/Library/Orientation.swift`，短剧/TVBox 不注册赛事方向策略。
+- 全屏按钮退出和 `fullScreenCover` 的 `onDismiss` 可能连续触发，状态机只执行一次方向恢复，避免重复旋转请求。
+
+本次仅完成静态代码修改与源码级核对；未运行 Xcode 构建、单元测试或设备验证，未触发 IPA workflow。
