@@ -27,7 +27,7 @@ final class FootballOrientationController {
             return
         }
         state = .inline
-        OrientationGate.applyVideoOrientation(isPortrait: false)
+        OrientationGate.unlock()
     }
 
     func shouldEnterFullscreen(isLandscape: Bool, isFullscreen: Bool) -> Bool {
@@ -49,7 +49,7 @@ final class FootballOrientationController {
             OrientationGate.enterLandscape()
         } else {
             state = .fullscreenFollowingDevice
-            OrientationGate.applyVideoOrientation(isPortrait: false)
+
         }
     }
 
