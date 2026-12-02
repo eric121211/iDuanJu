@@ -14,6 +14,11 @@ final class FootballOrientationController {
 
     private var state: State = .idle
 
+    var isFullscreenLocked: Bool {
+        if case .fullscreenLocked = state { return true }
+        return false
+    }
+
     func beginInlinePlayback() {
         switch state {
         case .idle, .ended:
