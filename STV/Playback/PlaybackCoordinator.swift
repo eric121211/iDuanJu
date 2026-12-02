@@ -277,6 +277,9 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
     var onPiPWillStart: (() -> Void)?
     /// Optional lifecycle notification for module-owned PiP session retention.
     var onPiPDidStop: (() -> Void)?
+    /// Enabled only by a feature that owns PiP restoration; keeps foreground resume
+    /// deferred until AVKit confirms the PiP stop callback.
+    var waitsForPiPRestoreCompletion = false
     /// Short post-PiP-stop grace window so a late AVKit `rate = 0` notification right after restore cannot pause playback.
     private var pipRestoreGraceUntil: Date = .distantPast
     /// True if `didEnterBackground()` auto-paused before an automatic PiP start callback arrived.
@@ -425,6 +428,7 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
         interrupted = false
         recoverInterruptedTransport = false
         continuePiP = false
+        waitsForPiPRestoreCompletion = false
         tasks.values.forEach { $0.cancel() }
         tasks.removeAll()
         prefetchTokens.values.forEach { LocalHLSProxy.shared.release($0) }
@@ -592,6 +596,7 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
         engine.setPiPActive(false)
         continuePiP = false
         onPiPDidStop?()
+        waitsForPiPRestoreCompletion = false
         if !backgrounded { pipError = error.localizedDescription }
     }
 
@@ -628,6 +633,7 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
         let wasRestoring = restoringPiP
         pipActive = false
         restoringPiP = false
+        waitsForPiPRestoreCompletion = false
         clockAnchor = nil
         // A software source or fallback can replace the PiP content during an episode load.
         // That stop belongs to the handover, not to the user pressing the close button.
@@ -694,18 +700,20 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
             pipActive = false
             pip?.stopPictureInPicture()
         }
-        // PiP stop is asynchronous. Do not resume while its surface/audio session is still
-        // being handed back, and do not infer completion from isPictureInPictureActive:
-        // AVKit may report false before the delegate's didStop callback arrives.
-        if !restoringPiP { resumeIfRequested() }
-        // Engine foreground restoration may itself be asynchronous. Reconcile ordinary
-        // background playback after a short delay, but leave PiP restoration ownership to
-        // pictureInPictureControllerDidStopPictureInPicture / handlePiPDidStop.
+        // A module-owned PiP session waits for AVKit's didStop callback before resuming;
+        // ordinary players keep the legacy foreground reconciliation path unchanged.
+        let deferForOwnedPiPRestore = waitsForPiPRestoreCompletion && restoringPiP
+        if !deferForOwnedPiPRestore { resumeIfRequested() }
+        // The ordinary-player fallback remains unchanged. For an owned PiP restore,
+        // handlePiPDidStop is the sole authority that resumes playback.
+        guard !deferForOwnedPiPRestore else { return }
         let token = activation
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
-            guard let self, self.activation == token, !self.backgrounded,
-                  !self.restoringPiP else { return }
+            guard let self, self.activation == token, !self.backgrounded else { return }
+            if self.restoringPiP, self.pip?.isPictureInPictureActive != true {
+                self.restoringPiP = false
+            }
             self.resumeIfRequested()
         }
     }
