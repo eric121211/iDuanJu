@@ -2540,6 +2540,7 @@ struct FootballMatchDetailView: View {
             if let line = inlineLine,
                let source = inlineSource {
                 FootballInlineLivePlayer(
+                    match: currentMatch,
                     source: source,
                     line: line,
                     onClose: {
@@ -3554,10 +3555,69 @@ struct FootballMatchDetailView: View {
     }
 }
 
+/// Holds the football playback coordinator while the detail route is temporarily removed for PiP.
+@MainActor
+private final class FootballPiPSessionOwner {
+    static let shared = FootballPiPSessionOwner()
+
+    private var retainedCoordinator: PlaybackCoordinator?
+    private var retainedMatchID: String?
+    private var restoreRoute: (() -> Void)?
+
+    func retain(_ coordinator: PlaybackCoordinator, match: FootballLiveMatch, path: Binding<NavigationPath>) {
+        retainedCoordinator = coordinator
+        retainedMatchID = match.id
+        let routeDepth = path.wrappedValue.count
+        restoreRoute = {
+            // The detail route may still be present when AVKit asks for restoration.
+            // Only append it when the stack has actually lost that route.
+            if path.wrappedValue.count < routeDepth {
+                path.wrappedValue.append(match)
+            }
+        }
+        coordinator.onPiPRestoreUI = { [weak self] in
+            guard let self, self.retainedMatchID == match.id else { return false }
+            self.restoreRoute?()
+            return true
+        }
+        coordinator.onPiPDidStop = { [weak self, weak coordinator] in
+            self?.scheduleRelease(coordinator)
+        }
+    }
+
+    func claimCoordinator(for matchID: String) -> PlaybackCoordinator? {
+        guard retainedMatchID == matchID, let coordinator = retainedCoordinator else { return nil }
+        retainedCoordinator = nil
+        retainedMatchID = nil
+        restoreRoute = nil
+        coordinator.onPiPRestoreUI = nil
+        coordinator.onPiPWillStart = nil
+        coordinator.onPiPDidStop = nil
+        return coordinator
+    }
+
+    private func scheduleRelease(_ coordinator: PlaybackCoordinator?) {
+        guard let coordinator else { return }
+        Task { @MainActor [weak self, weak coordinator] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, let coordinator,
+                  self.retainedCoordinator === coordinator,
+                  !coordinator.pipActive, !coordinator.restoringPiP else { return }
+            self.retainedCoordinator = nil
+            self.retainedMatchID = nil
+            self.restoreRoute = nil
+            coordinator.onPiPRestoreUI = nil
+            coordinator.onPiPWillStart = nil
+            coordinator.onPiPDidStop = nil
+        }
+    }
+}
+
 /// 详情页吸顶头内的 16:9 直播播放器：复用全局播放内核，支持暂停、静音、全屏与关闭。
 /// 全屏使用同一个播放内核，退出全屏/返回后继续在详情页内播放，不会重新加载。
 @MainActor
 private struct FootballInlineLivePlayer: View {
+    let match: FootballLiveMatch
     let source: FootballLivePluginBridge.Source
     let line: HGPlayLine
     var onClose: () -> Void
@@ -3579,6 +3639,7 @@ private struct FootballInlineLivePlayer: View {
     @State private var exitSnapshot: UIImage?
     /// 通过全屏按钮进入：锁住横屏，直到用户主动退出；旋转进入则不锁定。
     @State private var fullscreenLocked = false
+    @Environment(\.appNavigationPath) private var appNavigationPath
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.layoutMetrics) private var layoutMetrics
 
@@ -3587,16 +3648,19 @@ private struct FootballInlineLivePlayer: View {
     }
 
     init(
+        match: FootballLiveMatch,
         source: FootballLivePluginBridge.Source,
         line: HGPlayLine,
         onClose: @escaping () -> Void
     ) {
+        self.match = match
         self.source = source
         self.line = line
         self.onClose = onClose
-        let coordinator = source.pluginID == FootballLiveMockLines.pluginID
-            ? FootballLiveMockLines.makeCoordinator(series: source.series, line: line)
-            : PlaybackCoordinator(series: source.series)
+        let coordinator = FootballPiPSessionOwner.shared.claimCoordinator(for: match.id)
+            ?? (source.pluginID == FootballLiveMockLines.pluginID
+                ? FootballLiveMockLines.makeCoordinator(series: source.series, line: line)
+                : PlaybackCoordinator(series: source.series))
         _coordinator = StateObject(wrappedValue: coordinator)
     }
 
@@ -3613,7 +3677,7 @@ private struct FootballInlineLivePlayer: View {
             }
             // 全屏层挂载期间隐藏内嵌视频表面，避免同一个引擎表面被两处同时挂载。
             if !holdInlineSurface {
-                PlayerLayerView(coordinator: coordinator, fill: true, engine: coordinator.engineKind)
+                PlayerLayerView(coordinator: coordinator, fill: false, engine: coordinator.engineKind)
             }
             LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
             LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom)
@@ -3666,8 +3730,16 @@ private struct FootballInlineLivePlayer: View {
             coordinator.start()
             coordinator.detail = detail
             coordinator.adoptPreferredLine()
-            if !coordinator.episodes.isEmpty {
+            if coordinator.current == nil, !coordinator.episodes.isEmpty {
                 coordinator.select(0)
+            }
+            coordinator.onPiPWillStart = { [weak coordinator] in
+                guard let coordinator else { return }
+                FootballPiPSessionOwner.shared.retain(
+                    coordinator,
+                    match: match,
+                    path: appNavigationPath
+                )
             }
             // 播放期间允许设备旋转：转到横屏自动全屏，转回竖屏回到内嵌播放。
             OrientationGate.applyVideoOrientation(isPortrait: false)
@@ -3682,6 +3754,8 @@ private struct FootballInlineLivePlayer: View {
         .onDisappear {
             // 全屏层覆盖时不算离开详情页，保持播放与旋转状态。
             guard !holdInlineSurface else { return }
+            // PiP owns the coordinator while the detail view is off-screen. Do not stop its engine.
+            guard !coordinator.pipActive, !coordinator.restoringPiP else { return }
             coordinator.teardown()
             OrientationGate.lockPortrait()
         }
