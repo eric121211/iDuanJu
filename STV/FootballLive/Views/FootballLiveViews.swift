@@ -2572,6 +2572,16 @@ struct FootballMatchDetailView: View {
                             inlineLine = nil
                             inlineSource = nil
                         }
+                    },
+                    onOpenSharedPlayer: {
+                        // Release the inline coordinator before the upstream full-screen player mounts.
+                        withAnimation(DS.select) {
+                            inlineLine = nil
+                            inlineSource = nil
+                        }
+                        appNavigationPath.wrappedValue.append(
+                            Route.footballPlay(source.series, 0, currentMatch, detail)
+                        )
                     }
                 )
                 .id("\(source.pluginID)#\(line.id)")
@@ -3685,6 +3695,7 @@ private struct FootballInlineLivePlayer: View {
     let restoreFullscreen: Bool
     let restoreFullscreenLocked: Bool
     var onClose: () -> Void
+    var onOpenSharedPlayer: () -> Void
 
     private var series: HGSeries { source.series }
     private var detail: HGSeriesDetail { source.detail }
@@ -3719,7 +3730,8 @@ private struct FootballInlineLivePlayer: View {
         line: HGPlayLine,
         restoreFullscreen: Bool,
         restoreFullscreenLocked: Bool,
-        onClose: @escaping () -> Void
+        onClose: @escaping () -> Void,
+        onOpenSharedPlayer: @escaping () -> Void
     ) {
         self.match = match
         self.source = source
@@ -3727,6 +3739,7 @@ private struct FootballInlineLivePlayer: View {
         self.restoreFullscreen = restoreFullscreen
         self.restoreFullscreenLocked = restoreFullscreenLocked
         self.onClose = onClose
+        self.onOpenSharedPlayer = onOpenSharedPlayer
         let coordinator = FootballPiPSessionOwner.shared.claimCoordinator(for: match.id)
             ?? (source.pluginID == FootballLiveMockLines.pluginID
                 ? FootballLiveMockLines.makeCoordinator(series: source.series, line: line)
@@ -3788,9 +3801,9 @@ private struct FootballInlineLivePlayer: View {
                     Spacer(minLength: 0)
                     controlButton(
                         "arrow.up.left.and.arrow.down.right",
-                        identifier: "football.inlinePlayer.fullscreen"
+                        identifier: "football.inlinePlayer.openMainPlayer"
                     ) {
-                        enterFullscreen(locked: true)
+                        onOpenSharedPlayer()
                     }
                 }
             }
