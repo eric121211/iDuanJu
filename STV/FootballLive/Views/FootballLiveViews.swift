@@ -3716,6 +3716,7 @@ private struct FootballInlineLivePlayer: View {
     @State private var orientationController = FootballOrientationController()
     @State private var controlsVisible = true
     @State private var controlsHideTask: Task<Void, Never>?
+    @State private var handingOffToSharedPlayer = false
     @Environment(\.appNavigationPath) private var appNavigationPath
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.layoutMetrics) private var layoutMetrics
@@ -3803,6 +3804,7 @@ private struct FootballInlineLivePlayer: View {
                         "arrow.up.left.and.arrow.down.right",
                         identifier: "football.inlinePlayer.openMainPlayer"
                     ) {
+                        handingOffToSharedPlayer = true
                         onOpenSharedPlayer()
                     }
                 }
@@ -3880,7 +3882,10 @@ private struct FootballInlineLivePlayer: View {
             // PiP owns the coordinator while the detail view is off-screen. Do not stop its engine.
             guard !coordinator.pipActive, !coordinator.restoringPiP else { return }
             coordinator.teardown()
-            orientationController.endPlayback()
+            // The upstream player is taking over orientation; do not force portrait during handoff.
+            if !handingOffToSharedPlayer {
+                orientationController.endPlayback()
+            }
         }
         .fullScreenCover(
             isPresented: $fullscreen,
