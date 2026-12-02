@@ -243,3 +243,16 @@
 - 导航恢复仍采用 `NavigationPath.count` 与进入 PiP 时的栈深度作判断。SwiftUI 的 `NavigationPath` 是不透明容器，当前实现无法可靠枚举并比较其中的具体 route；同深度替换 route 是已知边界，不能通过盲目 append 来修复，否则会在详情页仍存在时制造重复页面。
 - 当前 MPV 引擎的 `makePiPController()` 返回 nil，原生 AVKit PiP 仅适用于支持 PiP 的 AVPlayer 路径；MPV 仍需验证普通播放、全屏 surface 交接和退场，不应宣称已支持原生 PiP。
 - 本轮仍未运行 Xcode 构建或设备测试。
+
+### PiP 返回路径加固（2026-12-02）
+
+本轮针对“从详情页/全屏上滑进入 PiP，切回 App 后回到原比赛继续播放”补充实现：
+
+- 移除基于 `NavigationPath.count` 的深度推断。PiP 启动时保存原始 `NavigationPath` 值快照；只有 AVKit 明确请求恢复 UI 时，才将共享导航路径恢复到该快照。这样不会因同深度替换 route 而误判，也不会通过 append 制造重复详情页。
+- Session Owner 同时保存 PiP 启动时的内嵌/全屏状态，以及全屏是否由用户主动锁定横屏。
+- 详情页重建时先从 owner 读取线路和显示形态，再由播放器视图 claim 原 Coordinator；已有播放项不会重新 select 或重启。
+- 如果详情页视图没有销毁，App 从后台回到前台时也会从 owner 同步线路和显示形态；若原来是全屏，恢复全屏层。
+- 如果详情页路由仍在原位置，恢复快照是幂等赋值，不再重复 append 比赛详情。
+- 普通 App 前后台切换不主动强制导航；用户通过 PiP 的“返回应用”触发 AVKit restore 回调时，才按保存的导航快照回到 PiP 对应的赛事页面。
+
+静态审查范围：`FootballPiPSessionOwner`、`FootballMatchDetailView`、`FootballInlineLivePlayer`、`FootballOrientationController`。本轮未运行 Xcode 编译、自动化测试或真机验证。AVPlayer 原生 PiP 与 MPV 不支持原生 AVKit PiP 的边界保持不变。
