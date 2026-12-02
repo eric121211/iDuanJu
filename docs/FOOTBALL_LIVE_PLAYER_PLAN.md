@@ -1,6 +1,6 @@
 # 赛事专用播放器独立化改造方案
 
-> 状态：实施中；共享 PiP 恢复扩展点及赛事 PiP Session Owner 第一版已提交，独立全屏与控制栏仍待实施  
+> 状态：实施中；共享 PiP 恢复扩展点、赛事 PiP Session Owner、赛事专用全屏 UI 与控制栏自动隐藏已提交，方向状态机与设备回归仍待完成  
 > 目标分支：`feature/live-match-score-card`  
 > 范围：仅赛事（FootballLive）模块。短剧、TVBox 的播放界面和播放行为保持不变。
 
@@ -173,6 +173,20 @@
 - 重新进入详情页时不再无条件 `select(0)`，已有播放项不会被强制重置到第一条。
 
 尚未完成：赛事全屏 UI 替换、控制栏 3 秒自动隐藏、独立方向状态机，以及 PiP 恢复与多线路/刷新场景的设备验证。当前仅完成静态代码核对；未运行 Xcode 构建、单元测试或 IPA workflow。
+
+
+### 已完成：赛事专用全屏 UI 与控制栏自动隐藏（提交 `790766b`、`9b0d9fd`、`caab8e7`）
+
+新增文件：`STV/FootballLive/Views/FootballLiveFullscreenPlayer.swift`
+
+- 全屏赛事画面不再调用通用 `PlayerScreen`，改用赛事专用全屏视图。
+- 全屏视图仅挂载同一个 `PlaybackCoordinator` 的 `PlayerLayerView`，不创建第二个播放内核。
+- 全屏与内嵌画面均使用 `fill: false`，保留完整画面比例。
+- 全屏控制栏静置 3 秒自动隐藏；暂停时控制栏保持显示；点击画面可重新显示。
+- 内嵌控制栏也加入 3 秒自动隐藏，暂停时常驻；点击视频画面或按钮可唤出。
+- 全屏退出继续通过原有快照与 surface 交接流程，避免同一 engine surface 同时挂载。
+
+当前仍需检查：编译兼容性、不同引擎（AVPlayer/MPV）的 surface 展示、PiP 恢复后全屏/内嵌切换，以及方向旋转状态。尚未运行构建或设备测试。
 
 ## 9. 回归与验收清单
 
