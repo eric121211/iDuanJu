@@ -1078,7 +1078,6 @@ private enum FootballMatchListFilter: String, CaseIterable {
 
 private struct FootballMatchCard: View {
     let match: FootballLiveMatch
-    @State private var liveDotVisible = true
 
     private var isLive: Bool {
         [.live, .halftime, .extraTime, .penalties].contains(match.state)
@@ -1128,7 +1127,8 @@ private struct FootballMatchCard: View {
                                 .font(.caption.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(statusColor)
                         }
-                        if match.state == .finished, let dateText = matchDateText(match) {
+                        // 无进行中时钟时（中场休息/中断/已完赛等）回显比赛日期与时间，保持卡片视觉平衡。
+                        if footballLiveClockText(match) == nil, let dateText = matchDateText(match) {
                             Text(dateText)
                                 .font(.caption2.weight(.medium).monospacedDigit())
                                 .foregroundStyle(STVTheme.tertiary)
@@ -1167,13 +1167,6 @@ private struct FootballMatchCard: View {
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("football.matchCard.\(match.id)")
-        .onAppear {
-            if isLive { liveDotVisible = false }
-        }
-        .onChange(of: isLive) { active in
-            if active { liveDotVisible = false }
-            else { liveDotVisible = true }
-        }
     }
 
     private var competitionHeader: some View {
@@ -1186,11 +1179,9 @@ private struct FootballMatchCard: View {
             Spacer(minLength: 4)
             HStack(spacing: 5) {
                 if isLive {
-                    Circle()
-                        .fill(Color.red)
-                        .frame(width: 6, height: 6)
-                        .opacity(liveDotVisible ? 1 : 0.25)
-                        .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: liveDotVisible)
+                    // 统一脉冲红点：闪烁只在出现时触发一次，日期横滑回来后布局稳定，
+                    // 不会被 repeatForever 捕获导致红点左右漂移。
+                    FootballLivePulseDot(size: 6)
                 }
                 Text(scoreStatusText(match))
                     .font(.caption.weight(.bold))
@@ -1275,7 +1266,7 @@ private struct FootballMatchCard: View {
         return "\(day) \(time)"
     }
 
-    /// 已完赛比赛卡片展示的比赛日期与时间。
+    /// 无进行中时钟时卡片展示的比赛日期与时间（中场休息、中断、已完赛等）。
     private func matchDateText(_ match: FootballLiveMatch) -> String? {
         FootballLiveDateFormatter.string(
             from: match.kickoffAt,

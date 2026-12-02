@@ -237,12 +237,21 @@ struct PlayerScreen: View {
             nextDramaPick = await NextDramaRecommender.shared.pickNextDrama(current: d, seasons: seasons, watched: watched)
         }
         .task {
-            // Portrait by default for everything (landscape videos play centred). Rotating the phone (when
+            // Portrait by default (landscape videos play centred). Rotating the phone (when
             // the system rotation lock is off) or the 横屏 button switches to landscape.
-            // 恢复 dev1.6.45 逻辑：播放器在屏期间无条件解锁传感器旋转，赛事模块不得影响短剧/tvbox。
-            OrientationGate.unlock()
+            // dev1.6.45 逻辑 + 更正：仅横片内容解锁传感器旋转，竖屏视频绝不自动旋转横屏。
+            if aspect > 1.0 { OrientationGate.unlock() }
             co.start()
             if co.current == nil { await load() }
+        }
+        .compatOnChange(of: aspect > 1.0) { isLandscapeVideo in
+            // 真实分辨率到手/切集后校准：横片解锁跟随，竖片收回锁定；横屏壳内不动作。
+            guard !landscape else { return }
+            if isLandscapeVideo {
+                OrientationGate.unlock()
+            } else {
+                OrientationGate.lockPortrait()
+            }
         }
         .task(id: "football-player:\(footballMatchData?.id ?? "none"):\(scenePhase == .active)") {
             guard let initial = footballMatchData, let slug = initial.leagueSlug, scenePhase == .active else { return }
