@@ -3805,6 +3805,7 @@ private struct FootballInlineLivePlayer: View {
                         identifier: "football.inlinePlayer.openMainPlayer"
                     ) {
                         handingOffToSharedPlayer = true
+                        coordinator.teardown()
                         onOpenSharedPlayer()
                     }
                 }
@@ -3881,11 +3882,10 @@ private struct FootballInlineLivePlayer: View {
             guard !holdInlineSurface else { return }
             // PiP owns the coordinator while the detail view is off-screen. Do not stop its engine.
             guard !coordinator.pipActive, !coordinator.restoringPiP else { return }
+            // The explicit handoff already released this coordinator before the shared player mounted.
+            guard !handingOffToSharedPlayer else { return }
             coordinator.teardown()
-            // The upstream player is taking over orientation; do not force portrait during handoff.
-            if !handingOffToSharedPlayer {
-                orientationController.endPlayback()
-            }
+            orientationController.endPlayback()
         }
         .fullScreenCover(
             isPresented: $fullscreen,
