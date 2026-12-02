@@ -299,9 +299,9 @@ struct PlayerScreen: View {
                 OrientationGate.lockPortrait()
             } else {
                 // 全屏层只是详情页内播放器的临时外壳：保留播放内核，回到详情页继续播放。
-                // 统一覆盖系统关闭/交互式 dismiss 等非按钮退出路径；回调自身必须幂等。
+                // 方向完全由详情页内的内嵌播放器管理，这里不再改动全局方向，
+                // 避免与详情页退出时的 lockPortrait 交错竞态。
                 onSharedExit?()
-                OrientationGate.exitLandscape()
             }
             adjuster.restoreBrightness()
         }
@@ -865,8 +865,8 @@ struct PlayerScreen: View {
             OrientationGate.lockPortrait()
         } else {
             // 共享播放内核：只关闭全屏外壳，通知内嵌播放器冻结最后一帧并恢复画面。
+            // 方向仍由详情页管理，避免关闭全屏时覆盖详情页的方向状态。
             onSharedExit?()
-            OrientationGate.exitLandscape()
         }
         adjuster.restoreBrightness()
         dismiss()

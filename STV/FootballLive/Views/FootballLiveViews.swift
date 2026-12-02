@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct FootballLeagueOption: Identifiable, Hashable, Codable, Sendable {
     let slug: String
@@ -225,11 +226,118 @@ private struct FootballDateChipFrameKey: PreferenceKey {
     }
 }
 
-/// 日期条顶边在首页滚动视图中的位置：横滑切日期只从日期条及以下开始，避免联赛标签误触。
-private struct FootballDateStripTopKey: PreferenceKey {
-    static var defaultValue: CGFloat = 260
+/// 吸顶筛选头顶边在滚动视图中的位置：吸顶后停在顶部（≈0），据此决定何时铺底色遮住下方内容。
+private struct FootballStickyHeaderTopKey: PreferenceKey {
+    static var defaultValue: CGFloat = 1000
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = nextValue()
+    }
+}
+
+/// 日期条底边在屏幕坐标系中的位置：横滑切日期只从日期条及以下开始，避免联赛标签误触。
+private struct FootballDateStripBottomKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
+/// 挂在首页滚动视图内部，把横向拖动接在底层 UIScrollView 的手势上：
+/// 与滚动、卡片点击同时识别，因此纵向滚动不会被抢走，横向切日期也不需要先按住卡片。
+private struct FootballListPanBridge: UIViewRepresentable {
+    /// 日期条底边（屏幕坐标）：起点高于它的拖动仍然交给日期条自己的拖动手势。
+    var dateStripBottom: CGFloat
+    var onHorizontalIntent: () -> Void
+    var onEnded: (CGFloat, CGFloat) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var dateStripBottom: CGFloat = 0
+        var onHorizontalIntent: (() -> Void)?
+        var onEnded: ((CGFloat, CGFloat) -> Void)?
+        private weak var pan: UIPanGestureRecognizer?
+        private var accepted = false
+
+        func install(on scrollView: UIScrollView) {
+            if let pan, pan.view === scrollView { return }
+            if let pan { pan.view?.removeGestureRecognizer(pan) }
+            let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handle(_:)))
+            recognizer.delegate = self
+            recognizer.cancelsTouchesInView = false
+            recognizer.maximumNumberOfTouches = 1
+            scrollView.addGestureRecognizer(recognizer)
+            pan = recognizer
+        }
+
+        @objc private func handle(_ recognizer: UIPanGestureRecognizer) {
+            switch recognizer.state {
+            case .began:
+                // 日期条位置尚未测量（首帧）时不响应，避免从联赛标签区域误切日期。
+                accepted = dateStripBottom > 0
+                    && recognizer.location(in: nil).y >= dateStripBottom - 1
+            case .changed:
+                guard accepted else { return }
+                let translation = recognizer.translation(in: recognizer.view)
+                if abs(translation.x) > 16, abs(translation.x) > abs(translation.y) * 1.2 {
+                    onHorizontalIntent?()
+                }
+            case .ended:
+                guard accepted else { return }
+                accepted = false
+                let translation = recognizer.translation(in: recognizer.view)
+                onEnded?(translation.x, translation.y)
+            case .cancelled, .failed:
+                // 手势被取消时只用零位移通知上层复位点击屏蔽，不能误切日期。
+                guard accepted else { return }
+                accepted = false
+                onEnded?(0, 0)
+            default:
+                break
+            }
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool { true }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        context.coordinator.dateStripBottom = dateStripBottom
+        context.coordinator.onHorizontalIntent = onHorizontalIntent
+        context.coordinator.onEnded = onEnded
+        view.onEnclosingScrollView = { [weak coordinator = context.coordinator] scrollView in
+            coordinator?.install(on: scrollView)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        context.coordinator.dateStripBottom = dateStripBottom
+        context.coordinator.onHorizontalIntent = onHorizontalIntent
+        context.coordinator.onEnded = onEnded
+        if let scrollView = uiView.enclosingScrollView {
+            context.coordinator.install(on: scrollView)
+        }
+    }
+
+    /// 零内容的探针视图：只用来找到所属的 UIScrollView 并在它上面安装横向拖动识别器。
+    final class ProbeView: UIView {
+        var onEnclosingScrollView: ((UIScrollView) -> Void)?
+        var enclosingScrollView: UIScrollView? {
+            var view = superview
+            while let current = view {
+                if let scrollView = current as? UIScrollView { return scrollView }
+                view = current.superview
+            }
+            return nil
+        }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let scrollView = enclosingScrollView { onEnclosingScrollView?(scrollView) }
+        }
     }
 }
 
@@ -247,9 +355,9 @@ struct FootballLiveHomeView: View {
     /// 日期条固定的五天窗口基准；按住拖动选择时不随选中日期跳动。
     @State private var dateStripAnchor = Calendar.current.startOfDay(for: Date())
     @State private var dateChipFrames: [Int: CGRect] = [:]
-    @State private var dateStripTop: CGFloat = 260
-    @State private var hasMeasuredDateStrip = false
-    /// 首页筛选头是否随滚动进入遮罩状态；顶部静止时保持透明，与页面环境光融合。
+    /// 日期条底边（屏幕坐标），横向切日期手势只从日期条及以下开始。
+    @State private var dateStripBottom: CGFloat = 0
+    /// 首页筛选头是否已吸顶；未吸顶时保持透明，与页面环境光融合。
     @State private var homeHeaderMasked = false
     @State private var didScrubDateStrip = false
     /// 滑动赛事列表时暂时屏蔽比赛卡片点击，避免松手误进详情页。
@@ -516,8 +624,8 @@ struct FootballLiveHomeView: View {
                             .background {
                                 GeometryReader { proxy in
                                     Color.clear.preference(
-                                        key: FootballDateStripTopKey.self,
-                                        value: proxy.frame(in: .named("football.home.scroll")).minY
+                                        key: FootballDateStripBottomKey.self,
+                                        value: proxy.frame(in: .global).maxY
                                     )
                                 }
                             }
@@ -529,40 +637,52 @@ struct FootballLiveHomeView: View {
                         .background(Color.clear)
                     }
                     .background {
-                        ZStack {
-                            // 吸顶后必须先铺满不透明底色；仅使用渐隐渐变会让滚动中的比赛卡片透出来。
-                            if homeHeaderMasked {
-                                Color(uiColor: .systemBackground)
-                            } else {
-                                Color.clear
+                        // 未吸顶时保持透明，让顶部暖色环境光与「赛事中心」标题连成一体；
+                        // 吸顶后铺与页面同源的暖色底，完全盖住滚到下面的列表内容。
+                        if homeHeaderMasked {
+                            ZStack {
+                                STVTheme.bg
+                                FootballWarmTopGlow()
                             }
-                            // 保留原有底部边缘渐隐效果，但渐隐只能作用于遮罩边缘，不能透出列表内容。
-                            LiquidEdgeFade(visible: homeHeaderMasked)
+                            .transition(.opacity)
+                        } else {
+                            Color.clear
                         }
                     }
+                    .background {
+                        // 测量筛选头自身顶边：吸顶后停在滚动视图顶部（≈0），据此铺底色。
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: FootballStickyHeaderTopKey.self,
+                                value: proxy.frame(in: .named("football.home.scroll")).minY
+                            )
+                        }
+                    }
+                    .animation(.easeInOut(duration: 0.16), value: homeHeaderMasked)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("football.home.stickyHeader")
                 }
             }
-            .compatScrollContent()
+            .background {
+                FootballListPanBridge(
+                    dateStripBottom: dateStripBottom,
+                    onHorizontalIntent: noteListHorizontalIntent,
+                    onEnded: { finishListPan(horizontal: $0, vertical: $1) }
+                )
+            }
         }
         .accessibilityIdentifier("football.home.scrollView")
         .coordinateSpace(name: "football.home.scroll")
-        .onPreferenceChange(FootballDateStripTopKey.self) { value in
+        .onPreferenceChange(FootballStickyHeaderTopKey.self) { value in
             guard value.isFinite else { return }
-            if value > 0 {
-                dateStripTop = value
-                hasMeasuredDateStrip = true
-            } else if hasMeasuredDateStrip {
-                dateStripTop = 0
-            }
+            // 吸顶位置受安全区影响可能停在 0~60pt 之间；未吸顶时该值在标题区之后（>120）。
+            let pinned = value <= 60
+            if pinned != homeHeaderMasked { homeHeaderMasked = pinned }
         }
-        .compatOnScrolled(threshold: 6) { scrolled in
-            if scrolled != homeHeaderMasked { homeHeaderMasked = scrolled }
+        .onPreferenceChange(FootballDateStripBottomKey.self) { value in
+            guard value.isFinite else { return }
+            dateStripBottom = value
         }
-        // 左右滑动切换日期放在滚动视图上，避免列表内容手势影响纵向滚动；
-        // 手势内部排除日期条以上的联赛标签区域。
-        .simultaneousGesture(dateSwipeGesture)
         .refreshable {
             await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
         }
@@ -786,36 +906,26 @@ struct FootballLiveHomeView: View {
         return Calendar.current.date(byAdding: .day, value: nearest.key, to: dateStripAnchor)
     }
 
-    /// 左右滑动赛事列表切换日期：左滑看后一天，右滑看前一天。
-    private var dateSwipeGesture: some Gesture {
-        DragGesture(minimumDistance: 10)
-            .onChanged { value in
-                guard value.startLocation.y >= dateStripTop - 1 else { return }
-                let horizontal = abs(value.translation.width)
-                let vertical = abs(value.translation.height)
-                // 横向意图明确后临时屏蔽比赛卡片点击，避免滑动松手误触发进入详情页。
-                if !isSwipingList, horizontal > 16, horizontal > vertical * 1.2 {
-                    isSwipingList = true
-                }
+    /// 横向意图明确后临时屏蔽比赛卡片点击，避免滑动松手误触发进入详情页。
+    private func noteListHorizontalIntent() {
+        if !isSwipingList { isSwipingList = true }
+    }
+
+    /// 列表手势结束时切换日期：左滑看后一天，右滑看前一天。
+    private func finishListPan(horizontal: CGFloat, vertical: CGFloat) {
+        // 日期条上的按住拖动已经切换过日期，避免再叠加一天。
+        if didScrubDateStrip {
+            didScrubDateStrip = false
+        } else if abs(horizontal) > 56, abs(horizontal) > abs(vertical) * 1.5 {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                shiftDate(horizontal < 0 ? 1 : -1)
             }
-            .onEnded { value in
-                guard value.startLocation.y >= dateStripTop - 1 else { return }
-                let horizontal = value.translation.width
-                let vertical = value.translation.height
-                // 日期条上的按住拖动已经切换过日期，避免再叠加一天。
-                if didScrubDateStrip {
-                    didScrubDateStrip = false
-                } else if abs(horizontal) > 56, abs(horizontal) > abs(vertical) * 1.5 {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        shiftDate(horizontal < 0 ? 1 : -1)
-                    }
-                }
-                // 延迟复位，确保同一次松手不会在复位后再次触发卡片点击。
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 150_000_000)
-                    isSwipingList = false
-                }
-            }
+        }
+        // 延迟复位，确保同一次松手不会在复位后再次触发卡片点击。
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            isSwipingList = false
+        }
     }
 
     private func reloadSelection() {
@@ -1788,7 +1898,8 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceLoadTask: Task<Void, Never>?
     @State private var liveSourceError: String?
     @State private var selectedDetailTab: FootballDetailTab = .overview
-    @State private var isScoreHeaderCompact = false
+    /// 0 = 比分卡完全展开，1 = 完全收缩为紧凑条；随滚动连续变化。
+    @State private var headerProgress: CGFloat = 0
     /// 点击线路后在吸顶头下方内嵌播放的线路；非空即展开 16:9 播放器。
     @State private var inlineLine: HGPlayLine?
     /// 当前内嵌线路所属的 Provider；与线路一起决定播放内核与选中态。
@@ -1825,27 +1936,21 @@ struct FootballMatchDetailView: View {
             ScrollView {
                 matchDataPanel
                     .padding(.bottom, 28)
-                    .compatScrollContent()
+                    .compatScrollYContent()
             }
             .accessibilityIdentifier("football.detail.scrollView")
-            // 上滑收起比分卡；下滑恢复由下面的手势处理。
-            .compatOnScrolled(threshold: 16) { scrolled in
-                if scrolled { setScoreHeaderCompact(true) }
+            // 比分卡缩放完全由滚动位置驱动：上滑连续收缩、下滑连续展开。
+            .compatOnScrollYContinuous { y in
+                guard y.isFinite else { return }
+                let p = min(max(y / 110, 0), 1)
+                if abs(p - headerProgress) > 0.001 { headerProgress = p }
             }
-            // 横向滑动切换 Tab；纵向滑动：上滑收起、下滑恢复。
+            // 横向滑动切换 Tab。
             .simultaneousGesture(
                 DragGesture(minimumDistance: 10)
                     .onChanged { value in
                         let dx = abs(value.translation.width)
                         let dy = abs(value.translation.height)
-                        if dy > dx, dy > 10 {
-                            if value.translation.height < -8 {
-                                setScoreHeaderCompact(true)
-                            } else if value.translation.height > 12 {
-                                setScoreHeaderCompact(false)
-                            }
-                            return
-                        }
                         guard dx > 44, dx > dy * 1.4, !didSwipeDetailTab else { return }
                         didSwipeDetailTab = true
                         DS.tick()
@@ -2198,7 +2303,6 @@ struct FootballMatchDetailView: View {
         withAnimation(DS.select) {
             inlineSource = source
             inlineLine = line
-            isScoreHeaderCompact = true
         }
     }
 
@@ -2210,12 +2314,9 @@ struct FootballMatchDetailView: View {
         }
     }
 
-    /// 统一收紧/恢复比分卡；播放器打开期间只允许收起，恢复必须等播放器关闭。
-    private func setScoreHeaderCompact(_ compact: Bool) {
-        guard compact || inlineLine == nil else { return }
-        guard compact != isScoreHeaderCompact else { return }
-        // 布局高度立即切换，避免滚动偏移与高度补间叠加；视觉过渡由吸顶头内部单独负责。
-        isScoreHeaderCompact = compact
+    /// 比分卡实际缩放进度：播放器打开期间固定为完全收缩，关闭后回到跟随滚动。
+    private var headerProgressEffective: CGFloat {
+        inlineLine != nil ? 1 : headerProgress
     }
 
     /// 隐藏调试开关：长按刷新按钮切换模拟线路，用于没有真实直播源时验证 3 条线路与播放。
@@ -2541,7 +2642,9 @@ struct FootballMatchDetailView: View {
     private var detailPinnedHeader: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                // 展开态与紧凑态常驻同一容器，用透明度 + 轻微缩放做过渡，避免由大变小瞬间替换。
+                let progress = headerProgressEffective
+                let expandedHeight = max(detailHeaderExpandedHeight, 120)
+                // 展开态与紧凑态常驻同一容器，随滚动进度连续淡出/淡入，不再阈值切换。
                 scoreHeader
                     .background {
                         GeometryReader { proxy in
@@ -2551,23 +2654,19 @@ struct FootballMatchDetailView: View {
                             )
                         }
                     }
-                    .opacity(isScoreHeaderCompact ? 0 : 1)
-                    .scaleEffect(isScoreHeaderCompact ? 0.94 : 1, anchor: .top)
-                    .allowsHitTesting(!isScoreHeaderCompact)
-                    .accessibilityHidden(isScoreHeaderCompact)
-                    // 只动画展开态自身的透明度与缩放，不把动画扩散到外层高度布局。
-                    .animation(DS.select, value: isScoreHeaderCompact)
+                    .opacity(1 - Double(progress))
+                    .scaleEffect(1 - 0.06 * progress, anchor: .top)
+                    .allowsHitTesting(progress < 0.5)
+                    .accessibilityHidden(progress >= 0.5)
 
                 compactDetailBar
-                    .opacity(isScoreHeaderCompact ? 1 : 0)
-                    .offset(y: isScoreHeaderCompact ? 0 : -8)
-                    .allowsHitTesting(isScoreHeaderCompact)
-                    .accessibilityHidden(!isScoreHeaderCompact)
-                    // 紧凑条仅淡入并轻微位移；外层 58pt 高度仍即时切换。
-                    .animation(DS.select, value: isScoreHeaderCompact)
+                    .opacity(Double(progress))
+                    .offset(y: -8 * (1 - progress))
+                    .allowsHitTesting(progress >= 0.5)
+                    .accessibilityHidden(progress < 0.5)
             }
             .frame(
-                height: isScoreHeaderCompact ? 58 : max(detailHeaderExpandedHeight, 120),
+                height: expandedHeight + (58 - expandedHeight) * progress,
                 alignment: .top
             )
             .clipped()
@@ -3714,7 +3813,8 @@ private struct FootballInlineLivePlayer: View {
     /// 退出全屏时冻结的最后一帧：视频表面重新挂载前用它过渡，避免出现黑帧。
     @State private var exitSnapshot: UIImage?
     /// 赛事方向状态由独立控制器管理；不把赛事策略写入通用 OrientationGate。
-    @State private var orientationController = FootballOrientationController()
+    /// 主动退出全屏且设备仍横持时，抑制自动全屏，直到设备回到竖屏后恢复跟随。
+    @State private var suppressAutoFullscreen = false
     @State private var controlsVisible = true
     @State private var controlsHideTask: Task<Void, Never>?
     @Environment(\.appNavigationPath) private var appNavigationPath
@@ -3769,7 +3869,7 @@ private struct FootballInlineLivePlayer: View {
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    controlsVisible = true
+                    withAnimation(.easeOut(duration: 0.16)) { controlsVisible = true }
                     scheduleControlsHide()
                 }
             VStack(spacing: 0) {
@@ -3806,7 +3906,8 @@ private struct FootballInlineLivePlayer: View {
                         "arrow.up.left.and.arrow.down.right",
                         identifier: "football.inlinePlayer.fullscreen"
                     ) {
-                        enterFullscreen(locked: true)
+                        // 全屏复用原生播放器，只切换呈现形态，不锁定方向。
+                        enterFullscreen()
                     }
                 }
             }
@@ -3841,33 +3942,33 @@ private struct FootballInlineLivePlayer: View {
                     source: source,
                     line: activeLine,
                     fullscreen: fullscreen,
-                    fullscreenLocked: orientationController.isFullscreenLocked,
+                    fullscreenLocked: false,
                     path: appNavigationPath
                 )
             }
-            // 赛事方向策略独立管理：横屏设备可进入全屏，竖屏保持详情内嵌。
-            orientationController.beginInlinePlayback()
+            // 赛事播放期间跟随设备方向：竖持留在详情内嵌，横持进入全屏。
+            OrientationGate.allowDeviceRotation()
             if restoreFullscreen {
-                // PiP 返回时恢复原来的全屏形态；保留用户主动锁定横屏的选择。
-                enterFullscreen(locked: restoreFullscreenLocked)
-            } else if orientationController.shouldEnterFullscreen(isLandscape: isLandscape, isFullscreen: fullscreen) {
+                // PiP 返回时恢复原来的全屏形态。
+                enterFullscreen()
+            } else if isLandscape {
                 // 详情页若在设备已横屏时首次打开，也应直接进入赛事全屏。
-                enterFullscreen(locked: false)
+                enterFullscreen()
             }
             scheduleControlsHide()
         }
         .compatOnChange(of: restoreFullscreen) { shouldRestore in
             if shouldRestore && !fullscreen {
-                enterFullscreen(locked: restoreFullscreenLocked)
+                OrientationGate.allowDeviceRotation()
+                enterFullscreen()
             }
         }
         .compatOnChange(of: isLandscape) { landscape in
-            if orientationController.shouldEnterFullscreen(isLandscape: landscape, isFullscreen: fullscreen) {
-                enterFullscreen(locked: false)
-            } else if orientationController.shouldExitFullscreen(isLandscape: landscape, isFullscreen: fullscreen) {
-                exitFullscreen(fromDeviceRotation: true)
-            } else if !landscape {
-                orientationController.didReturnToPortrait()
+            if landscape {
+                if !fullscreen, !suppressAutoFullscreen { enterFullscreen() }
+            } else {
+                if fullscreen { exitFullscreen(fromDeviceRotation: true) }
+                suppressAutoFullscreen = false
             }
         }
         .compatOnChange(of: coordinator.paused) { paused in
@@ -3882,40 +3983,54 @@ private struct FootballInlineLivePlayer: View {
             controlsHideTask?.cancel()
             // 全屏层覆盖时不算离开详情页，保持播放与旋转状态。
             guard !holdInlineSurface else { return }
-            // PiP owns the coordinator while the detail view is off-screen. Do not stop its engine.
-            guard !coordinator.pipActive, !coordinator.restoringPiP else { return }
+            if coordinator.pipActive || coordinator.restoringPiP {
+                // PiP 保留播放内核，但离开详情页仍需恢复 App 默认竖屏，避免影响短剧/TVBox。
+                OrientationGate.lockPortrait()
+                return
+            }
             coordinator.teardown()
-            orientationController.endPlayback()
+            // 离开详情页恢复 App 默认竖屏，短剧/TVBox 仍各自管理方向。
+            OrientationGate.lockPortrait()
         }
         .fullScreenCover(
             isPresented: $fullscreen,
             onDismiss: {
+                // 若在旧 cover 关闭动画期间已经重新进入全屏，忽略这次迟到回调。
+                guard !fullscreen else { return }
                 // onSharedExit 只覆盖播放器内的主动退出；系统关闭路径也必须先冻结画面。
                 freezeExitFrameIfNeeded()
                 // 等全屏层完全移除后再恢复内嵌视频表面，避免表面被来回抢占。
                 holdInlineSurface = false
-                orientationController.fullscreenDidDismiss(isLandscape: isLandscape)
+                // 退出时设备仍横持就先抑制自动全屏，回竖屏后自动恢复跟随（不是方向锁定）。
+                suppressAutoFullscreen = isLandscape
+                // 回到内嵌后先显示播控，再重新计时自动隐藏。
+                controlsVisible = true
+                scheduleControlsHide()
             }
         ) {
-            // 赛事专用全屏 UI；继续使用同一个 Coordinator 和 Engine，不进入通用 PlayerScreen。
-            FootballLiveFullscreenPlayer(
-                coordinator: coordinator,
-                lineName: activeLineName,
-                onExit: {
+            // 全屏复用原生播放器（播控、PiP、手势、方向），共享同一个播放内核。
+            PlayerScreen(
+                series: source.series,
+                startIndex: 0,
+                detail: source.detail,
+                sharedCoordinator: coordinator,
+                onSharedExit: {
+                    // 播放器内的主动退出：冻结最后一帧；横持退出时抑制立即重新全屏。
                     freezeExitFrameIfNeeded()
-                    orientationController.requestExitFullscreen(isLandscape: isLandscape)
-                    fullscreen = false
+                    suppressAutoFullscreen = isLandscape
                 }
             )
         }
     }
 
-    private func enterFullscreen(locked: Bool) {
+    private func enterFullscreen() {
         guard !fullscreen else { return }
         exitSnapshot = nil
-        orientationController.enterFullscreen(explicitLock: locked)
         holdInlineSurface = true
         fullscreen = true
+        controlsHideTask?.cancel()
+        // 只跟随设备方向，不强制旋转、不锁定横竖屏。
+        OrientationGate.allowDeviceRotation()
     }
 
     private func freezeExitFrameIfNeeded() {
@@ -3929,11 +4044,8 @@ private struct FootballInlineLivePlayer: View {
         // 冻结当前画面：全屏层完全消失、视频表面重新挂载前，用它避免黑帧。
         freezeExitFrameIfNeeded()
         fullscreen = false
-        if fromDeviceRotation {
-            orientationController.completeDeviceDrivenExit()
-        } else {
-            orientationController.requestExitFullscreen(isLandscape: isLandscape)
-        }
+        // 设备驱动的退出已回到竖屏；手动退出若仍横持先抑制自动全屏。
+        if !fromDeviceRotation { suppressAutoFullscreen = isLandscape }
     }
 
     private func scheduleControlsHide() {
