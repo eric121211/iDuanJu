@@ -1,0 +1,480 @@
+import XCTest
+@testable import STV
+
+final class FootballLiveStoreTests: XCTestCase {
+    private func makeMatch(_ id: String, state: FootballLiveMatchState = .live) -> FootballLiveMatch {
+        FootballLiveMatch(
+            id: id, providerID: "espn", providerEventID: id,
+            competition: FootballLiveCompetition(id: "league", name: "League", abbreviation: nil, logoURL: nil, seasonYear: nil),
+            kickoffAt: nil,
+            homeTeam: FootballLiveTeam(id: "home", name: "Home", shortName: nil, abbreviation: nil, logoURL: nil),
+            awayTeam: FootballLiveTeam(id: "away", name: "Away", shortName: nil, abbreviation: nil, logoURL: nil),
+            homeScore: nil, awayScore: nil, state: state, periodNumber: nil, period: .unknown,
+            elapsedSeconds: nil, displayClock: nil, events: [], homeStatistics: [], awayStatistics: [],
+            venueName: nil, venueCity: nil, rawStatus: nil, sourceUpdatedAt: nil,
+            receivedAt: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+    }
+
+    @MainActor
+    func testOlderFullScoreboardCannotOverwriteNewerSingleFixtureRefresh() {
+        var stale = makeMatch("fixture", state: .scheduled)
+        stale.homeScore = nil
+        var fresh = makeMatch("fixture", state: .live)
+        fresh.homeScore = 2
+        fresh.awayScore = 1
+
+        let merged = FootballLiveStore.preservingNewerFixtureUpdates(
+            [stale],
+            current: [fresh],
+            revisionsAtRequestStart: ["fixture": 4],
+            revisionsNow: ["fixture": 5]
+        )
+
+        XCTAssertEqual(merged.count, 1)
+        XCTAssertEqual(merged.first?.state, .live)
+        XCTAssertEqual(merged.first?.homeScore, 2)
+        XCTAssertEqual(merged.first?.awayScore, 1)
+    }
+
+    @MainActor
+    func testNewerSingleFixtureUpdateMissingFromFullResponseIsPreserved() {
+        let staleOther = makeMatch("other", state: .scheduled)
+        let fresh = makeMatch("new-fixture", state: .live)
+
+        let merged = FootballLiveStore.preservingNewerFixtureUpdates(
+            [staleOther],
+            current: [staleOther, fresh],
+            revisionsAtRequestStart: [:],
+            revisionsNow: ["new-fixture": 1]
+        )
+
+        XCTAssertEqual(Set(merged.map(\.id)), Set(["other", "new-fixture"]))
+        XCTAssertEqual(merged.first(where: { $0.id == "new-fixture" })?.state, .live)
+    }
+
+    func testCacheRoundTripsAndSeparatesProviderAndQueryKeys() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = FootballLiveCache(directory: directory)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        await cache.write(matches: [makeMatch("m1")], providerID: "espn", cacheKey: "eng.1|20261129", ttl: 30, now: now)
+
+        let hitValue = await cache.read(providerID: "espn", cacheKey: "eng.1|20261129", now: now.addingTimeInterval(10))
+        let hit = try XCTUnwrap(hitValue)
+        XCTAssertEqual(hit.matches.map(\.id), ["m1"])
+        XCTAssertFalse(hit.isStale)
+        let otherProvider = await cache.read(providerID: "other", cacheKey: "eng.1|20261129", now: now)
+        let otherQuery = await cache.read(providerID: "espn", cacheKey: "esp.1|20261129", now: now)
+        XCTAssertNil(otherProvider)
+        XCTAssertNil(otherQuery)
+    }
+
+    func testCacheCleanupRemovesEntriesOlderThanRetentionWindow() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = FootballLiveCache(directory: directory)
+        let savedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        await cache.write(matches: [makeMatch("old")], providerID: "espn", cacheKey: "eng.1|old", ttl: 60, now: savedAt)
+
+        await cache.cleanup(now: savedAt.addingTimeInterval(8 * 24 * 60 * 60))
+        let entry = await cache.read(providerID: "espn", cacheKey: "eng.1|old", now: savedAt.addingTimeInterval(8 * 24 * 60 * 60))
+        XCTAssertNil(entry)
+    }
+
+    func testCacheSizeLimitEvictsOldStaleEntriesButPreservesFreshEntries() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = FootballLiveCache(directory: directory, maximumCacheBytes: 1)
+        let savedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        await cache.write(matches: [makeMatch("stale")], providerID: "espn", cacheKey: "eng.1|stale", ttl: 1, now: savedAt)
+        await cache.write(matches: [makeMatch("fresh")], providerID: "espn", cacheKey: "eng.1|fresh", ttl: 600, now: savedAt)
+
+        await cache.cleanup(now: savedAt.addingTimeInterval(2))
+        let stale = await cache.read(providerID: "espn", cacheKey: "eng.1|stale", now: savedAt.addingTimeInterval(2))
+        let fresh = await cache.read(providerID: "espn", cacheKey: "eng.1|fresh", now: savedAt.addingTimeInterval(2))
+        XCTAssertNil(stale)
+        XCTAssertNotNil(fresh)
+    }
+
+    func testExpiredCacheIsReturnedAsStaleRatherThanDiscarded() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = FootballLiveCache(directory: directory)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        await cache.write(matches: [makeMatch("old")], providerID: "espn", cacheKey: "eng.1|all", ttl: 1, now: now)
+        let hitValue = await cache.read(providerID: "espn", cacheKey: "eng.1|all", now: now.addingTimeInterval(5))
+        let hit = try XCTUnwrap(hitValue)
+        XCTAssertTrue(hit.isStale)
+        XCTAssertEqual(hit.matches.first?.id, "old")
+    }
+
+    @MainActor
+    func testMatchesAreBucketedByDeviceLocalKickoffDate() throws {
+        func match(_ id: String, kickoff: String?) -> FootballLiveMatch {
+            let date = kickoff.flatMap { FootballLiveDateParser.parse($0) }
+            var value = makeMatch(id)
+            value.kickoffAt = date
+            return value
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let selectedDay = try XCTUnwrap(FootballLiveDateParser.parse("2026-11-29T00:00:00+08:00"))
+        let lafc = match("lafc-stl", kickoff: "2026-11-29T01:30:00Z")
+        let previousDay = match("previous", kickoff: "2026-11-28T15:00:00Z")
+        let noKickoff = match("unknown-time", kickoff: nil)
+        let result = FootballLiveStore.matches(onLocalDate: selectedDay, from: [lafc, previousDay, noKickoff], calendar: calendar)
+        XCTAssertEqual(result.map(\.id), ["lafc-stl", "unknown-time"])
+    }
+
+    @MainActor
+    func testMatchesAreBucketedByLondonLocalDateAcrossBritishSummerTime() throws {
+        func match(_ id: String, kickoff: String) -> FootballLiveMatch {
+            var value = makeMatch(id)
+            value.kickoffAt = FootballLiveDateParser.parse(kickoff)
+            return value
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/London"))
+        let selectedDay = try XCTUnwrap(FootballLiveDateParser.parse("2026-06-01T00:00:00+01:00"))
+        let justAfterLocalMidnight = match("included-before-utc-midnight", kickoff: "2026-05-31T23:30:00Z")
+        let lateSameDay = match("included-late", kickoff: "2026-06-01T22:30:00Z")
+        let nextLocalDay = match("excluded-next-day", kickoff: "2026-06-01T23:30:00Z")
+        let result = FootballLiveStore.matches(
+            onLocalDate: selectedDay,
+            from: [justAfterLocalMidnight, lateSameDay, nextLocalDay],
+            calendar: calendar
+        )
+        XCTAssertEqual(result.map(\.id), ["included-before-utc-midnight", "included-late"])
+    }
+
+    @MainActor
+    func testCacheKeyAndRefreshIntervalsReflectMatchState() {
+        XCTAssertEqual(FootballLiveStore.makeCacheKey(slugs: ["esp.1", "eng.1", "eng.1"], date: nil), "eng.1,esp.1|all")
+        XCTAssertEqual(FootballLiveStore.cacheTTL(for: [makeMatch("live")]), 15)
+        XCTAssertEqual(FootballLiveStore.cacheTTL(for: [makeMatch("scheduled", state: .scheduled)]), 180)
+        XCTAssertEqual(FootballLiveScheduler.refreshInterval(for: [makeMatch("extra", state: .extraTime)]), 10)
+        XCTAssertEqual(FootballLiveScheduler.refreshInterval(for: [makeMatch("live")]), 20)
+        XCTAssertEqual(FootballLiveScheduler.refreshInterval(for: [makeMatch("half", state: .halftime)]), 45)
+        XCTAssertEqual(FootballLiveScheduler.refreshInterval(for: [makeMatch("done", state: .finished)]), 600)
+        XCTAssertEqual(FootballLiveScheduler.detailRefreshInterval(for: .live), 60)
+        XCTAssertEqual(FootballLiveScheduler.detailRefreshInterval(for: .halftime), 120)
+        XCTAssertNil(FootballLiveScheduler.detailRefreshInterval(for: .finished))
+        XCTAssertNil(FootballLiveScheduler.detailRefreshInterval(for: .scheduled))
+        XCTAssertTrue(FootballLiveScheduler.needsPolling([makeMatch("unknown", state: .unknown)]),
+                      "未知状态需要保留轮询以便自愈")
+        XCTAssertFalse(FootballLiveScheduler.needsPolling([makeMatch("done", state: .finished)]))
+    }
+
+    @MainActor
+    func testOverdueScheduledMatchPollsFasterThanScheduled() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var overdue = makeMatch("overdue", state: .scheduled)
+        overdue.kickoffAt = now.addingTimeInterval(-15 * 60)
+        XCTAssertEqual(FootballLiveScheduler.refreshInterval(for: [overdue], now: now), 60)
+
+        var upcoming = makeMatch("upcoming", state: .scheduled)
+        upcoming.kickoffAt = now.addingTimeInterval(2 * 60 * 60)
+        XCTAssertEqual(FootballLiveScheduler.refreshInterval(for: [upcoming], now: now), 180)
+    }
+
+    func testPartialLeagueFailureDoesNotFailWholeScoreboard() async throws {
+        struct PartialStub: FootballLiveScoreboardProviding {
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
+                if leagueSlug == "esp.1" { throw URLError(.timedOut) }
+                return []
+            }
+        }
+        let service = ESPNFootballService(provider: PartialStub())
+        let matches = try await service.fetchScoreboards(leagueSlugs: ["eng.1", "esp.1"])
+        XCTAssertTrue(matches.isEmpty)
+    }
+
+    func testAllLeagueFailuresSurfaceError() async {
+        struct FailingStub: FootballLiveScoreboardProviding {
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
+                throw URLError(.timedOut)
+            }
+        }
+        let service = ESPNFootballService(provider: FailingStub())
+        do {
+            _ = try await service.fetchScoreboards(leagueSlugs: ["eng.1", "esp.1"])
+            XCTFail("所有联赛失败时应向上抛出错误")
+        } catch {
+            // Expected.
+        }
+    }
+
+    @MainActor
+    func testFinishObservationTimeStartsAtFirstConfirmedFinishedSnapshot() {
+        let firstSeen = Date(timeIntervalSince1970: 1_800_000_000)
+        var live = makeMatch("m1", state: .live)
+        live.receivedAt = firstSeen.addingTimeInterval(-600)
+        var finished = makeMatch("m1", state: .finished)
+        finished.receivedAt = firstSeen
+
+        let merged = FootballLiveStore.recordingFinishObservation([finished], previous: [live])
+        XCTAssertEqual(merged.first?.finishedAt, firstSeen)
+
+        var refreshed = makeMatch("m1", state: .finished)
+        refreshed.receivedAt = firstSeen.addingTimeInterval(600)
+        let mergedAgain = FootballLiveStore.recordingFinishObservation([refreshed], previous: merged)
+        XCTAssertEqual(mergedAgain.first?.finishedAt, firstSeen)
+
+        var resumed = makeMatch("m1", state: .live)
+        resumed.receivedAt = firstSeen.addingTimeInterval(1200)
+        let mergedBack = FootballLiveStore.recordingFinishObservation([resumed], previous: mergedAgain)
+        XCTAssertNil(mergedBack.first?.finishedAt)
+
+        // 切换日期/赛事会清空当前快照，但已知完场时间应继续沿用。
+        var afterQueryChange = makeMatch("m1", state: .finished)
+        afterQueryChange.receivedAt = firstSeen.addingTimeInterval(1800)
+        let mergedAcrossQueries = FootballLiveStore.recordingFinishObservation(
+            [afterQueryChange],
+            previous: [],
+            known: ["m1": firstSeen]
+        )
+        XCTAssertEqual(mergedAcrossQueries.first?.finishedAt, firstSeen)
+    }
+
+    func testStorePublishesFetchedSnapshotAndCancelsOldQueryGeneration() async throws {
+        struct Stub: FootballLiveScoreboardProviding {
+            let result: [FootballLiveMatch]
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] { result }
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let liveMatch = makeMatch("live")
+        let store = await MainActor.run {
+            FootballLiveStore(service: ESPNFootballService(provider: Stub(result: [liveMatch])),
+                              cache: FootballLiveCache(directory: directory))
+        }
+        await store.load(leagueSlugs: ["eng.1"])
+        let snapshot = await MainActor.run { store.matches.map(\.id) }
+        XCTAssertEqual(snapshot, ["live"])
+        await store.cancelPendingRefresh()
+    }
+
+    func testSingleMatchRefreshIsDiscardedAfterActiveLeagueChanges() async throws {
+        actor ControlledProvider: FootballLiveScoreboardProviding {
+            let initial: FootballLiveMatch
+            let replacement: FootballLiveMatch
+            private var englishRequests = 0
+            private var pending: CheckedContinuation<[FootballLiveMatch], Error>?
+            private var startedWaiters: [CheckedContinuation<Void, Never>] = []
+
+            init(initial: FootballLiveMatch, replacement: FootballLiveMatch) {
+                self.initial = initial
+                self.replacement = replacement
+            }
+
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
+                if leagueSlug == "esp.1" { return [replacement] }
+                englishRequests += 1
+                if englishRequests == 1 { return [initial] }
+                return try await withCheckedThrowingContinuation { continuation in
+                    pending = continuation
+                    let waiters = startedWaiters
+                    startedWaiters.removeAll()
+                    waiters.forEach { $0.resume() }
+                }
+            }
+
+            func waitForRefreshToStart() async {
+                if pending != nil { return }
+                await withCheckedContinuation { startedWaiters.append($0) }
+            }
+
+            func releaseStaleResponse() {
+                pending?.resume(returning: [initial])
+                pending = nil
+            }
+        }
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var initial = makeMatch("english-match")
+        initial.providerEventID = "401879227"
+        var replacement = makeMatch("spanish-match")
+        replacement.providerEventID = "401879228"
+        let provider = ControlledProvider(initial: initial, replacement: replacement)
+        let store = await MainActor.run {
+            FootballLiveStore(
+                service: ESPNFootballService(provider: provider),
+                cache: FootballLiveCache(directory: directory)
+            )
+        }
+
+        await store.load(leagueSlugs: ["eng.1"])
+        let refresh = Task {
+            await store.refreshMatch(leagueSlug: "eng.1", eventID: "401879227")
+        }
+        await provider.waitForRefreshToStart()
+
+        await store.load(leagueSlugs: ["esp.1"])
+        await provider.releaseStaleResponse()
+        await refresh.value
+
+        let snapshot = await MainActor.run { store.matches.map(\.id) }
+        XCTAssertEqual(snapshot, ["spanish-match"],
+                       "旧联赛的播放器刷新不得写入新联赛的活动快照")
+        await store.cancelPendingRefresh()
+    }
+
+    func testDetailCacheRoundTripsAndUsesIndependentNamespace() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = FootballLiveCache(directory: directory)
+        let detail = FootballLiveMatchDetail(
+            id: "espn:123", providerID: "espn", providerEventID: "123",
+            summary: nil, venueName: "Ground", attendance: nil,
+            teamStatistics: [], players: [], events: [], receivedAt: Date(timeIntervalSince1970: 100)
+        )
+        await cache.writeDetail(detail, ttl: 60, now: Date(timeIntervalSince1970: 100))
+        let entryValue = await cache.readDetail(providerID: "espn", eventID: "123", now: Date(timeIntervalSince1970: 120))
+        let entry = try XCTUnwrap(entryValue)
+        XCTAssertEqual(entry.detail.id, "espn:123")
+        XCTAssertFalse(entry.isStale)
+        let missing = await cache.readDetail(providerID: "other", eventID: "123", now: Date(timeIntervalSince1970: 120))
+        XCTAssertNil(missing)
+    }
+
+    func testExpiredInMemoryDetailDoesNotSuppressRefresh() async throws {
+        actor Counter {
+            private(set) var value = 0
+            func increment() { value += 1 }
+        }
+        struct Stub: FootballLiveScoreboardProviding, FootballLiveMatchDetailProviding {
+            let counter: Counter
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] { [] }
+            func fetchMatchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetail {
+                await counter.increment()
+                return FootballLiveMatchDetail(
+                    id: "espn:\(eventID)", providerID: "espn", providerEventID: eventID,
+                    summary: nil, venueName: nil, attendance: nil,
+                    teamStatistics: [], players: [], events: [],
+                    receivedAt: Date(timeIntervalSinceNow: -901)
+                )
+            }
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let counter = Counter()
+        let store = await MainActor.run {
+            FootballLiveStore(
+                service: ESPNFootballService(provider: Stub(counter: counter)),
+                cache: FootballLiveCache(directory: directory)
+            )
+        }
+        await store.loadDetail(leagueSlug: "eng.1", eventID: "123456")
+        await store.loadDetail(leagueSlug: "eng.1", eventID: "123456")
+        let requestCount = await counter.value
+        XCTAssertEqual(requestCount, 2)
+    }
+
+    func testConcurrentDetailLoadsForSameEventShareOneRequest() async throws {
+        actor Counter {
+            private(set) var value = 0
+            func increment() { value += 1 }
+        }
+        struct Stub: FootballLiveScoreboardProviding, FootballLiveMatchDetailProviding {
+            let counter = Counter()
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] { [] }
+            func fetchMatchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetail {
+                await counter.increment()
+                try await Task.sleep(nanoseconds: 30_000_000)
+                return FootballLiveMatchDetail(
+                    id: "espn:\(eventID)", providerID: "espn", providerEventID: eventID,
+                    summary: nil, venueName: nil, attendance: nil,
+                    teamStatistics: [], players: [], events: [], receivedAt: Date()
+                )
+            }
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let stub = Stub()
+        let store = await MainActor.run {
+            FootballLiveStore(service: ESPNFootballService(provider: stub), cache: FootballLiveCache(directory: directory))
+        }
+        async let first: Void = store.loadDetail(leagueSlug: "eng.1", eventID: "123")
+        async let second: Void = store.loadDetail(leagueSlug: "eng.1", eventID: "123")
+        _ = await (first, second)
+        let requestCount = await stub.counter.value
+        XCTAssertEqual(requestCount, 1)
+        let detailID = await MainActor.run { store.matchDetails["123"]?.id }
+        XCTAssertEqual(detailID, "espn:123")
+    }
+    func testEmptyLeagueSelectionClearsPreviousMatchSnapshot() async throws {
+        struct Stub: FootballLiveScoreboardProviding {
+            let result: [FootballLiveMatch]
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] { result }
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = await MainActor.run {
+            FootballLiveStore(
+                service: ESPNFootballService(provider: Stub(result: [makeMatch("previous")])),
+                cache: FootballLiveCache(directory: directory)
+            )
+        }
+        await store.load(leagueSlugs: ["eng.1"])
+        let initialIDs = await MainActor.run { store.matches.map(\.id) }
+        XCTAssertEqual(initialIDs, ["previous"])
+
+        await store.load(leagueSlugs: [])
+        let snapshot = await MainActor.run { (store.matches, store.isLoading, store.lastReceivedAt) }
+        XCTAssertTrue(snapshot.0.isEmpty)
+        XCTAssertFalse(snapshot.1)
+        XCTAssertNil(snapshot.2)
+    }
+}
+
+
+final class FootballLivePluginBridgeTests: XCTestCase {
+    private func makeMatch(
+        providerID: String = "espn",
+        eventID: String = "401234567",
+        leagueSlug: String? = "eng.1",
+        state: FootballLiveMatchState = .live,
+        kickoff: String = "2026-11-29T17:30:00Z"
+    ) -> FootballLiveMatch {
+        let date = ISO8601DateFormatter().date(from: kickoff)
+        return FootballLiveMatch(
+            id: "espn:\(eventID)", providerID: providerID, providerEventID: eventID,
+            leagueSlug: leagueSlug,
+            competition: FootballLiveCompetition(id: "eng.1", name: "Premier League", abbreviation: "EPL", logoURL: nil, seasonYear: 2026),
+            kickoffAt: date,
+            homeTeam: FootballLiveTeam(id: "home", name: "Home FC", shortName: "Home", abbreviation: "HOM", logoURL: nil),
+            awayTeam: FootballLiveTeam(id: "away", name: "Away FC", shortName: "Away", abbreviation: "AWA", logoURL: nil),
+            homeScore: 2, awayScore: 1, state: state, periodNumber: 2, period: .secondHalf,
+            elapsedSeconds: 1_380, displayClock: "23′", events: [], homeStatistics: [], awayStatistics: [],
+            venueName: nil, venueCity: nil, rawStatus: nil, sourceUpdatedAt: nil, receivedAt: Date()
+        )
+    }
+
+    func testBuildsPluginSeriesWithProviderQualifiedESPNIdentity() throws {
+        let series = try XCTUnwrap(FootballLivePluginBridge.makeSeries(for: makeMatch()))
+        XCTAssertEqual(series.source.pluginID, "com.eric.idj.footballlive")
+        XCTAssertEqual(series.seriesId, "api:eng.1:401234567")
+        XCTAssertEqual(series.liveMatch?.status, "live")
+        XCTAssertEqual(series.liveMatch?.homeScore, 2)
+        XCTAssertEqual(series.liveMatch?.awayScore, 1)
+        XCTAssertEqual(series.liveMatch?.matchDate, "2026-11-30")
+        XCTAssertEqual(series.liveMatch?.kickoff, "01:30")
+    }
+
+    func testMapsFinishedAndScheduledStatesWithoutOverwritingESPNData() throws {
+        let finished = try XCTUnwrap(FootballLivePluginBridge.makeSeries(for: makeMatch(state: .finished)))
+        XCTAssertEqual(finished.liveMatch?.status, "finished")
+        let scheduled = try XCTUnwrap(FootballLivePluginBridge.makeSeries(for: makeMatch(state: .scheduled)))
+        XCTAssertEqual(scheduled.liveMatch?.status, "scheduled")
+        XCTAssertNil(scheduled.liveMatch?.homeScore)
+        XCTAssertNil(scheduled.liveMatch?.awayScore)
+    }
+
+    func testRejectsNonESPNOrMalformedMatchIdentity() {
+        XCTAssertNil(FootballLivePluginBridge.makeSeries(for: makeMatch(providerID: "other")))
+        XCTAssertNil(FootballLivePluginBridge.makeSeries(for: makeMatch(eventID: "bad/id")))
+        XCTAssertNil(FootballLivePluginBridge.makeSeries(for: makeMatch(leagueSlug: nil)))
+    }
+}
