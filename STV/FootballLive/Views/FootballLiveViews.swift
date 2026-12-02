@@ -3664,8 +3664,8 @@ private struct FootballInlineLivePlayer: View {
     @State private var holdInlineSurface = false
     /// 退出全屏时冻结的最后一帧：视频表面重新挂载前用它过渡，避免出现黑帧。
     @State private var exitSnapshot: UIImage?
-    /// 通过全屏按钮进入：锁住横屏，直到用户主动退出；旋转进入则不锁定。
-    @State private var fullscreenLocked = false
+    /// 赛事方向状态由独立控制器管理；不把赛事策略写入通用 OrientationGate。
+    @State private var orientationController = FootballOrientationController()
     @State private var controlsVisible = true
     @State private var controlsHideTask: Task<Void, Never>?
     @Environment(\.appNavigationPath) private var appNavigationPath
@@ -3773,6 +3773,7 @@ private struct FootballInlineLivePlayer: View {
             }
             coordinator.onPiPWillStart = { [weak coordinator] in
                 guard let coordinator else { return }
+                orientationController.suspendForPiP()
                 FootballPiPSessionOwner.shared.retain(
                     coordinator,
                     match: match,
@@ -3781,14 +3782,14 @@ private struct FootballInlineLivePlayer: View {
                     path: appNavigationPath
                 )
             }
-            // 播放期间允许设备旋转：转到横屏自动全屏，转回竖屏回到内嵌播放。
-            OrientationGate.applyVideoOrientation(isPortrait: false)
+            // 赛事方向策略独立管理：横屏设备可进入全屏，竖屏保持详情内嵌。
+            orientationController.beginInlinePlayback()
             scheduleControlsHide()
         }
         .compatOnChange(of: isLandscape) { landscape in
-            if landscape {
-                if !fullscreen { enterFullscreen(locked: false) }
-            } else if fullscreen, !fullscreenLocked {
+            if orientationController.shouldEnterFullscreen(isLandscape: landscape, isFullscreen: fullscreen) {
+                enterFullscreen(locked: false)
+            } else if orientationController.shouldExitFullscreen(isLandscape: landscape, isFullscreen: fullscreen) {
                 exitFullscreen()
             }
         }
@@ -3807,7 +3808,7 @@ private struct FootballInlineLivePlayer: View {
             // PiP owns the coordinator while the detail view is off-screen. Do not stop its engine.
             guard !coordinator.pipActive, !coordinator.restoringPiP else { return }
             coordinator.teardown()
-            OrientationGate.lockPortrait()
+            orientationController.endPlayback()
         }
         .fullScreenCover(
             isPresented: $fullscreen,
@@ -3816,8 +3817,7 @@ private struct FootballInlineLivePlayer: View {
                 freezeExitFrameIfNeeded()
                 // 等全屏层完全移除后再恢复内嵌视频表面，避免表面被来回抢占。
                 holdInlineSurface = false
-                fullscreenLocked = false
-                OrientationGate.exitLandscape()
+                orientationController.fullscreenDidDismiss()
             }
         ) {
             // 赛事专用全屏 UI；继续使用同一个 Coordinator 和 Engine，不进入通用 PlayerScreen。
@@ -3826,7 +3826,7 @@ private struct FootballInlineLivePlayer: View {
                 lineName: activeLineName,
                 onExit: {
                     freezeExitFrameIfNeeded()
-                    fullscreenLocked = false
+                    orientationController.requestExitFullscreen()
                     fullscreen = false
                 }
             )
@@ -3836,15 +3836,9 @@ private struct FootballInlineLivePlayer: View {
     private func enterFullscreen(locked: Bool) {
         guard !fullscreen else { return }
         exitSnapshot = nil
-        fullscreenLocked = locked
+        orientationController.enterFullscreen(explicitLock: locked)
         holdInlineSurface = true
         fullscreen = true
-        if locked {
-            // 明确点击全屏按钮：锁住横屏，旋转设备也不会退出。
-            OrientationGate.enterLandscape()
-        } else {
-            OrientationGate.applyVideoOrientation(isPortrait: false)
-        }
     }
 
     private func freezeExitFrameIfNeeded() {
@@ -3858,9 +3852,8 @@ private struct FootballInlineLivePlayer: View {
         // 冻结当前画面：全屏层完全消失、视频表面重新挂载前，用它避免黑帧。
         freezeExitFrameIfNeeded()
         fullscreen = false
-        fullscreenLocked = false
-        // 退出全屏回到竖屏详情页，播放内核保持不变，继续播放。
-        OrientationGate.exitLandscape()
+        // 退出全屏回到详情页；方向控制器负责幂等恢复。
+        orientationController.requestExitFullscreen()
     }
 
     private func scheduleControlsHide() {
