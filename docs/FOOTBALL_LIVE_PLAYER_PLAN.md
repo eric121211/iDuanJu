@@ -1,6 +1,6 @@
 # 赛事专用播放器独立化改造方案
 
-> 状态：方案确认，待实施  
+> 状态：方案确认；第一阶段静态审查已完成，播放器实现待进行  
 > 目标分支：`feature/live-match-score-card`  
 > 范围：仅赛事（FootballLive）模块。短剧、TVBox 的播放界面和播放行为保持不变。
 
@@ -31,10 +31,10 @@
 
 ### 明确不修改
 
-- `STV/Views/VerticalPlayerView.swift`
-- `STV/Library/Orientation.swift`
-- 通用 `PlaybackCoordinator` 的既有短剧/TVBox行为
-- 短剧、TVBox 的页面、控制栏、自动隐藏、方向和 PiP 交互
+- `STV/Views/VerticalPlayerView.swift` 的通用界面与短剧/TVBox行为。
+- `STV/Library/Orientation.swift` 的通用方向策略。
+- 通用 `PlaybackCoordinator` 的既有短剧/TVBox行为。
+- 短剧、TVBox 的页面、控制栏、自动隐藏、方向和 PiP 交互。
 
 如需接入底层 PiP 能力，优先调用现有播放内核/协调器已提供的能力；若发现能力缺口，先评估赛事侧适配器能否解决。只有确实无法复用时，才提出最小公共接口变更并单独审查，不能顺手改变其他模块行为。
 
@@ -98,14 +98,37 @@
 
 ## 6. 实施顺序
 
-1. 静态审查现有赛事播放器入口、`PlaybackCoordinator` 的 surface/播放控制/PiP API，以及赛事详情页导航结构。
-2. 新增赛事播放器视图与赛事专用状态协调器，先接入内嵌播放器和 3 秒自动隐藏。
-3. 接入赛事专用全屏界面与方向状态管理，验证画面比例和横竖屏切换。
-4. 接入 PiP 生命周期与详情页恢复，确保恢复时复用原播放会话。
-5. 删除/替换赛事旧播放器入口中的重复实现，不触碰通用播放器。
-6. 更新本文档的实际实现、文件变更和测试结果。
+1. [x] 静态审查赛事播放器入口、`PlaybackCoordinator` 的 surface/播放控制/PiP API。
+2. [ ] 完成赛事详情页导航结构审查，确定 PiP 恢复回调的路由接入点。
+3. [ ] 新增赛事播放器视图与赛事专用状态协调器，先接入内嵌播放器和 3 秒自动隐藏。
+4. [ ] 接入赛事专用全屏界面与方向状态管理，验证画面比例和横竖屏切换。
+5. [ ] 接入 PiP 生命周期与详情页恢复，确保恢复时复用原播放会话。
+6. [ ] 删除/替换赛事旧播放器入口中的重复实现，不触碰通用播放器。
+7. [ ] 更新本文档的实际实现、文件变更和测试结果。
 
-## 7. 回归与验收清单
+## 7. 第一阶段静态审查记录（2026-12-02）
+
+已检查目标分支以下文件：
+
+- `STV/FootballLive/Views/FootballLiveViews.swift`
+- `STV/Views/VerticalPlayerView.swift`
+- `STV/Library/Orientation.swift`
+- `STV/Playback/PlaybackCoordinator.swift`
+
+确认的现状与影响：
+
+1. 当前赛事内嵌播放器仍在 `FootballLiveViews.swift` 中实现为 `FootballInlineLivePlayer`，通过 `PlayerLayerView(coordinator:fill:true)` 渲染，存在强制填充裁切风险。
+2. 赛事全屏当前调用通用 `PlayerScreen`，虽然共享同一 `PlaybackCoordinator`，但不符合“赛事拥有独立全屏 UI”的隔离目标。后续要替换为赛事自己的全屏视图，不能继续将赛事标记/分支塞入通用播放器。
+3. 当前内嵌赛事控制栏直接常驻，没有赛事自己的交互计时和 3 秒自动隐藏机制。
+4. `PlaybackCoordinator` 已实现 `AVPictureInPictureControllerDelegate`，并提供 `pipActive`、`pipPossible`、`restoringPiP`、`togglePiP()` 和 PiP 恢复回调。底层 PiP 不应另造一套。
+5. 现有 `handlePiPRestoreUI` 只设置恢复状态并在播放协调器仍活动时返回 Bool；当前可见实现没有赛事详情路由恢复回调。因此需要增加一个可选、默认 nil 的窄回调/代理接口，让赛事模块在系统要求恢复 UI 时恢复自己的详情路由。非赛事播放器不设置此回调，原行为保持不变。
+6. `PlaybackCoordinator.teardown()` 会停止 PiP 并释放播放内核；因此赛事详情视图在 PiP 活跃期间不能按普通离场流程 teardown。必须在赛事视图中区分普通离场、全屏覆盖和 PiP 挂起，并在正确生命周期结束时清理。
+7. 当前赛事全屏与方向状态调用 `OrientationGate`；通用方向文件保持不改。赛事侧需要以单一状态机防止重复进入/退出，且不能让 PiP 恢复触发额外旋转。
+8. 目前还未审查详情页实际路由定义和导航栈持有方式，不能在未确认路由模型前写入臆测的恢复代码。
+
+审查结论：可以复用现有播放内核和 PiP controller，但赛事 UI、控制栏、全屏层与 PiP 路由恢复必须独立。PiP 恢复需要一个可选回调桥接；这是唯一预计可能触及共享协调器的窄接口，默认 nil，不改变短剧/TVBox行为。
+
+## 8. 回归与验收清单
 
 ### 赛事模块
 
@@ -125,8 +148,8 @@
 - [ ] TVBox 播放、暂停、进度、控制栏自动隐藏正常。
 - [ ] 短剧/TVBox 的横竖屏和全屏行为与改造前一致。
 - [ ] 短剧/TVBox PiP 行为与改造前一致。
-- [ ] 赛事改造未修改通用播放器和通用方向管理文件。
+- [ ] 赛事改造未改变通用播放器的既有界面和默认 PiP 行为。
 
-## 8. 本次方案提交范围
+## 9. 本阶段范围
 
-本次仅新增/更新方案文档，不实施播放器代码改造，不触发 IPA 构建。后续每完成一个实施子项，更新本文档记录实际文件、实现细节、测试结果和未解决问题；继续在 `feature/live-match-score-card` 分支开发，不提前合并 main。
+本阶段完成方案文档与静态审查记录；尚未实施播放器代码改造，未触发 IPA 构建。后续继续在 `feature/live-match-score-card` 分支开发，不提前合并 main。
