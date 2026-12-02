@@ -242,19 +242,6 @@ private struct FootballDateStripBottomKey: PreferenceKey {
     }
 }
 
-/// 日期条顶边在滚动视图中的位置：横滑切日期只从日期条及以下开始，避免联赛标签误触。
-private struct FootballDateStripTopKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
-/// 日期条顶边的非观察缓存：滚动时每帧变化，不写 @State，避免整页逐帧重算。
-final class FootballDateStripGuide {
-    var top: CGFloat = 0
-}
-
 /// 日期条底边的非观察缓存：滚动过程中每帧都会变化，不能写进 @State，否则整页会逐帧重算。
 final class FootballDateStripTracker {
     var bottom: CGFloat = 0
@@ -444,11 +431,11 @@ struct FootballLiveHomeView: View {
     @State private var dateStripAnchor = Calendar.current.startOfDay(for: Date())
     @State private var dateChipFrames: [Int: CGRect] = [:]
     /// 日期条底边（屏幕坐标），横向切日期手势只从日期条及以下开始。
-    @State private var dateStripGuide = FootballDateStripGuide()
-    /// 首页筛选头是否已吸顶；未吸顶时保持透明，与页面环境光融合。
+    @State private var dateStripTracker = FootballDateStripTracker()
+    /// 筛选头是否已真正贴顶：贴顶后才铺底色并向上延伸覆盖状态栏；未贴顶保持透明，与页面环境光融合。
     @State private var homeHeaderMasked = false
-    /// 筛选头是否已经真正贴顶（用于把底色延伸到状态栏区域）。
-    @State private var homeHeaderPinned = false
+    /// 状态栏顶部高度（安全区顶），用于贴顶判定与遮罩向上延伸量，避免硬编码阈值。
+    @State private var statusBarTop: CGFloat = 0
     @State private var didScrubDateStrip = false
     /// 滑动赛事列表时暂时屏蔽比赛卡片点击，避免松手误进详情页。
     @State private var isSwipingList = false
@@ -714,8 +701,8 @@ struct FootballLiveHomeView: View {
                             .background {
                                 GeometryReader { proxy in
                                     Color.clear.preference(
-                                        key: FootballDateStripTopKey.self,
-                                        value: proxy.frame(in: .named("football.home.scroll")).minY
+                                        key: FootballDateStripBottomKey.self,
+                                        value: proxy.frame(in: .global).maxY
                                     )
                                 }
                             }
@@ -727,16 +714,24 @@ struct FootballLiveHomeView: View {
                         .background(Color.clear)
                     }
                     .background {
-                        // 未吸顶时保持透明，让顶部暖色环境光与「赛事中心」标题连成一体；
-                        // 吸顶后铺与页面同源的暖色底；真正贴顶时再向上延伸，盖住状态栏下的穿透。
+                        // 未贴顶时保持透明，让顶部暖色环境光与「赛事中心」标题连成一体，不出现色块边界；
+                        // 贴顶后铺与页面同源的暖色底，并按实测状态栏高度向上延伸，盖住状态栏下的穿透。
                         if homeHeaderMasked {
                             ZStack {
                                 STVTheme.bg
                                 FootballWarmTopGlow()
                             }
                             .ignoresSafeArea(edges: .top)
-                            .padding(.top, homeHeaderPinned ? 240 : 0)
-                            .offset(y: homeHeaderPinned ? -240 : 0)
+                            .padding(.top, statusBarTop)
+                            .offset(y: -statusBarTop)
+                            .overlay(alignment: .bottom) {
+                                // 底缘快速渐隐，柔化遮罩与下方内容的交界；叠在实色之上，不会透卡。
+                                LinearGradient(
+                                    colors: [STVTheme.bg.opacity(0), STVTheme.bg],
+                                    startPoint: .top, endPoint: .bottom
+                                )
+                                .frame(height: 14)
+                            }
                             .transition(.opacity)
                         } else {
                             Color.clear
@@ -756,27 +751,37 @@ struct FootballLiveHomeView: View {
                     .accessibilityIdentifier("football.home.stickyHeader")
                 }
             }
-            .compatScrollContent()
+            .background {
+                // 把横向拖动接在底层 UIScrollView 上：与滚动、卡片点击同时识别，
+                // 纵向滚动不会被抢走，横向切日期也不需要先按住卡片。
+                FootballListPanBridge(
+                    tracker: dateStripTracker,
+                    onHorizontalIntent: noteListHorizontalIntent,
+                    onEnded: { finishListPan(horizontal: $0, vertical: $1) }
+                )
+            }
         }
         .accessibilityIdentifier("football.home.scrollView")
         .coordinateSpace(name: "football.home.scroll")
-        // 与 f0b30c1 一致：滚动超过 6pt 即进入吸顶遮罩状态。
-        .compatOnScrolled(threshold: 6) { scrolled in
-            if scrolled != homeHeaderMasked { homeHeaderMasked = scrolled }
-        }
         .onPreferenceChange(FootballStickyHeaderTopKey.self) { value in
             guard value.isFinite else { return }
-            // 贴顶时头部顶边在安全区下方（约 60pt）；未贴顶时在标题区之后。
-            let pinned = value <= 85
-            if pinned != homeHeaderPinned { homeHeaderPinned = pinned }
+            // 贴顶 = 筛选头顶边到达安全区下缘；用实测状态栏高度判定，避免硬编码阈值提前误判。
+            let pinned = statusBarTop > 0 ? value <= statusBarTop + 2 : value <= 85
+            if pinned != homeHeaderMasked { homeHeaderMasked = pinned }
         }
-        .onPreferenceChange(FootballDateStripTopKey.self) { value in
+        .onPreferenceChange(FootballDateStripBottomKey.self) { value in
             guard value.isFinite else { return }
             // 写入引用缓存而不是 @State：滚动时该值逐帧变化，绑定 @State 会让整页逐帧重算。
-            dateStripGuide.top = value
+            dateStripTracker.bottom = value
         }
-        // 左右滑动切换日期放在滚动视图上，避免列表内容手势影响纵向滚动。
-        .simultaneousGesture(dateSwipeGesture)
+        .background {
+            // 实测状态栏顶部高度：贴顶判定与遮罩延伸量都以它为准。
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { statusBarTop = geo.safeAreaInsets.top }
+                    .compatOnChange(of: geo.safeAreaInsets.top) { statusBarTop = $0 }
+            }
+        }
         .refreshable {
             await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
         }
@@ -998,38 +1003,6 @@ struct FootballLiveHomeView: View {
             return nil
         }
         return Calendar.current.date(byAdding: .day, value: nearest.key, to: dateStripAnchor)
-    }
-
-    /// 左右滑动赛事列表切换日期：左滑看后一天，右滑看前一天。
-    private var dateSwipeGesture: some Gesture {
-        DragGesture(minimumDistance: 10)
-            .onChanged { value in
-                guard dateStripGuide.top > 0, value.startLocation.y >= dateStripGuide.top - 1 else { return }
-                let horizontal = abs(value.translation.width)
-                let vertical = abs(value.translation.height)
-                // 横向意图明确后临时屏蔽比赛卡片点击，避免滑动松手误触发进入详情页。
-                if !isSwipingList, horizontal > 16, horizontal > vertical * 1.2 {
-                    isSwipingList = true
-                }
-            }
-            .onEnded { value in
-                guard dateStripGuide.top > 0, value.startLocation.y >= dateStripGuide.top - 1 else { return }
-                let horizontal = value.translation.width
-                let vertical = value.translation.height
-                // 日期条上的按住拖动已经切换过日期，避免再叠加一天。
-                if didScrubDateStrip {
-                    didScrubDateStrip = false
-                } else if abs(horizontal) > 56, abs(horizontal) > abs(vertical) * 1.5 {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        shiftDate(horizontal < 0 ? 1 : -1)
-                    }
-                }
-                // 延迟复位，确保同一次松手不会在复位后再次触发卡片点击。
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 150_000_000)
-                    isSwipingList = false
-                }
-            }
     }
 
     /// 横向意图明确后临时屏蔽比赛卡片点击，避免滑动松手误触发进入详情页。
@@ -2075,7 +2048,8 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceLoadTask: Task<Void, Never>?
     @State private var liveSourceError: String?
     @State private var selectedDetailTab: FootballDetailTab = .overview
-    @State private var isScoreHeaderCompact = false
+    /// 0 = 比分卡完全展开，1 = 完全收缩为紧凑条；视觉与布局高度都随滚动连续变化。
+    @State private var headerProgress: CGFloat = 0
     /// 点击线路后在吸顶头下方内嵌播放的线路；非空即展开 16:9 播放器。
     @State private var inlineLine: HGPlayLine?
     /// 当前内嵌线路所属的 Provider；与线路一起决定播放内核与选中态。
@@ -2084,8 +2058,14 @@ struct FootballMatchDetailView: View {
     @State private var inlinePlayerFrame: CGRect = .zero
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.layoutMetrics) private var layoutMetrics
+    /// 详情页根布局的实际尺寸：转屏时布局尺寸必然随窗口更新，
+    /// 以宽高关系判定横竖屏，避免依赖 verticalSizeClass 单点判定在转屏时序异常时卡在横屏铺满无法恢复。
+    @State private var detailRootSize: CGSize = .zero
     private var isDetailLandscape: Bool {
-        verticalSizeClass == .compact || (layoutMetrics.isPad && layoutMetrics.isLandscape)
+        if detailRootSize.width > 10, detailRootSize.height > 10 {
+            return detailRootSize.width > detailRootSize.height
+        }
+        return verticalSizeClass == .compact || (layoutMetrics.isPad && layoutMetrics.isLandscape)
     }
 
     /// 首帧占位尚未测量时，先用全宽和 16:9 高度兜底，避免播放器闪一帧 0 尺寸。
@@ -2107,8 +2087,6 @@ struct FootballMatchDetailView: View {
         let restored = FootballPiPSessionOwner.shared.selection(for: match.id)
         _inlineLine = State(initialValue: restored?.line)
         _inlineSource = State(initialValue: restored?.source)
-        // PiP 恢复时详情页直接带着线路回来，比分卡应初始即为紧凑态。
-        _isScoreHeaderCompact = State(initialValue: restored?.line != nil)
     }
 
     private var currentMatch: FootballLiveMatch { store.match(id: match.id) ?? match }
@@ -2125,26 +2103,18 @@ struct FootballMatchDetailView: View {
             ScrollView {
                 matchDataPanel
                     .padding(.bottom, 28)
-                    .compatScrollContent()
+                    .compatScrollYContent()
             }
             .accessibilityIdentifier("football.detail.scrollView")
-            // 上滑收起比分卡；下滑恢复由下面的手势处理。
-            .compatOnScrolled(threshold: 16) { scrolled in
-                if scrolled { setScoreHeaderCompact(true) }
+            // 比分卡缩放完全由滚动位置驱动：上滑连续收缩、下滑连续展开，视觉跟手无独立动画竞争。
+            .compatOnScrollYContinuous { y in
+                guard y.isFinite else { return }
+                let p = min(max(y / 110, 0), 1)
+                if abs(p - headerProgress) > 0.001 { headerProgress = p }
             }
-            // 纵向滑动：上滑收起比分卡、下滑恢复；横向切换等手势结束再判定，避免纵向滚动稍偏就切 Tab。
+            // 横向滑动切换 Tab：手势结束再判定，避免纵向滚动稍偏就误切。
             .simultaneousGesture(
                 DragGesture(minimumDistance: 10)
-                    .onChanged { value in
-                        let dx = abs(value.translation.width)
-                        let dy = abs(value.translation.height)
-                        guard dy > dx, dy > 10 else { return }
-                        if value.translation.height < -8 {
-                            setScoreHeaderCompact(true)
-                        } else if value.translation.height > 12 {
-                            setScoreHeaderCompact(false)
-                        }
-                    }
                     .onEnded { value in
                         let horizontal = value.translation.width
                         let vertical = value.translation.height
@@ -2167,6 +2137,7 @@ struct FootballMatchDetailView: View {
             }
         }
         .coordinateSpace(name: "football.detail.root")
+        .compatOnSize { detailRootSize = $0 }
         // 播放器常驻详情页顶层：竖屏定位到比分卡下方，横屏直接铺满，不重建、不换页面。
         .overlay {
             GeometryReader { geometry in
@@ -2186,13 +2157,21 @@ struct FootballMatchDetailView: View {
                             OrientationGate.lockPortrait()
                         }
                     )
+                    // 切换线路时销毁重建播放器（5573792 验证过的机制）：
+                    // 新 coordinator 的 task 会采纳新偏好线路并从首个频道开播，保证流与 UI 同步。
+                    .id("\(source.pluginID)#\(line.id)")
                     .frame(
-                        width: isDetailLandscape ? geometry.size.width : inlineWidth(fallback: geometry.size.width),
-                        height: isDetailLandscape ? geometry.size.height : inlineHeight(fallbackWidth: geometry.size.width)
+                        width: isDetailLandscape
+                            ? geometry.size.width + geometry.safeAreaInsets.leading + geometry.safeAreaInsets.trailing
+                            : inlineWidth(fallback: geometry.size.width),
+                        height: isDetailLandscape
+                            ? geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom
+                            : inlineHeight(fallbackWidth: geometry.size.width)
                     )
                     .offset(
-                        x: isDetailLandscape ? 0 : inlinePlayerFrame.minX,
-                        y: isDetailLandscape ? 0 : inlinePlayerFrame.minY
+                        // 横屏铺满时把黑底与画面一起延伸进左右安全区，避免边缘露出详情页。
+                        x: isDetailLandscape ? -geometry.safeAreaInsets.leading : inlinePlayerFrame.minX,
+                        y: isDetailLandscape ? -geometry.safeAreaInsets.top : inlinePlayerFrame.minY
                     )
                 }
             }
@@ -2221,9 +2200,11 @@ struct FootballMatchDetailView: View {
         .onChange(of: scenePhase) {
             if $0 != .active {
                 cancelLiveSourceRequest()
-            } else if let restored = FootballPiPSessionOwner.shared.selection(for: match.id) {
+            } else if inlineLine == nil,
+                      let restored = FootballPiPSessionOwner.shared.selection(for: match.id) {
                 // If the same detail view survived backgrounding, refresh its presentation
                 // from the retained PiP session instead of relying on route reconstruction.
+                // 已被用户主动关闭的播放器不再随前后台切换复活。
                 inlineLine = restored.line
                 inlineSource = restored.source
             }
@@ -2532,7 +2513,6 @@ struct FootballMatchDetailView: View {
         withAnimation(DS.select) {
             inlineSource = source
             inlineLine = line
-            isScoreHeaderCompact = true
         }
     }
 
@@ -2544,12 +2524,14 @@ struct FootballMatchDetailView: View {
         }
     }
 
-    /// 统一收紧/恢复比分卡；播放器打开期间只允许收起，恢复必须等播放器关闭。
-    private func setScoreHeaderCompact(_ compact: Bool) {
-        guard compact || inlineLine == nil else { return }
-        guard compact != isScoreHeaderCompact else { return }
-        // 布局高度立即切换，避免滚动偏移与高度补间叠加；视觉过渡由吸顶头内部单独负责。
-        isScoreHeaderCompact = compact
+    /// 比分卡实际缩放进度：播放器打开期间固定为收缩态（紧凑条），关闭后回到跟随滚动。
+    private var headerProgressEffective: CGFloat {
+        inlineLine != nil ? 1 : headerProgress
+    }
+
+    /// 展开态比分卡的布局高度（测量值兜底）。
+    private var detailHeaderExpanded: CGFloat {
+        max(detailHeaderExpandedHeight, 120)
     }
 
     /// 隐藏调试开关：长按刷新按钮切换模拟线路，用于没有真实直播源时验证 3 条线路与播放。
@@ -2881,23 +2863,20 @@ struct FootballMatchDetailView: View {
                             )
                         }
                     }
-                    .opacity(isScoreHeaderCompact ? 0 : 1)
-                    .scaleEffect(isScoreHeaderCompact ? 0.94 : 1, anchor: .top)
-                    .allowsHitTesting(!isScoreHeaderCompact)
-                    .accessibilityHidden(isScoreHeaderCompact)
-                    // 只动画展开态自身的透明度与缩放，不把动画扩散到外层高度布局。
-                    .animation(DS.select, value: isScoreHeaderCompact)
+                    .opacity(1 - Double(headerProgressEffective))
+                    .scaleEffect(1 - 0.06 * headerProgressEffective, anchor: .top)
+                    .allowsHitTesting(headerProgressEffective < 0.5)
+                    .accessibilityHidden(headerProgressEffective >= 0.5)
 
                 compactDetailBar
-                    .opacity(isScoreHeaderCompact ? 1 : 0)
-                    .offset(y: isScoreHeaderCompact ? 0 : -8)
-                    .allowsHitTesting(isScoreHeaderCompact)
-                    .accessibilityHidden(!isScoreHeaderCompact)
-                    // 紧凑条仅淡入并轻微位移；外层 58pt 高度仍即时切换。
-                    .animation(DS.select, value: isScoreHeaderCompact)
+                    .opacity(Double(headerProgressEffective))
+                    .offset(y: -8 * (1 - headerProgressEffective))
+                    .allowsHitTesting(headerProgressEffective >= 0.5)
+                    .accessibilityHidden(headerProgressEffective < 0.5)
             }
             .frame(
-                height: isScoreHeaderCompact ? 58 : max(detailHeaderExpandedHeight, 120),
+                height: detailHeaderExpanded
+                    + (58 - detailHeaderExpanded) * headerProgressEffective,
                 alignment: .top
             )
             .clipped()
@@ -4056,12 +4035,6 @@ private struct FootballInlineLivePlayer: View {
     var onClose: () -> Void
 
     private var detail: HGSeriesDetail { source.detail }
-    /// 始终显示 Coordinator 当前实际使用的线路；自动切换/手动切换后同步更新。
-    private var activeLineName: String {
-        coordinator.lines.indices.contains(coordinator.lineIndex)
-            ? coordinator.lines[coordinator.lineIndex].name
-            : line.name
-    }
 
     @StateObject private var coordinator: PlaybackCoordinator
     @State private var controlsVisible = true
@@ -4106,7 +4079,7 @@ private struct FootballInlineLivePlayer: View {
                 HStack(spacing: 7) {
                     Image(systemName: "dot.radiowaves.left.and.right")
                         .font(.system(size: 11, weight: .semibold))
-                    Text(activeLineName.isEmpty ? "直播线路" : activeLineName)
+                    Text(line.name.isEmpty ? "直播线路" : line.name)
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
                         .accessibilityIdentifier("football.inlinePlayer.lineName")
@@ -4185,10 +4158,6 @@ private struct FootballInlineLivePlayer: View {
             // 赛事播放期间跟随设备方向：竖持留在详情内嵌，横持由详情页把播放器铺满。
             OrientationGate.allowDeviceRotation()
             scheduleControlsHide()
-        }
-        .compatOnChange(of: line.id) { _ in
-            // 详情页切换线路时沿用同一个播放内核，只重新采纳偏好线路。
-            coordinator.adoptPreferredLine()
         }
         .compatOnChange(of: coordinator.paused) { paused in
             if paused {
