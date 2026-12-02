@@ -5,6 +5,7 @@ struct ProfileView: View {
     @State private var loginPluginID: String?
     @State private var backupBusy: String?
     @State private var refreshTick = 0
+    @AppStorage("stv.home.showFootballLive") private var showFootballLive = true
 
     @ObservedObject private var webdav = WebDAVSync.shared
     @Environment(\.layoutMetrics) private var layout
@@ -36,6 +37,7 @@ struct ProfileView: View {
 
                         VStack(alignment: .leading, spacing: 22) {
                             ProfileLinks(refreshTick: refreshTick)
+                            navigationSettings
                             backupAndMaintenance
                             versionFooter
                         }
@@ -49,6 +51,7 @@ struct ProfileView: View {
                         PluginAccountsSection(message: $message, loginPluginID: $loginPluginID)
                         ProfileLibrary()
                         ProfileLinks(refreshTick: refreshTick)
+                        navigationSettings
                         backupAndMaintenance
                         versionFooter
                     }
@@ -77,6 +80,16 @@ struct ProfileView: View {
     }
 
     private struct LoginTarget: Identifiable { let id: String }
+
+    @ViewBuilder private var navigationSettings: some View {
+        DSSection(
+            "首页导航显示",
+            footer: "控制主程序导航栏中的赛事中心入口；关闭后仅隐藏入口，不会删除赛事数据。",
+            separatorInset: 58
+        ) {
+            DSToggleRow("显示赛事中心", isOn: $showFootballLive, icon: "sportscourt")
+        }
+    }
 
     @ViewBuilder private var backupAndMaintenance: some View {
         DSSection(
