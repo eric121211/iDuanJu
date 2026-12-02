@@ -260,11 +260,29 @@ private struct FootballListPanBridge: UIViewRepresentable {
         var onHorizontalIntent: (() -> Void)?
         var onEnded: ((CGFloat, CGFloat) -> Void)?
         private weak var pan: UIPanGestureRecognizer?
+        private weak var windowProbe: UIView?
+        private var installedOnWindow = false
         private var accepted = false
 
-        func install(on scrollView: UIScrollView) {
-            if let pan, pan.view === scrollView { return }
+        /// 优先挂在底层 UIScrollView 上；SwiftUI 层级找不到时退化为 window 手势。
+        func attach(to host: UIView, probe: UIView) {
+            if let scrollView = host as? UIScrollView {
+                install(on: scrollView)
+            } else if let window = host as? UIWindow {
+                install(onWindow: window, probe: probe)
+            }
+        }
+
+        func uninstall() {
             if let pan { pan.view?.removeGestureRecognizer(pan) }
+            pan = nil
+            windowProbe = nil
+            installedOnWindow = false
+        }
+
+        private func install(on scrollView: UIScrollView) {
+            if let pan, pan.view === scrollView { return }
+            uninstall()
             let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handle(_:)))
             recognizer.delegate = self
             recognizer.cancelsTouchesInView = false
@@ -273,13 +291,35 @@ private struct FootballListPanBridge: UIViewRepresentable {
             pan = recognizer
         }
 
+        private func install(onWindow window: UIWindow, probe: UIView) {
+            if let pan, pan.view === window { windowProbe = probe; return }
+            uninstall()
+            let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handle(_:)))
+            recognizer.delegate = self
+            recognizer.cancelsTouchesInView = false
+            recognizer.maximumNumberOfTouches = 1
+            window.addGestureRecognizer(recognizer)
+            pan = recognizer
+            windowProbe = probe
+            installedOnWindow = true
+        }
+
         @objc private func handle(_ recognizer: UIPanGestureRecognizer) {
             switch recognizer.state {
             case .began:
                 // 日期条位置尚未测量（首帧）时不响应，避免从联赛标签区域误切日期。
                 let bottom = tracker?.bottom ?? 0
-                accepted = bottom > 0
-                    && recognizer.location(in: nil).y >= bottom - 1
+                guard bottom > 0 else { accepted = false; return }
+                let point = recognizer.location(in: nil)
+                guard point.y >= bottom - 1 else { accepted = false; return }
+                if installedOnWindow {
+                    // window 兜底时，限制在列表内容区域内，避免底部导航等区域误触。
+                    guard let probe = windowProbe, probe.window != nil else { accepted = false; return }
+                    let frame = probe.convert(probe.bounds, to: nil)
+                    accepted = point.y <= frame.maxY + 24
+                } else {
+                    accepted = true
+                }
             case .changed:
                 guard accepted else { return }
                 let translation = recognizer.translation(in: recognizer.view)
@@ -314,9 +354,11 @@ private struct FootballListPanBridge: UIViewRepresentable {
         context.coordinator.tracker = tracker
         context.coordinator.onHorizontalIntent = onHorizontalIntent
         context.coordinator.onEnded = onEnded
-        view.onEnclosingScrollView = { [weak coordinator = context.coordinator] scrollView in
-            coordinator?.install(on: scrollView)
+        view.onAttach = { [weak coordinator = context.coordinator, weak view] host in
+            guard let view else { return }
+            coordinator?.attach(to: host, probe: view)
         }
+        view.onDetach = { [weak coordinator = context.coordinator] in coordinator?.uninstall() }
         return view
     }
 
@@ -324,14 +366,19 @@ private struct FootballListPanBridge: UIViewRepresentable {
         context.coordinator.tracker = tracker
         context.coordinator.onHorizontalIntent = onHorizontalIntent
         context.coordinator.onEnded = onEnded
+        let coordinator = context.coordinator
         if let scrollView = uiView.enclosingScrollView {
-            context.coordinator.install(on: scrollView)
+            coordinator.attach(to: scrollView, probe: uiView)
+        } else if let window = uiView.window {
+            // SwiftUI 背景层不在 UIScrollView 子层级时，退化到 window 手势。
+            coordinator.attach(to: window, probe: uiView)
         }
     }
 
-    /// 零内容的探针视图：只用来找到所属的 UIScrollView 并在它上面安装横向拖动识别器。
+    /// 零内容的探针视图：只用来找到所属的 UIScrollView（或 window）并安装横向拖动识别器。
     final class ProbeView: UIView {
-        var onEnclosingScrollView: ((UIScrollView) -> Void)?
+        var onAttach: ((UIView) -> Void)?
+        var onDetach: (() -> Void)?
         var enclosingScrollView: UIScrollView? {
             var view = superview
             while let current = view {
@@ -340,9 +387,31 @@ private struct FootballListPanBridge: UIViewRepresentable {
             }
             return nil
         }
+
+        private func attachIfPossible() {
+            if let scrollView = enclosingScrollView {
+                onAttach?(scrollView)
+            } else if let window {
+                onAttach?(window)
+            } else {
+                onDetach?()
+            }
+        }
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if let scrollView = enclosingScrollView { onEnclosingScrollView?(scrollView) }
+            attachIfPossible()
+        }
+
+        override func didMoveToSuperview() {
+            super.didMoveToSuperview()
+            attachIfPossible()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // SwiftUI 在背景层挂载时机不固定，布局阶段再兜底尝试安装一次。
+            attachIfPossible()
         }
     }
 }
@@ -644,23 +713,27 @@ struct FootballLiveHomeView: View {
                     }
                     .background {
                         // 未吸顶时保持透明，让顶部暖色环境光与「赛事中心」标题连成一体；
-                        // 吸顶后铺与页面同源的暖色底，完全盖住滚到下面的列表内容。
+                        // 吸顶后铺与页面同源的暖色底，并向上延伸盖住状态栏与吸顶头之间的空隙。
                         if homeHeaderMasked {
                             ZStack {
                                 STVTheme.bg
                                 FootballWarmTopGlow()
                             }
+                            .ignoresSafeArea(edges: .top)
+                            .padding(.top, 240)
+                            .offset(y: -240)
                             .transition(.opacity)
                         } else {
                             Color.clear
                         }
                     }
                     .background {
-                        // 测量筛选头自身顶边：吸顶后停在滚动视图顶部（≈0），据此铺底色。
+                        // 用屏幕坐标测量筛选头顶边：吸顶后停在安全区下方（约 60pt），
+                        // 未吸顶时还在标题区之后（>120pt），不受 ScrollView 原点影响。
                         GeometryReader { proxy in
                             Color.clear.preference(
                                 key: FootballStickyHeaderTopKey.self,
-                                value: proxy.frame(in: .named("football.home.scroll")).minY
+                                value: proxy.frame(in: .global).minY
                             )
                         }
                     }
@@ -681,8 +754,8 @@ struct FootballLiveHomeView: View {
         .coordinateSpace(name: "football.home.scroll")
         .onPreferenceChange(FootballStickyHeaderTopKey.self) { value in
             guard value.isFinite else { return }
-            // 吸顶位置受安全区影响可能停在 0~60pt 之间；未吸顶时该值在标题区之后（>120）。
-            let pinned = value <= 60
+            // 吸顶时头部顶边在安全区下方（约 60pt 内）；未吸顶时仍在标题区之后。
+            let pinned = value <= 85
             if pinned != homeHeaderMasked { homeHeaderMasked = pinned }
         }
         .onPreferenceChange(FootballDateStripBottomKey.self) { value in
@@ -1935,6 +2008,14 @@ private struct FootballDetailHeaderHeightKey: PreferenceKey {
     }
 }
 
+/// 内嵌播放器在详情页中的布局位置：竖屏时按此定位，横屏时改为铺满全屏。
+private struct FootballInlinePlayerFrameKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        value = nextValue()
+    }
+}
+
 @MainActor
 struct FootballMatchDetailView: View {
     let match: FootballLiveMatch
@@ -1950,13 +2031,28 @@ struct FootballMatchDetailView: View {
     @State private var selectedDetailTab: FootballDetailTab = .overview
     /// 0 = 比分卡完全展开，1 = 完全收缩为紧凑条；随滚动连续变化。
     @State private var headerProgress: CGFloat = 0
+    /// 布局高度只在跨越阈值时切换一次（带滞回），避免逐帧改变头部高度把下方内容推来推去。
+    @State private var headerLayoutCollapsed = false
     /// 点击线路后在吸顶头下方内嵌播放的线路；非空即展开 16:9 播放器。
     @State private var inlineLine: HGPlayLine?
     /// 当前内嵌线路所属的 Provider；与线路一起决定播放内核与选中态。
     @State private var inlineSource: FootballLivePluginBridge.Source?
-    /// PiP 恢复时还原进入 PiP 前的内嵌/全屏呈现形态。
-    @State private var restoreFullscreen = false
-    @State private var restoreFullscreenLocked = true
+    /// 内嵌播放器在竖屏布局中的位置；横屏时播放器直接铺满详情页。
+    @State private var inlinePlayerFrame: CGRect = .zero
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.layoutMetrics) private var layoutMetrics
+    private var isDetailLandscape: Bool {
+        verticalSizeClass == .compact || (layoutMetrics.isPad && layoutMetrics.isLandscape)
+    }
+
+    /// 首帧占位尚未测量时，先用全宽和 16:9 高度兜底，避免播放器闪一帧 0 尺寸。
+    private func inlineWidth(fallback: CGFloat) -> CGFloat {
+        inlinePlayerFrame.width > 10 ? inlinePlayerFrame.width : fallback
+    }
+
+    private func inlineHeight(fallbackWidth: CGFloat) -> CGFloat {
+        inlinePlayerFrame.height > 10 ? inlinePlayerFrame.height : inlineWidth(fallback: fallbackWidth) * 9.0 / 16.0
+    }
     /// 一次滑动手势只切换一个 Tab，避免连续触发。
     @State private var didSwipeDetailTab = false
     @State private var detailHeaderExpandedHeight: CGFloat = 220
@@ -1968,8 +2064,8 @@ struct FootballMatchDetailView: View {
         let restored = FootballPiPSessionOwner.shared.selection(for: match.id)
         _inlineLine = State(initialValue: restored?.line)
         _inlineSource = State(initialValue: restored?.source)
-        _restoreFullscreen = State(initialValue: restored?.fullscreen ?? false)
-        _restoreFullscreenLocked = State(initialValue: restored?.fullscreenLocked ?? true)
+        // PiP 恢复时详情页直接带着线路回来，比分卡应初始即为紧凑态。
+        _headerLayoutCollapsed = State(initialValue: restored?.line != nil)
     }
 
     private var currentMatch: FootballLiveMatch { store.match(id: match.id) ?? match }
@@ -1994,6 +2090,7 @@ struct FootballMatchDetailView: View {
                 guard y.isFinite else { return }
                 let p = min(max(y / 110, 0), 1)
                 if abs(p - headerProgress) > 0.001 { headerProgress = p }
+                updateHeaderLayout(for: p)
             }
             // 横向滑动切换 Tab。
             .simultaneousGesture(
@@ -2023,7 +2120,46 @@ struct FootballMatchDetailView: View {
                 await refreshCurrentTab()
             }
         }
-        // 全页统一白底；顶部再铺一层渐变，保证状态栏区域不会露出白块。
+        .coordinateSpace(name: "football.detail.root")
+        // 播放器常驻详情页顶层：竖屏定位到比分卡下方，横屏直接铺满，不重建、不换页面。
+        .overlay {
+            GeometryReader { geometry in
+                if let line = inlineLine, let source = inlineSource {
+                    FootballInlineLivePlayer(
+                        match: currentMatch,
+                        source: source,
+                        line: line,
+                        isFullscreen: isDetailLandscape,
+                        onClose: {
+                            withAnimation(DS.select) {
+                                inlineLine = nil
+                                inlineSource = nil
+                                headerLayoutCollapsed = headerProgress > 0.5
+                            }
+                            // 关闭播放器时结束赛事方向跟随，恢复 App 默认竖屏。
+                            OrientationGate.exitLandscape()
+                            OrientationGate.lockPortrait()
+                        }
+                    )
+                    .frame(
+                        width: isDetailLandscape ? geometry.size.width : inlineWidth(fallback: geometry.size.width),
+                        height: isDetailLandscape ? geometry.size.height : inlineHeight(fallbackWidth: geometry.size.width)
+                    )
+                    .offset(
+                        x: isDetailLandscape ? 0 : inlinePlayerFrame.minX,
+                        y: isDetailLandscape ? 0 : inlinePlayerFrame.minY
+                    )
+                }
+            }
+        }
+        .onPreferenceChange(FootballInlinePlayerFrameKey.self) { frame in
+            guard frame.width > 0, frame.height > 0 else { return }
+            if abs(frame.minX - inlinePlayerFrame.minX) > 0.5
+                || abs(frame.minY - inlinePlayerFrame.minY) > 0.5
+                || abs(frame.width - inlinePlayerFrame.width) > 0.5 {
+                inlinePlayerFrame = frame
+            }
+        }
         .background(alignment: .top) {
             ZStack(alignment: .top) {
                 STVTheme.surface
@@ -2045,8 +2181,6 @@ struct FootballMatchDetailView: View {
                 // from the retained PiP session instead of relying on route reconstruction.
                 inlineLine = restored.line
                 inlineSource = restored.source
-                restoreFullscreen = restored.fullscreen
-                restoreFullscreenLocked = restored.fullscreenLocked
             }
         }
         // 线路被刷新后若当前内嵌线路已不存在（或比赛已完赛），关闭播放器，避免残留无效播放。
@@ -2353,6 +2487,7 @@ struct FootballMatchDetailView: View {
         withAnimation(DS.select) {
             inlineSource = source
             inlineLine = line
+            headerLayoutCollapsed = true
         }
     }
 
@@ -2361,12 +2496,28 @@ struct FootballMatchDetailView: View {
         withAnimation(DS.select) {
             inlineLine = nil
             inlineSource = nil
+            headerLayoutCollapsed = headerProgress > 0.5
         }
     }
 
-    /// 比分卡实际缩放进度：播放器打开期间固定为完全收缩，关闭后回到跟随滚动。
+    /// 视觉过渡进度：播放器打开或布局已收起时显示紧凑态，否则按滚动连续淡出/淡入。
     private var headerProgressEffective: CGFloat {
-        inlineLine != nil ? 1 : headerProgress
+        inlineLine != nil || headerLayoutCollapsed ? 1 : headerProgress
+    }
+
+    /// 布局高度只在阈值跨越时切换一次；滞回避免在临界点反复弹跳。
+    private func updateHeaderLayout(for progress: CGFloat) {
+        // 播放器打开期间比分卡固定在紧凑态，不随滚动展开。
+        guard inlineLine == nil else { return }
+        let collapsed: Bool
+        if headerLayoutCollapsed {
+            collapsed = progress > 0.3
+        } else {
+            collapsed = progress > 0.6
+        }
+        guard collapsed != headerLayoutCollapsed else { return }
+        // 不在滚动回调里开动画事务，交给下方 .animation(value:) 做隐式过渡。
+        headerLayoutCollapsed = collapsed
     }
 
     /// 展开态比分卡的布局高度（测量值兜底）。
@@ -2715,28 +2866,24 @@ struct FootballMatchDetailView: View {
                     .accessibilityHidden(headerProgressEffective < 0.5)
             }
             .frame(
-                height: detailHeaderExpanded
-                    + (58 - detailHeaderExpanded) * headerProgressEffective,
+                height: headerLayoutCollapsed ? 58 : detailHeaderExpanded,
                 alignment: .top
             )
+            .animation(.easeInOut(duration: 0.2), value: headerLayoutCollapsed)
             .clipped()
 
-            if let line = inlineLine,
-               let source = inlineSource {
-                FootballInlineLivePlayer(
-                    match: currentMatch,
-                    source: source,
-                    line: line,
-                    restoreFullscreen: restoreFullscreen,
-                    restoreFullscreenLocked: restoreFullscreenLocked,
-                    onClose: {
-                        withAnimation(DS.select) {
-                            inlineLine = nil
-                            inlineSource = nil
+            if inlineLine != nil, inlineSource != nil, !isDetailLandscape {
+                // 占位：真正播放器由详情页顶层 overlay 承载，横屏时直接铺满而不迁移画面。
+                Color.clear
+                    .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: FootballInlinePlayerFrameKey.self,
+                                value: proxy.frame(in: .named("football.detail.root"))
+                            )
                         }
                     }
-                )
-                .id("\(source.pluginID)#\(line.id)")
             }
 
             // 播放器位于比分卡下方、Tab 条上方；Tab 条始终贴着内容区顶部。
@@ -3874,11 +4021,10 @@ private struct FootballInlineLivePlayer: View {
     let match: FootballLiveMatch
     let source: FootballLivePluginBridge.Source
     let line: HGPlayLine
-    let restoreFullscreen: Bool
-    let restoreFullscreenLocked: Bool
+    /// 横屏铺满状态由详情页布局决定；不再打开新的全屏播放器页面。
+    let isFullscreen: Bool
     var onClose: () -> Void
 
-    private var series: HGSeries { source.series }
     private var detail: HGSeriesDetail { source.detail }
     /// 始终显示 Coordinator 当前实际使用的线路；自动切换/手动切换后同步更新。
     private var activeLineName: String {
@@ -3888,37 +4034,21 @@ private struct FootballInlineLivePlayer: View {
     }
 
     @StateObject private var coordinator: PlaybackCoordinator
-    @State private var fullscreen = false
-    /// 全屏层展示/关闭动画期间隐藏内嵌视频表面，避免同一个引擎表面被两处同时挂载。
-    @State private var holdInlineSurface = false
-    /// 退出全屏时冻结的最后一帧：视频表面重新挂载前用它过渡，避免出现黑帧。
-    @State private var exitSnapshot: UIImage?
-    /// 赛事方向状态由独立控制器管理；不把赛事策略写入通用 OrientationGate。
-    /// 主动退出全屏且设备仍横持时，抑制自动全屏，直到设备回到竖屏后恢复跟随。
-    @State private var suppressAutoFullscreen = false
     @State private var controlsVisible = true
     @State private var controlsHideTask: Task<Void, Never>?
     @Environment(\.appNavigationPath) private var appNavigationPath
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @Environment(\.layoutMetrics) private var layoutMetrics
-
-    private var isLandscape: Bool {
-        verticalSizeClass == .compact || (layoutMetrics.isPad && layoutMetrics.isLandscape)
-    }
 
     init(
         match: FootballLiveMatch,
         source: FootballLivePluginBridge.Source,
         line: HGPlayLine,
-        restoreFullscreen: Bool,
-        restoreFullscreenLocked: Bool,
+        isFullscreen: Bool,
         onClose: @escaping () -> Void
     ) {
         self.match = match
         self.source = source
         self.line = line
-        self.restoreFullscreen = restoreFullscreen
-        self.restoreFullscreenLocked = restoreFullscreenLocked
+        self.isFullscreen = isFullscreen
         self.onClose = onClose
         let coordinator = FootballPiPSessionOwner.shared.claimCoordinator(for: match.id)
             ?? (source.pluginID == FootballLiveMockLines.pluginID
@@ -3930,18 +4060,7 @@ private struct FootballInlineLivePlayer: View {
     var body: some View {
         ZStack {
             Color.black
-            // 退出全屏后先用最后一帧垫底，视频表面重新挂载后再被实时画面覆盖。
-            if let exitSnapshot {
-                Image(uiImage: exitSnapshot)
-                    .resizable()
-                    .scaledToFill()
-                    .clipped()
-                    .allowsHitTesting(false)
-            }
-            // 全屏层挂载期间隐藏内嵌视频表面，避免同一个引擎表面被两处同时挂载。
-            if !holdInlineSurface {
-                PlayerLayerView(coordinator: coordinator, fill: false, engine: coordinator.engineKind)
-            }
+            PlayerLayerView(coordinator: coordinator, fill: isFullscreen, engine: coordinator.engineKind)
             LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
                 .allowsHitTesting(false)
             LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom)
@@ -3963,8 +4082,6 @@ private struct FootballInlineLivePlayer: View {
                         .accessibilityIdentifier("football.inlinePlayer.lineName")
                     Spacer(minLength: 0)
                     controlButton("xmark", identifier: "football.inlinePlayer.close") {
-                        // 关闭时立即恢复表面标记，确保 onDisappear 能正常释放播放内核。
-                        holdInlineSurface = false
                         onClose()
                     }
                 }
@@ -3983,12 +4100,21 @@ private struct FootballInlineLivePlayer: View {
                         coordinator.setMuted(!coordinator.muted)
                     }
                     Spacer(minLength: 0)
+                    controlButton("pip.enter", identifier: "football.inlinePlayer.pip") {
+                        coordinator.togglePiP()
+                    }
                     controlButton(
-                        "arrow.up.left.and.arrow.down.right",
+                        isFullscreen
+                            ? "arrow.down.right.and.arrow.up.left"
+                            : "arrow.up.left.and.arrow.down.right",
                         identifier: "football.inlinePlayer.fullscreen"
                     ) {
-                        // 全屏复用原生播放器，只切换呈现形态，不锁定方向。
-                        enterFullscreen()
+                        // 全屏 = 当前详情播放器转横屏铺满，不再打开新的播放器页面。
+                        if isFullscreen {
+                            OrientationGate.exitLandscape()
+                        } else {
+                            OrientationGate.enterLandscape()
+                        }
                     }
                 }
             }
@@ -3997,7 +4123,6 @@ private struct FootballInlineLivePlayer: View {
             .opacity(controlsVisible || coordinator.paused ? 1 : 0)
             .allowsHitTesting(controlsVisible || coordinator.paused)
         }
-        .aspectRatio(16.0 / 9.0, contentMode: .fit)
         .background(Color.black)
         .clipped()
         .accessibilityIdentifier("football.inlinePlayer")
@@ -4022,35 +4147,18 @@ private struct FootballInlineLivePlayer: View {
                     match: match,
                     source: source,
                     line: activeLine,
-                    fullscreen: fullscreen,
+                    fullscreen: isFullscreen,
                     fullscreenLocked: false,
                     path: appNavigationPath
                 )
             }
-            // 赛事播放期间跟随设备方向：竖持留在详情内嵌，横持进入全屏。
+            // 赛事播放期间跟随设备方向：竖持留在详情内嵌，横持由详情页把播放器铺满。
             OrientationGate.allowDeviceRotation()
-            if restoreFullscreen {
-                // PiP 返回时恢复原来的全屏形态。
-                enterFullscreen()
-            } else if isLandscape {
-                // 详情页若在设备已横屏时首次打开，也应直接进入赛事全屏。
-                enterFullscreen()
-            }
             scheduleControlsHide()
         }
-        .compatOnChange(of: restoreFullscreen) { shouldRestore in
-            if shouldRestore && !fullscreen {
-                OrientationGate.allowDeviceRotation()
-                enterFullscreen()
-            }
-        }
-        .compatOnChange(of: isLandscape) { landscape in
-            if landscape {
-                if !fullscreen, !suppressAutoFullscreen { enterFullscreen() }
-            } else {
-                if fullscreen { exitFullscreen(fromDeviceRotation: true) }
-                suppressAutoFullscreen = false
-            }
+        .compatOnChange(of: line.id) { _ in
+            // 详情页切换线路时沿用同一个播放内核，只重新采纳偏好线路。
+            coordinator.adoptPreferredLine()
         }
         .compatOnChange(of: coordinator.paused) { paused in
             if paused {
@@ -4062,71 +4170,15 @@ private struct FootballInlineLivePlayer: View {
         }
         .onDisappear {
             controlsHideTask?.cancel()
-            // 全屏层覆盖时不算离开详情页，保持播放与旋转状态。
-            guard !holdInlineSurface else { return }
+            // 离开详情页时清理赛事的横屏快照，并恢复 App 默认竖屏。
+            OrientationGate.exitLandscape()
+            OrientationGate.lockPortrait()
             if coordinator.pipActive || coordinator.restoringPiP {
-                // PiP 保留播放内核，但离开详情页仍需恢复 App 默认竖屏，避免影响短剧/TVBox。
-                OrientationGate.lockPortrait()
+                // PiP 保留播放内核，不销毁引擎。
                 return
             }
             coordinator.teardown()
-            // 离开详情页恢复 App 默认竖屏，短剧/TVBox 仍各自管理方向。
-            OrientationGate.lockPortrait()
         }
-        .fullScreenCover(
-            isPresented: $fullscreen,
-            onDismiss: {
-                // 若在旧 cover 关闭动画期间已经重新进入全屏，忽略这次迟到回调。
-                guard !fullscreen else { return }
-                // onSharedExit 只覆盖播放器内的主动退出；系统关闭路径也必须先冻结画面。
-                freezeExitFrameIfNeeded()
-                // 等全屏层完全移除后再恢复内嵌视频表面，避免表面被来回抢占。
-                holdInlineSurface = false
-                // 退出时设备仍横持就先抑制自动全屏，回竖屏后自动恢复跟随（不是方向锁定）。
-                suppressAutoFullscreen = isLandscape
-                // 回到内嵌后先显示播控，再重新计时自动隐藏。
-                controlsVisible = true
-                scheduleControlsHide()
-            }
-        ) {
-            // 全屏复用原生播放器（播控、PiP、手势、方向），共享同一个播放内核。
-            PlayerScreen(
-                series: source.series,
-                startIndex: 0,
-                detail: source.detail,
-                sharedCoordinator: coordinator,
-                onSharedExit: {
-                    // 播放器内的主动退出：冻结最后一帧；横持退出时抑制立即重新全屏。
-                    freezeExitFrameIfNeeded()
-                    suppressAutoFullscreen = isLandscape
-                }
-            )
-        }
-    }
-
-    private func enterFullscreen() {
-        guard !fullscreen else { return }
-        exitSnapshot = nil
-        holdInlineSurface = true
-        fullscreen = true
-        controlsHideTask?.cancel()
-        // 只跟随设备方向，不强制旋转、不锁定横竖屏。
-        OrientationGate.allowDeviceRotation()
-    }
-
-    private func freezeExitFrameIfNeeded() {
-        // 多个退出回调可能连续触发；只保留本次全屏退出的第一张有效快照。
-        guard exitSnapshot == nil else { return }
-        exitSnapshot = PlaybackCoordinator.snapshot(coordinator.engine.surface)
-    }
-
-    private func exitFullscreen(fromDeviceRotation: Bool = false) {
-        guard fullscreen else { return }
-        // 冻结当前画面：全屏层完全消失、视频表面重新挂载前，用它避免黑帧。
-        freezeExitFrameIfNeeded()
-        fullscreen = false
-        // 设备驱动的退出已回到竖屏；手动退出若仍横持先抑制自动全屏。
-        if !fromDeviceRotation { suppressAutoFullscreen = isLandscape }
     }
 
     private func scheduleControlsHide() {
@@ -4135,7 +4187,7 @@ private struct FootballInlineLivePlayer: View {
         controlsVisible = true
         controlsHideTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled, !coordinator.paused, !fullscreen else { return }
+            guard !Task.isCancelled, !coordinator.paused else { return }
             withAnimation(.easeOut(duration: 0.2)) { controlsVisible = false }
         }
     }
