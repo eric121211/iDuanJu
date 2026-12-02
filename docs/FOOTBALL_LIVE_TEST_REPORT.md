@@ -121,3 +121,31 @@
 - 重测结果：
 - 真机设备 / iOS 版本（如适用）：
 - 尚未验证项：
+
+## 8. 2026-12-02 手动测试失败与编译修复记录
+
+### 8.1 本次手动工作流结果
+
+- Run：[#46798562904](https://github.com/ericto888/iDuanJu/actions/runs/46798562904)
+- 分支：`feature/live-match-score-card`
+- 触发方式：用户批准的一次性 push 触发（之后已恢复为仅手动触发）
+- 结果：失败，发生在 XCTest 编译阶段；测试用例没有开始执行。
+- 编译错误：`Invalid redeclaration of 'FootballLivePluginBridgeTests'`。
+
+### 8.2 根因与修复
+
+确认同一个 XCTest Target 中存在两个同名类声明：
+
+- `STVTests/FootballLivePluginBridgeTests.swift`：保留原类名，负责插件资格、请求策略与缓存键测试。
+- `STVTests/FootballLiveStoreTests.swift`：原来也声明了 `FootballLivePluginBridgeTests`，但实际用例测试的是 ESPN match 到插件 series 的转换。
+
+已将第二处类名改为 `FootballLivePluginSeriesBridgeTests`，保留其三个测试用例与断言，不删除测试内容。修复提交：`cf291a4273398a9a50137483168871639439f702`。
+
+同时核对 `project.yml`：`STVTests` 通过单一 `STVTests/**/*.swift` 源目录规则纳入测试文件，没有发现对上述 Swift 文件的第二次显式加入。对当前 `STVTests` 目录的 Swift 测试类声明进行静态扫描后，未发现另一个同名声明。
+
+### 8.3 修复后验证状态
+
+- 重复类名：源码静态扫描已确认原类名只保留一处，重命名后的 series bridge 测试类一处。
+- 测试工作流：尚未重跑；本轮遵循资源控制要求，没有启动新的 macOS runner。
+- 自动触发：`.github/workflows/feature-baseline-xctest.yml` 保持仅 `workflow_dispatch`，后续 push 不会自动运行。
+- 结论：编译错误根因已修复，但必须在用户批准后手动重跑 XCTest，才能确认编译通过及用例结果。
