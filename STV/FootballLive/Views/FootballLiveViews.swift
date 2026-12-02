@@ -3748,14 +3748,18 @@ private struct FootballInlineLivePlayer: View {
             // 全屏层挂载期间隐藏内嵌视频表面，避免同一个引擎表面被两处同时挂载。
             if !holdInlineSurface {
                 PlayerLayerView(coordinator: coordinator, fill: false, engine: coordinator.engineKind)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        controlsVisible = true
-                        scheduleControlsHide()
-                    }
             }
             LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
+                .allowsHitTesting(false)
             LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom)
+                .allowsHitTesting(false)
+            // Keep the tap target above decorative gradients and below the control buttons.
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    controlsVisible = true
+                    scheduleControlsHide()
+                }
             VStack(spacing: 0) {
                 HStack(spacing: 7) {
                     Image(systemName: "dot.radiowaves.left.and.right")
@@ -3849,7 +3853,9 @@ private struct FootballInlineLivePlayer: View {
             if orientationController.shouldEnterFullscreen(isLandscape: landscape, isFullscreen: fullscreen) {
                 enterFullscreen(locked: false)
             } else if orientationController.shouldExitFullscreen(isLandscape: landscape, isFullscreen: fullscreen) {
-                exitFullscreen()
+                exitFullscreen(fromDeviceRotation: true)
+            } else if !landscape {
+                orientationController.didReturnToPortrait()
             }
         }
         .compatOnChange(of: coordinator.paused) { paused in
@@ -3876,7 +3882,7 @@ private struct FootballInlineLivePlayer: View {
                 freezeExitFrameIfNeeded()
                 // 等全屏层完全移除后再恢复内嵌视频表面，避免表面被来回抢占。
                 holdInlineSurface = false
-                orientationController.fullscreenDidDismiss()
+                orientationController.fullscreenDidDismiss(isLandscape: isLandscape)
             }
         ) {
             // 赛事专用全屏 UI；继续使用同一个 Coordinator 和 Engine，不进入通用 PlayerScreen。
@@ -3885,7 +3891,7 @@ private struct FootballInlineLivePlayer: View {
                 lineName: activeLineName,
                 onExit: {
                     freezeExitFrameIfNeeded()
-                    orientationController.requestExitFullscreen()
+                    orientationController.requestExitFullscreen(isLandscape: isLandscape)
                     fullscreen = false
                 }
             )
@@ -3906,13 +3912,16 @@ private struct FootballInlineLivePlayer: View {
         exitSnapshot = PlaybackCoordinator.snapshot(coordinator.engine.surface)
     }
 
-    private func exitFullscreen() {
+    private func exitFullscreen(fromDeviceRotation: Bool = false) {
         guard fullscreen else { return }
         // 冻结当前画面：全屏层完全消失、视频表面重新挂载前，用它避免黑帧。
         freezeExitFrameIfNeeded()
         fullscreen = false
-        // 退出全屏回到详情页；方向控制器负责幂等恢复。
-        orientationController.requestExitFullscreen()
+        if fromDeviceRotation {
+            orientationController.completeDeviceDrivenExit()
+        } else {
+            orientationController.requestExitFullscreen(isLandscape: isLandscape)
+        }
     }
 
     private func scheduleControlsHide() {
