@@ -24,7 +24,7 @@ struct FootballLivePlayerRouteView: View {
                 if proxy.size.height >= proxy.size.width {
                     scoreHUD
                         .padding(.horizontal, 16)
-                        .padding(.top, proxy.safeAreaInsets.top + 10)
+                        .padding(.top, proxy.safeAreaInsets.top + 62)
                         .allowsHitTesting(false)
                         .transition(.opacity)
                 }
@@ -50,6 +50,12 @@ struct FootballLivePlayerRouteView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.82))
                     .lineLimit(1)
+                if let summary = detail?.summary, !summary.isEmpty {
+                    Text(summary)
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.62))
+                        .lineLimit(1)
+                }
             }
 
             Spacer(minLength: 8)
