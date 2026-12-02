@@ -3773,7 +3773,6 @@ private struct FootballInlineLivePlayer: View {
             }
             coordinator.onPiPWillStart = { [weak coordinator] in
                 guard let coordinator else { return }
-                orientationController.suspendForPiP()
                 FootballPiPSessionOwner.shared.retain(
                     coordinator,
                     match: match,
