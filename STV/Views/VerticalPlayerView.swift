@@ -1,10 +1,25 @@
+/// Selects the player presentation without changing the shared playback engine.
+struct VerticalPlayerView: View {
+    let series: HGSeries
+    let startIndex: Int?
+    @AppStorage("stv.appearance.style") private var appearanceStyle = "local"
+
+    var body: some View {
+        if appearanceStyle == "upstream" {
+            UpstreamVerticalPlayerView(series: series, startIndex: startIndex)
+        } else {
+            LocalVerticalPlayerView(series: series, startIndex: startIndex)
+        }
+    }
+}
+
 import SwiftUI
 import AVFoundation
 import AVKit
 import UIKit
 
 /// Route entry. Hosts one `PlayerScreen` per series so switching season (多季) rebuilds the coordinator cleanly.
-struct VerticalPlayerView: View {
+struct UpstreamVerticalPlayerView: View {
     let series: HGSeries
     let startIndex: Int?
     @State private var switched: HGSeries?
