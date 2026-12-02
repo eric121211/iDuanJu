@@ -3783,6 +3783,10 @@ private struct FootballInlineLivePlayer: View {
             }
             // 赛事方向策略独立管理：横屏设备可进入全屏，竖屏保持详情内嵌。
             orientationController.beginInlinePlayback()
+            // 详情页若在设备已横屏时首次打开，也应直接进入赛事全屏。
+            if orientationController.shouldEnterFullscreen(isLandscape: isLandscape, isFullscreen: fullscreen) {
+                enterFullscreen(locked: false)
+            }
             scheduleControlsHide()
         }
         .compatOnChange(of: isLandscape) { landscape in
