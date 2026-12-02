@@ -2714,15 +2714,31 @@ struct FootballMatchDetailView: View {
         .layoutPriority(1)
     }
 
-    /// 紧凑比分条里的球队：中文主名 + 下方小字英文原名，主队在前、客队在后。
+    /// 紧凑比分条里的球队：中文主名 + 红牌角标 + 下方小字英文原名。
     @ViewBuilder
     private func compactTeamName(_ team: FootballLiveTeam, isAway: Bool) -> some View {
+        let redCards = currentMatch.events.filter { $0.kind == .redCard && $0.teamID == team.id }.count
         VStack(alignment: isAway ? .trailing : .leading, spacing: 0) {
-            Text(team.displayName)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(STVTheme.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            HStack(spacing: 3) {
+                Text(team.displayName)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(STVTheme.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if redCards > 0 {
+                    HStack(spacing: 2) {
+                        Image(systemName: "rectangle.fill")
+                            .font(.system(size: 7, weight: .bold))
+                            .foregroundStyle(.red)
+                        if redCards > 1 {
+                            Text("\(redCards)")
+                                .font(.system(size: 8, weight: .bold).monospacedDigit())
+                                .foregroundStyle(.red)
+                        }
+                    }
+                    .accessibilityLabel("\(redCards) 张红牌")
+                }
+            }
             if let english = team.displayEnglishName {
                 Text(english)
                     .font(.system(size: 8.5))
