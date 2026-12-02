@@ -1,8 +1,11 @@
 name: feature baseline XCTest
 
-# XCTest is intentionally manual: run only after explicit maintainer approval.
+# Run the full baseline automatically when the football feature branch is updated.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/live-match-score-card
 
 permissions:
   contents: read
