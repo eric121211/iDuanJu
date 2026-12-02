@@ -87,6 +87,19 @@ final class FootballLivePluginBridgeTests: XCTestCase {
         )
     }
 
+    func testMatchSeriesCarriesScoreContextIntoSharedPlayerRoute() throws {
+        let match = makeMatch(state: .live, kickoff: Date(timeIntervalSince1970: 1_800_000_000))
+        let series = try XCTUnwrap(FootballLivePluginBridge.makeSeries(for: match))
+        let context = try XCTUnwrap(series.liveMatch)
+
+        XCTAssertEqual(context.home.name, match.homeTeam.name)
+        XCTAssertEqual(context.away.name, match.awayTeam.name)
+        XCTAssertEqual(context.homeScore, match.homeScore)
+        XCTAssertEqual(context.awayScore, match.awayScore)
+        XCTAssertEqual(context.status, "live")
+        XCTAssertEqual(context.eventID, match.providerEventID)
+    }
+
     func testProviderCacheKeySeparatesSourceVersionAndMatchContext() {
         let match = makeMatch(state: .live, kickoff: Date(timeIntervalSince1970: 1_800_000_000))
         let first = FootballLivePluginBridge.cacheKey(for: match, pluginID: "com.example.a", version: "1.0.0")
