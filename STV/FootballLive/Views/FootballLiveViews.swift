@@ -242,16 +242,21 @@ private struct FootballDateStripBottomKey: PreferenceKey {
     }
 }
 
+/// 日期条底边的非观察缓存：滚动过程中每帧都会变化，不能写进 @State，否则整页会逐帧重算。
+final class FootballDateStripTracker {
+    var bottom: CGFloat = 0
+}
+
 /// 挂在首页滚动视图内部，把横向拖动接在底层 UIScrollView 的手势上：
 /// 与滚动、卡片点击同时识别，因此纵向滚动不会被抢走，横向切日期也不需要先按住卡片。
 private struct FootballListPanBridge: UIViewRepresentable {
     /// 日期条底边（屏幕坐标）：起点高于它的拖动仍然交给日期条自己的拖动手势。
-    var dateStripBottom: CGFloat
+    var tracker: FootballDateStripTracker
     var onHorizontalIntent: () -> Void
     var onEnded: (CGFloat, CGFloat) -> Void
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var dateStripBottom: CGFloat = 0
+        var tracker: FootballDateStripTracker?
         var onHorizontalIntent: (() -> Void)?
         var onEnded: ((CGFloat, CGFloat) -> Void)?
         private weak var pan: UIPanGestureRecognizer?
@@ -272,8 +277,9 @@ private struct FootballListPanBridge: UIViewRepresentable {
             switch recognizer.state {
             case .began:
                 // 日期条位置尚未测量（首帧）时不响应，避免从联赛标签区域误切日期。
-                accepted = dateStripBottom > 0
-                    && recognizer.location(in: nil).y >= dateStripBottom - 1
+                let bottom = tracker?.bottom ?? 0
+                accepted = bottom > 0
+                    && recognizer.location(in: nil).y >= bottom - 1
             case .changed:
                 guard accepted else { return }
                 let translation = recognizer.translation(in: recognizer.view)
@@ -305,7 +311,7 @@ private struct FootballListPanBridge: UIViewRepresentable {
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
-        context.coordinator.dateStripBottom = dateStripBottom
+        context.coordinator.tracker = tracker
         context.coordinator.onHorizontalIntent = onHorizontalIntent
         context.coordinator.onEnded = onEnded
         view.onEnclosingScrollView = { [weak coordinator = context.coordinator] scrollView in
@@ -315,7 +321,7 @@ private struct FootballListPanBridge: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: ProbeView, context: Context) {
-        context.coordinator.dateStripBottom = dateStripBottom
+        context.coordinator.tracker = tracker
         context.coordinator.onHorizontalIntent = onHorizontalIntent
         context.coordinator.onEnded = onEnded
         if let scrollView = uiView.enclosingScrollView {
@@ -356,7 +362,7 @@ struct FootballLiveHomeView: View {
     @State private var dateStripAnchor = Calendar.current.startOfDay(for: Date())
     @State private var dateChipFrames: [Int: CGRect] = [:]
     /// 日期条底边（屏幕坐标），横向切日期手势只从日期条及以下开始。
-    @State private var dateStripBottom: CGFloat = 0
+    @State private var dateStripTracker = FootballDateStripTracker()
     /// 首页筛选头是否已吸顶；未吸顶时保持透明，与页面环境光融合。
     @State private var homeHeaderMasked = false
     @State private var didScrubDateStrip = false
@@ -665,7 +671,7 @@ struct FootballLiveHomeView: View {
             }
             .background {
                 FootballListPanBridge(
-                    dateStripBottom: dateStripBottom,
+                    tracker: dateStripTracker,
                     onHorizontalIntent: noteListHorizontalIntent,
                     onEnded: { finishListPan(horizontal: $0, vertical: $1) }
                 )
@@ -681,7 +687,8 @@ struct FootballLiveHomeView: View {
         }
         .onPreferenceChange(FootballDateStripBottomKey.self) { value in
             guard value.isFinite else { return }
-            dateStripBottom = value
+            // 写入引用缓存而不是 @State：滚动时该值逐帧变化，绑定 @State 会让整页逐帧重算。
+            dateStripTracker.bottom = value
         }
         .refreshable {
             await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
