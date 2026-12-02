@@ -23,9 +23,8 @@ final class StatusBarGate: ObservableObject {
     }
 }
 
-/// iPhone stays portrait by default. The football inline flow and landscape-format dramas
-/// （竖持横片）opt into sensor rotation; normal video enters landscape through an explicit
-/// fullscreen action.
+/// Portrait by default on iPhone; unlock all orientations on iPad and while the player is on screen.
+/// 短剧/tvbox 播放器壳与足球内嵌流程都会在进入播放器时解锁传感器旋转，离场（onDisappear）恢复竖屏。
 final class OrientationGate: NSObject, UIApplicationDelegate {
     private static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     static var mask: UIInterfaceOrientationMask = UIDevice.current.userInterfaceIdiom == .pad ? .all : .portrait
@@ -59,7 +58,8 @@ final class OrientationGate: NSObject, UIApplicationDelegate {
         }
     }
 
-    /// Used only by the football inline player, whose design follows physical device rotation.
+    /// Release the sensor-rotation lock while a player screen is visible（dev1.6.45 的 unlock 语义，
+    /// 短剧/tvbox 播放器壳经 unlock() 调用，足球内嵌流程直接调用）。
     @MainActor static func allowDeviceRotation() {
         guard fullscreenSnapshot == nil else { return }
         rotationGeneration += 1

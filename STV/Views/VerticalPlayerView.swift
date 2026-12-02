@@ -199,12 +199,6 @@ struct PlayerScreen: View {
         return series.orientation == "portrait" || (!series.source.isLongVideo && series.orientation != "landscape") ? 9.0 / 16 : 16.0 / 9
     }
 
-    /// 横屏格式的普通内容（短剧横片；排除足球与直播，长视频维持「按钮进全屏」的既有行为）。
-    /// 竖持播放时解锁传感器旋转——旋转设备即可进入/退出横屏全屏；竖片维持竖屏锁定。
-    private var isLandscapeFormatContent: Bool {
-        footballMatchData == nil && !series.source.isLongVideo && !co.isLive && aspect > 1.0
-    }
-
     /// Immutable render viewport. Expanded/compact controls are independent overlays, never an inset.
     private func videoArea(_ full: CGSize) -> CGRect {
         return CGRect(origin: .zero, size: full)
@@ -243,12 +237,12 @@ struct PlayerScreen: View {
             nextDramaPick = await NextDramaRecommender.shared.pickNextDrama(current: d, seasons: seasons, watched: watched)
         }
         .task {
-            // Portrait videos lock portrait. Landscape-format dramas (竖持横片) follow the device:
-            // rotating the phone rotates them into the landscape shell; rotating back restores.
-            // 竖持横片此前因全局竖屏锁死无法旋转全屏，这里按内容方向解锁。
+            // Portrait by default for everything (landscape videos play centred). Rotating the phone (when
+            // the system rotation lock is off) or the 横屏 button switches to landscape.
+            // 恢复 dev1.6.45 逻辑：播放器在屏期间无条件解锁传感器旋转，赛事模块不得影响短剧/tvbox。
+            OrientationGate.unlock()
             co.start()
             if co.current == nil { await load() }
-            if isLandscapeFormatContent { OrientationGate.allowDeviceRotation() }
         }
         .task(id: "football-player:\(footballMatchData?.id ?? "none"):\(scenePhase == .active)") {
             guard let initial = footballMatchData, let slug = initial.leagueSlug, scenePhase == .active else { return }
@@ -362,16 +356,6 @@ struct PlayerScreen: View {
         }
         
         .compatOnChange(of: landscape) { l in if !l { locked = false }; panel = nil }
-        // 真实分辨率到手/集数切换后校准方向策略：横片解锁传感器旋转；
-        // 竖片（混合方向剧集）在竖持状态下回收锁定。全屏壳内 allowDeviceRotation
-        // 有 fullscreenSnapshot 防护，不会与按钮进全屏互相覆盖。
-        .compatOnChange(of: isLandscapeFormatContent) { landscapeVideo in
-            if landscapeVideo {
-                OrientationGate.allowDeviceRotation()
-            } else if !landscape, footballMatchData == nil {
-                OrientationGate.lockPortrait()
-            }
-        }
         .sheet(item: $verifyTarget) { t in SiteVerifySheet(target: t) { if let c = co.current { co.activate(c) } } }
         
     }
