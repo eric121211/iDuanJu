@@ -2132,33 +2132,31 @@ struct FootballMatchDetailView: View {
             .compatOnScrolled(threshold: 16) { scrolled in
                 if scrolled { setScoreHeaderCompact(true) }
             }
-            // 横向滑动切换 Tab；纵向滑动：上滑收起、下滑恢复。
+            // 纵向滑动：上滑收起比分卡、下滑恢复；横向切换等手势结束再判定，避免纵向滚动稍偏就切 Tab。
             .simultaneousGesture(
                 DragGesture(minimumDistance: 10)
                     .onChanged { value in
                         let dx = abs(value.translation.width)
                         let dy = abs(value.translation.height)
-                        if dy > dx, dy > 10 {
-                            if value.translation.height < -8 {
-                                setScoreHeaderCompact(true)
-                            } else if value.translation.height > 12 {
-                                setScoreHeaderCompact(false)
-                            }
-                            return
-                        }
-                        guard dx > 44, dx > dy * 1.4, !didSwipeDetailTab else { return }
-                        didSwipeDetailTab = true
-                        DS.tick()
-                        shiftDetailTab(value.translation.width < 0 ? 1 : -1)
-                        // 手势若未收到 onEnded（被取消或视图重建），兜底复位，避免之后无法再切 Tab。
-                        Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 600_000_000)
-                            didSwipeDetailTab = false
+                        guard dy > dx, dy > 10 else { return }
+                        if value.translation.height < -8 {
+                            setScoreHeaderCompact(true)
+                        } else if value.translation.height > 12 {
+                            setScoreHeaderCompact(false)
                         }
                     }
-                    .onEnded { _ in
+                    .onEnded { value in
+                        let horizontal = value.translation.width
+                        let vertical = value.translation.height
+                        // 手势结束仍要求横向位移足够大且明显大于纵向，才切换 Tab。
+                        guard !didSwipeDetailTab,
+                              abs(horizontal) > 70,
+                              abs(horizontal) > abs(vertical) * 2.0 else { return }
+                        didSwipeDetailTab = true
+                        DS.tick()
+                        shiftDetailTab(horizontal < 0 ? 1 : -1)
                         Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 140_000_000)
+                            try? await Task.sleep(nanoseconds: 220_000_000)
                             didSwipeDetailTab = false
                         }
                     }
