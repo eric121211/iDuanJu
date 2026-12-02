@@ -85,6 +85,7 @@ struct FootballLivePlayerRouteView: View {
                 .strokeBorder(.white.opacity(0.18), lineWidth: 0.8)
         }
         .shadow(color: .black.opacity(0.2), radius: 12, y: 5)
+        .accessibilityIdentifier("football.player.scoreHUD")
     }
 
     private var scoreText: String {
