@@ -1782,8 +1782,6 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceError: String?
     @State private var selectedDetailTab: FootballDetailTab = .overview
     @State private var isScoreHeaderCompact = false
-    /// 详情内容是否停在顶部；只有回到顶部才允许下拉恢复大比分卡。
-    @State private var isDetailAtTop = true
     /// 点击线路后在吸顶头下方内嵌播放的线路；非空即展开 16:9 播放器。
     @State private var inlineLine: HGPlayLine?
     /// 当前内嵌线路所属的 Provider；与线路一起决定播放内核与选中态。
@@ -1810,13 +1808,11 @@ struct FootballMatchDetailView: View {
                     .compatScrollContent()
             }
             .accessibilityIdentifier("football.detail.scrollView")
-            // 滚动只负责收起比分卡；展开必须由用户在顶部主动下拉触发，
-            // 避免收起后内容变短、偏移被夹回 0 时又自动弹回大卡。
+            // 上滑收起比分卡；下滑恢复由下面的手势处理。
             .compatOnScrolled(threshold: 16) { scrolled in
-                isDetailAtTop = !scrolled
                 if scrolled { setScoreHeaderCompact(true) }
             }
-            // 横向滑动切换 Tab；纵向滑动负责比分卡的收起/恢复。
+            // 横向滑动切换 Tab；纵向滑动：上滑收起、下滑恢复。
             .simultaneousGesture(
                 DragGesture(minimumDistance: 10)
                     .onChanged { value in
@@ -1825,8 +1821,7 @@ struct FootballMatchDetailView: View {
                         if dy > dx, dy > 10 {
                             if value.translation.height < -8 {
                                 setScoreHeaderCompact(true)
-                            } else if value.translation.height > 12,
-                                      isDetailAtTop {
+                            } else if value.translation.height > 12 {
                                 setScoreHeaderCompact(false)
                             }
                             return
