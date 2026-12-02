@@ -22,15 +22,17 @@ struct RootTabView: View {
     @ObservedObject private var gate = SourceGate.shared
     @State private var tab: Int
     @State private var mountedTabs: Set<Int>
-    @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
+    @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
 
     static let tvboxTabId = 1
     static let musicTabId = 3
     static let profileTabId = 4
     static let searchTabId = 5
     static let novelTabId = 6
+    static let footballTabId = 7
+    @AppStorage("stv.home.showFootballLive") private var showFootballLive = true
 
-    static func visibleItems(showTVBox: Bool = false, showMusic: Bool, showNovel: Bool = true) -> [TabItem] {
+    static func visibleItems(showTVBox: Bool = false, showMusic: Bool, showNovel: Bool = true, showFootballLive: Bool = true) -> [TabItem] {
         var list: [TabItem] = [
             TabItem(id: 0, title: "首页", symbol: "house.fill"),
         ]
@@ -44,6 +46,9 @@ struct RootTabView: View {
         if showNovel {
             list.append(TabItem(id: novelTabId, title: "小说", symbol: "book.closed.fill"))
         }
+        if showFootballLive {
+            list.append(TabItem(id: footballTabId, title: "赛事", symbol: "sportscourt.fill"))
+        }
         list.append(TabItem(id: profileTabId, title: "我的", symbol: "person.crop.circle.fill"))
         return list
     }
@@ -55,7 +60,7 @@ struct RootTabView: View {
             initial = Self.musicTabId
         } else if env["STV_HOME_TAB"] == "novel" || env["STV_HOME_SRC"] == "novel" {
             initial = Self.novelTabId
-        } else if let raw = env["STV_TAB"], let idx = Int(raw), (0...Self.novelTabId).contains(idx) {
+        } else if let raw = env["STV_TAB"], let idx = Int(raw), (0...Self.footballTabId).contains(idx) {
             initial = idx
         } else {
             initial = 0
@@ -66,7 +71,7 @@ struct RootTabView: View {
     var body: some View {
         GeometryReader { geo in
             let metrics = LayoutMetrics(width: geo.size.width, height: geo.size.height)
-            let navItems = Self.visibleItems(showTVBox: gate.showTVBoxTab, showMusic: gate.showMusicTab, showNovel: gate.showNovelTab)
+            let navItems = Self.visibleItems(showTVBox: gate.showTVBoxTab, showMusic: gate.showMusicTab, showNovel: gate.showNovelTab, showFootballLive: showFootballLive)
             let showNav = paths[tab].isEmpty
             let showRail = showNav && metrics.useRail
             let showBottomBar = showNav && !metrics.useRail
@@ -86,6 +91,9 @@ struct RootTabView: View {
                     }
                     if gate.showNovelTab {
                         tabSlot(Self.novelTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { NovelHomeView(embedded: false) }
+                    }
+                    if showFootballLive {
+                        tabSlot(Self.footballTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { FootballLiveModuleView() }
                     }
                     tabSlot(Self.profileTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { ProfileView() }
                     tabSlot(Self.searchTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { SearchView() }
@@ -131,6 +139,9 @@ struct RootTabView: View {
                 }
                 .compatOnChange(of: gate.showTVBoxTab) { on in
                     if !on && tab == Self.tvboxTabId { tab = 0 }
+                }
+                .compatOnChange(of: showFootballLive) { on in
+                    if !on && tab == Self.footballTabId { tab = 0 }
                 }
                 .compatOnChange(of: colorScheme) { _ in
                     StatusBarGate.shared.refreshAppearance()
