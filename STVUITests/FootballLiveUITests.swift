@@ -46,7 +46,7 @@ final class FootballLiveUITests: XCTestCase {
             homeScroll.swipeDown()
             XCTAssertTrue(homeTitle.isHittable,
                           "只有向下滚动回顶部时标题和联赛分类才自然重新出现")
-        XCTAssertTrue(app.buttons["tab.4"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.buttons["tab.7"].waitForExistence(timeout: 3),
                       "首页下滑时底部导航栏应恢复")
 
         // Existing root tabs remain present and retain their original indices.
