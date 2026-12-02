@@ -229,7 +229,7 @@
 - 赛事方向策略从 `FootballInlineLivePlayer` 的零散布尔状态中抽离，使用 `inline`、`fullscreenFollowingDevice`、`fullscreenLocked`、`suspendedForPiP`、`ended` 状态。
 - 横屏设备旋转触发全屏；由设备旋转进入的全屏在回到竖屏时退出。
 - 用户主动点击全屏进入时锁定横屏，不因设备方向短暂变化自动退出；主动退出或系统关闭全屏层时幂等恢复。
-- PiP 启动时将赛事方向控制器置为挂起态，详情视图离场不释放方向策略；详情页重新创建后由新控制器重新接管。
+- PiP 启动不重置方向状态；详情视图离场时由播放器生命周期保护跳过方向清理，若路由重建则新详情页控制器重新接管。
 - 仅赛事控制器调用现有 `OrientationGate` 作为系统适配层；没有修改 `STV/Library/Orientation.swift`，短剧/TVBox 不注册赛事方向策略。
 - 全屏按钮退出和 `fullScreenCover` 的 `onDismiss` 可能连续触发，状态机只执行一次方向恢复，避免重复旋转请求。
 
