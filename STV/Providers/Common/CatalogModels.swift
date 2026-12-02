@@ -73,6 +73,31 @@ struct DramaSource: RawRepresentable, Hashable, Codable, Identifiable, Sendable 
     }
 }
 
+struct LiveMatchTeam: Hashable, Codable {
+    var name: String
+    var logo: String? = nil
+    /// Stable provider team ID; names remain a display/fallback value.
+    var sourceID: String? = nil
+    var abbreviation: String? = nil
+}
+
+struct LiveMatchInfo: Hashable, Codable {
+    var home: LiveMatchTeam
+    var away: LiveMatchTeam
+    var league: String? = nil
+    var round: String? = nil
+    var homeScore: Int? = nil
+    var awayScore: Int? = nil
+    /// scheduled | live | finished
+    var status: String
+    var matchDate: String? = nil
+    var kickoff: String? = nil
+    var statusText: String? = nil
+    var elapsedTime: String? = nil
+    var leagueSlug: String? = nil
+    var eventID: String? = nil
+}
+
 struct HGSeries: Identifiable, Hashable, Codable {
     var source: DramaSource = .hongguo
     /// hongguo: numeric seriesId. huangguo: "<sub-source>:<sourceId>" reference.
@@ -91,6 +116,8 @@ struct HGSeries: Identifiable, Hashable, Codable {
     var orientation: String? = nil
     var isNew: Bool = false
     var tags: [String] = []
+    /// Optional match context; nil for ordinary short dramas and TVBox media.
+    var liveMatch: LiveMatchInfo? = nil
     /// huangguo detail page URL, if any.
     var page: String? = nil
     var id: String { source.rawValue + ":" + seriesId }
