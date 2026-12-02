@@ -1786,6 +1786,9 @@ struct FootballMatchDetailView: View {
     @State private var inlineLine: HGPlayLine?
     /// 当前内嵌线路所属的 Provider；与线路一起决定播放内核与选中态。
     @State private var inlineSource: FootballLivePluginBridge.Source?
+    /// PiP 恢复时还原进入 PiP 前的内嵌/全屏呈现形态。
+    @State private var restoreFullscreen = false
+    @State private var restoreFullscreenLocked = true
     /// 一次滑动手势只切换一个 Tab，避免连续触发。
     @State private var didSwipeDetailTab = false
     @State private var detailHeaderExpandedHeight: CGFloat = 220
@@ -1797,6 +1800,8 @@ struct FootballMatchDetailView: View {
         let restored = FootballPiPSessionOwner.shared.selection(for: match.id)
         _inlineLine = State(initialValue: restored?.line)
         _inlineSource = State(initialValue: restored?.source)
+        _restoreFullscreen = State(initialValue: restored?.fullscreen ?? false)
+        _restoreFullscreenLocked = State(initialValue: restored?.fullscreenLocked ?? true)
     }
 
     private var currentMatch: FootballLiveMatch { store.match(id: match.id) ?? match }
@@ -2551,6 +2556,8 @@ struct FootballMatchDetailView: View {
                     match: currentMatch,
                     source: source,
                     line: line,
+                    restoreFullscreen: restoreFullscreen,
+                    restoreFullscreenLocked: restoreFullscreenLocked,
                     onClose: {
                         withAnimation(DS.select) {
                             inlineLine = nil
@@ -3572,11 +3579,18 @@ private final class FootballPiPSessionOwner {
     private var retainedMatchID: String?
     private var retainedSource: FootballLivePluginBridge.Source?
     private var retainedLine: HGPlayLine?
+    private var retainedFullscreen = false
+    private var retainedFullscreenLocked = true
     private var restoreRoute: (() -> Void)?
 
-    func selection(for matchID: String) -> (source: FootballLivePluginBridge.Source, line: HGPlayLine)? {
+    func selection(for matchID: String) -> (
+        source: FootballLivePluginBridge.Source,
+        line: HGPlayLine,
+        fullscreen: Bool,
+        fullscreenLocked: Bool
+    )? {
         guard retainedMatchID == matchID, let source = retainedSource, let line = retainedLine else { return nil }
-        return (source, line)
+        return (source, line, retainedFullscreen, retainedFullscreenLocked)
     }
 
     func retain(
@@ -3584,19 +3598,23 @@ private final class FootballPiPSessionOwner {
         match: FootballLiveMatch,
         source: FootballLivePluginBridge.Source,
         line: HGPlayLine,
+        fullscreen: Bool,
+        fullscreenLocked: Bool,
         path: Binding<NavigationPath>
     ) {
         retainedCoordinator = coordinator
         retainedMatchID = match.id
         retainedSource = source
         retainedLine = line
-        let routeDepth = path.wrappedValue.count
+        retainedFullscreen = fullscreen
+        retainedFullscreenLocked = fullscreenLocked
+        // NavigationPath is opaque: its count cannot prove which route is present.
+        // Keep the exact stack snapshot and restore it only when AVKit explicitly asks
+        // to bring this PiP session back into the app. Assigning the snapshot is idempotent
+        // and cannot append a duplicate match detail route.
+        let originalPath = path.wrappedValue
         restoreRoute = {
-            // The detail route may still be present when AVKit asks for restoration.
-            // Only append it when the stack has actually lost that route.
-            if path.wrappedValue.count < routeDepth {
-                path.wrappedValue.append(match)
-            }
+            path.wrappedValue = originalPath
         }
         coordinator.onPiPRestoreUI = { [weak self] in
             guard let self, self.retainedMatchID == match.id else { return false }
@@ -3614,6 +3632,8 @@ private final class FootballPiPSessionOwner {
         retainedMatchID = nil
         retainedSource = nil
         retainedLine = nil
+        retainedFullscreen = false
+        retainedFullscreenLocked = true
         restoreRoute = nil
         coordinator.onPiPRestoreUI = nil
         coordinator.onPiPWillStart = nil
@@ -3635,6 +3655,8 @@ private final class FootballPiPSessionOwner {
             self.retainedMatchID = nil
             self.retainedSource = nil
             self.retainedLine = nil
+            self.retainedFullscreen = false
+            self.retainedFullscreenLocked = true
             self.restoreRoute = nil
             coordinator.onPiPRestoreUI = nil
             coordinator.onPiPWillStart = nil
@@ -3650,6 +3672,8 @@ private struct FootballInlineLivePlayer: View {
     let match: FootballLiveMatch
     let source: FootballLivePluginBridge.Source
     let line: HGPlayLine
+    let restoreFullscreen: Bool
+    let restoreFullscreenLocked: Bool
     var onClose: () -> Void
 
     private var series: HGSeries { source.series }
@@ -3683,11 +3707,15 @@ private struct FootballInlineLivePlayer: View {
         match: FootballLiveMatch,
         source: FootballLivePluginBridge.Source,
         line: HGPlayLine,
+        restoreFullscreen: Bool,
+        restoreFullscreenLocked: Bool,
         onClose: @escaping () -> Void
     ) {
         self.match = match
         self.source = source
         self.line = line
+        self.restoreFullscreen = restoreFullscreen
+        self.restoreFullscreenLocked = restoreFullscreenLocked
         self.onClose = onClose
         let coordinator = FootballPiPSessionOwner.shared.claimCoordinator(for: match.id)
             ?? (source.pluginID == FootballLiveMockLines.pluginID
@@ -3786,13 +3814,18 @@ private struct FootballInlineLivePlayer: View {
                     match: match,
                     source: source,
                     line: activeLine,
+                    fullscreen: fullscreen,
+                    fullscreenLocked: orientationController.isFullscreenLocked,
                     path: appNavigationPath
                 )
             }
             // 赛事方向策略独立管理：横屏设备可进入全屏，竖屏保持详情内嵌。
             orientationController.beginInlinePlayback()
-            // 详情页若在设备已横屏时首次打开，也应直接进入赛事全屏。
-            if orientationController.shouldEnterFullscreen(isLandscape: isLandscape, isFullscreen: fullscreen) {
+            if restoreFullscreen {
+                // PiP 返回时恢复原来的全屏形态；保留用户主动锁定横屏的选择。
+                enterFullscreen(locked: restoreFullscreenLocked)
+            } else if orientationController.shouldEnterFullscreen(isLandscape: isLandscape, isFullscreen: fullscreen) {
+                // 详情页若在设备已横屏时首次打开，也应直接进入赛事全屏。
                 enterFullscreen(locked: false)
             }
             scheduleControlsHide()
