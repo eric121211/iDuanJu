@@ -99,7 +99,7 @@
 ## 6. 实施顺序
 
 1. [x] 静态审查赛事播放器入口、`PlaybackCoordinator` 的 surface/播放控制/PiP API。
-2. [ ] 完成赛事详情页导航结构审查，确定 PiP 恢复回调的路由接入点。
+2. [x] 完成赛事详情页导航结构审查，确定 PiP 恢复回调的路由接入点。
 3. [ ] 新增赛事播放器视图与赛事专用状态协调器，先接入内嵌播放器和 3 秒自动隐藏。
 4. [ ] 接入赛事专用全屏界面与方向状态管理，验证画面比例和横竖屏切换。
 5. [ ] 接入 PiP 生命周期与详情页恢复，确保恢复时复用原播放会话。
@@ -124,11 +124,24 @@
 5. 现有 `handlePiPRestoreUI` 只设置恢复状态并在播放协调器仍活动时返回 Bool；当前可见实现没有赛事详情路由恢复回调。因此需要增加一个可选、默认 nil 的窄回调/代理接口，让赛事模块在系统要求恢复 UI 时恢复自己的详情路由。非赛事播放器不设置此回调，原行为保持不变。
 6. `PlaybackCoordinator.teardown()` 会停止 PiP 并释放播放内核；因此赛事详情视图在 PiP 活跃期间不能按普通离场流程 teardown。必须在赛事视图中区分普通离场、全屏覆盖和 PiP 挂起，并在正确生命周期结束时清理。
 7. 当前赛事全屏与方向状态调用 `OrientationGate`；通用方向文件保持不改。赛事侧需要以单一状态机防止重复进入/退出，且不能让 PiP 恢复触发额外旋转。
-8. 目前还未审查详情页实际路由定义和导航栈持有方式，不能在未确认路由模型前写入臆测的恢复代码。
+8. 赛事首页在 `NavigationStack(path:)` 的共享路径中追加 `FootballLiveMatch`，并通过 `.navigationDestination(for: FootballLiveMatch.self)` 创建 `FootballMatchDetailView`。详情页本身也持有同一 `appNavigationPath` 环境绑定，因此赛事专用恢复闭包可以在详情页层检查当前可见状态，并在详情页不再位于当前导航目标时恢复该比赛路由；不得从播放器子视图随意重建另一套 NavigationStack。
+9. 线路选择使用独立的 `FootballLiveLineSelectionRoute`，而正在播放的内嵌播放器位于 `FootballMatchDetailView.detailPinnedHeader` 内。PiP 恢复目标应是比赛详情页（`FootballLiveMatch` 路由），不是线路选择页，也不是通用播放器页。
+10. PiP 生命周期与播放器视图生命周期可能分离：若详情路由在 PiP 活跃时被移除，不能让视图销毁导致 coordinator 被释放或 `teardown()` 停止 PiP。实施时需由赛事专用 PiP session owner 在 PiP 活跃期间强持有 coordinator 和恢复上下文；恢复到详情页并重新挂载同一 surface 后再移交所有权。普通短剧/TVBox coordinator 不注册此 owner，也不受影响。
 
-审查结论：可以复用现有播放内核和 PiP controller，但赛事 UI、控制栏、全屏层与 PiP 路由恢复必须独立。PiP 恢复需要一个可选回调桥接；这是唯一预计可能触及共享协调器的窄接口，默认 nil，不改变短剧/TVBox行为。
+审查结论：可以复用现有播放内核和 PiP controller，但赛事 UI、控制栏、全屏层与 PiP 路由恢复必须独立。PiP 恢复需要一个可选回调桥接；这是唯一预计可能触及共享协调器的窄接口，默认 nil，不改变短剧/TVBox行为。赛事 PiP 活跃期间还必须有独立 session owner 保活 coordinator，避免详情视图离场时 teardown 误停 PiP。
 
-## 8. 回归与验收清单
+## 8. 第二阶段导航审查记录（2026-12-02）
+
+已确认赛事导航链路：
+
+- 首页点击比赛卡片时向共享 `appNavigationPath` 追加 `FootballLiveMatch`。
+- `FootballLiveHomeView` 注册 `FootballMatchDetailView` 作为该类型的 destination。
+- 详情页在 `detailPinnedHeader` 中创建内嵌播放器，播放器关闭时清空 `inlineLine` / `inlineSource`。
+- 线路选择页使用 `FootballLiveLineSelectionRoute`，但 PiP 返回目标应为对应比赛详情页。
+
+路由恢复实施规则：详情页仍可见时不重复 push；详情页已不在当前导航目标时，才使用保存的 `FootballLiveMatch` 重新进入详情。必须使用当前共享导航路径，不创建独立 NavigationStack。PiP session owner 在 PiP 活跃时保留 coordinator，等同一详情页播放器 surface 重新挂载后再释放保活引用。
+
+## 9. 回归与验收清单
 
 ### 赛事模块
 
@@ -150,6 +163,6 @@
 - [ ] 短剧/TVBox PiP 行为与改造前一致。
 - [ ] 赛事改造未改变通用播放器的既有界面和默认 PiP 行为。
 
-## 9. 本阶段范围
+## 10. 本阶段范围
 
 本阶段完成方案文档与静态审查记录；尚未实施播放器代码改造，未触发 IPA 构建。后续继续在 `feature/live-match-score-card` 分支开发，不提前合并 main。
