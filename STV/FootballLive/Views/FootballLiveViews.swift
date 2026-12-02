@@ -3617,6 +3617,7 @@ private final class FootballPiPSessionOwner {
         retainedLine = line
         retainedFullscreen = fullscreen
         retainedFullscreenLocked = fullscreenLocked
+        coordinator.waitsForPiPRestoreCompletion = true
         // NavigationPath is opaque: its count cannot prove which route is present.
         // Keep the exact stack snapshot and restore it only when AVKit explicitly asks
         // to bring this PiP session back into the app. Assigning the snapshot is idempotent
