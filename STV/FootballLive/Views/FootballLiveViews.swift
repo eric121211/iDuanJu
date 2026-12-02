@@ -3639,6 +3639,8 @@ private struct FootballInlineLivePlayer: View {
     @State private var exitSnapshot: UIImage?
     /// 通过全屏按钮进入：锁住横屏，直到用户主动退出；旋转进入则不锁定。
     @State private var fullscreenLocked = false
+    @State private var controlsVisible = true
+    @State private var controlsHideTask: Task<Void, Never>?
     @Environment(\.appNavigationPath) private var appNavigationPath
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.layoutMetrics) private var layoutMetrics
@@ -3721,6 +3723,8 @@ private struct FootballInlineLivePlayer: View {
             }
             .foregroundStyle(.white)
             .padding(10)
+            .opacity(controlsVisible || coordinator.paused ? 1 : 0)
+            .allowsHitTesting(controlsVisible || coordinator.paused)
         }
         .aspectRatio(16.0 / 9.0, contentMode: .fit)
         .background(Color.black)
@@ -3743,6 +3747,7 @@ private struct FootballInlineLivePlayer: View {
             }
             // 播放期间允许设备旋转：转到横屏自动全屏，转回竖屏回到内嵌播放。
             OrientationGate.applyVideoOrientation(isPortrait: false)
+            scheduleControlsHide()
         }
         .compatOnChange(of: isLandscape) { landscape in
             if landscape {
@@ -3751,7 +3756,16 @@ private struct FootballInlineLivePlayer: View {
                 exitFullscreen()
             }
         }
+        .compatOnChange(of: coordinator.paused) { paused in
+            if paused {
+                controlsHideTask?.cancel()
+                controlsVisible = true
+            } else {
+                scheduleControlsHide()
+            }
+        }
         .onDisappear {
+            controlsHideTask?.cancel()
             // 全屏层覆盖时不算离开详情页，保持播放与旋转状态。
             guard !holdInlineSurface else { return }
             // PiP owns the coordinator while the detail view is off-screen. Do not stop its engine.
@@ -3770,16 +3784,14 @@ private struct FootballInlineLivePlayer: View {
                 OrientationGate.exitLandscape()
             }
         ) {
-            // 复用原播放器全套播控（进度、清晰度、手势、亮度/音量等），共享同一个播放内核。
-            PlayerScreen(
-                series: source.series,
-                startIndex: 0,
-                detail: source.detail,
-                sharedCoordinator: coordinator,
-                onSharedExit: {
-                    // 主动退出时提前冻结；onDismiss 再做兜底但不会覆盖这张快照。
+            // 赛事专用全屏 UI；继续使用同一个 Coordinator 和 Engine，不进入通用 PlayerScreen。
+            FootballLiveFullscreenPlayer(
+                coordinator: coordinator,
+                lineName: activeLineName,
+                onExit: {
                     freezeExitFrameIfNeeded()
                     fullscreenLocked = false
+                    fullscreen = false
                 }
             )
         }
@@ -3815,12 +3827,27 @@ private struct FootballInlineLivePlayer: View {
         OrientationGate.exitLandscape()
     }
 
+    private func scheduleControlsHide() {
+        controlsHideTask?.cancel()
+        guard !coordinator.paused else { controlsVisible = true; return }
+        controlsVisible = true
+        controlsHideTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, !coordinator.paused, !fullscreen else { return }
+            withAnimation(.easeOut(duration: 0.2)) { controlsVisible = false }
+        }
+    }
+
     private func controlButton(
         _ icon: String,
         identifier: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        Button {
+            controlsVisible = true
+            scheduleControlsHide()
+            action()
+        } label: {
             Image(systemName: icon)
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(.white)
