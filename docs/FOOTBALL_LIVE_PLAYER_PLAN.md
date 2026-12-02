@@ -1,6 +1,6 @@
 # 赛事专用播放器独立化改造方案
 
-> 状态：实施中；已增加共享 Coordinator 的可选 PiP UI 恢复钩子，赛事侧接入与播放器拆分进行中  
+> 状态：实施中；共享 PiP 恢复扩展点及赛事 PiP Session Owner 第一版已提交，独立全屏与控制栏仍待实施  
 > 目标分支：`feature/live-match-score-card`  
 > 范围：仅赛事（FootballLive）模块。短剧、TVBox 的播放界面和播放行为保持不变。
 
@@ -154,6 +154,25 @@
 - PiP 启动失败时也会通知可选生命周期回调，避免赛事侧保活状态悬挂。
 
 本提交只增加可选扩展点，尚未完成赛事 owner 注册、路由恢复或播放器 UI 替换；未运行 Xcode 构建/测试，未触发 IPA workflow。
+
+
+### 已完成：赛事 PiP Session Owner 第一版（提交 `911e101`；Coordinator hook 扩展 `287392f`）
+
+涉及文件：
+- `STV/Playback/PlaybackCoordinator.swift`
+- `STV/FootballLive/Views/FootballLiveViews.swift`
+
+实现内容：
+- Coordinator 在 PiP 正式启动时触发可选 `onPiPWillStart`。
+- 新增赛事专用 `FootballPiPSessionOwner`，强持有当前比赛的 Coordinator，并保存比赛路由恢复闭包。
+- PiP 请求恢复 UI 时，若导航栈已丢失详情路由则重新 append 原比赛；若详情路由仍在栈中则不重复 push。
+- 详情页播放器消失时，若 PiP 正在活动或正在恢复，不调用 `teardown()`。
+- 详情播放器重新创建时，优先从赛事 owner 取回同一 Coordinator；正常路径仍由原播放器持有。
+- PiP 停止后，owner 在短暂宽限期后释放未被重新认领的会话。
+- 内嵌播放器改为 `fill: false`，避免画面按填充模式裁切。
+- 重新进入详情页时不再无条件 `select(0)`，已有播放项不会被强制重置到第一条。
+
+尚未完成：赛事全屏 UI 替换、控制栏 3 秒自动隐藏、独立方向状态机，以及 PiP 恢复与多线路/刷新场景的设备验证。当前仅完成静态代码核对；未运行 Xcode 构建、单元测试或 IPA workflow。
 
 ## 9. 回归与验收清单
 
