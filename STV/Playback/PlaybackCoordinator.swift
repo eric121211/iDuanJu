@@ -607,9 +607,11 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
 
     @discardableResult
     func handlePiPRestoreUI(matchesController: Bool = true) -> Bool {
+        // Ignore stale callbacks from a controller that no longer owns this session.
+        // A rejected restore must not leave the active coordinator stuck in restoring state.
+        guard matchesController else { return false }
         restoringPiP = true
         pipActive = false
-        guard matchesController else { return false }
         // A module may restore its own navigation route. Other players leave this nil and
         // retain the original observer-based restoration behavior unchanged.
         if let onPiPRestoreUI { return onPiPRestoreUI() }
@@ -692,18 +694,18 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
             pipActive = false
             pip?.stopPictureInPicture()
         }
-        // Keep `restoringPiP` intact if `willEnterForeground` / `restoreUserInterface` already started
-        // stopping PiP; `pictureInPictureControllerDidStopPictureInPicture` will consume and clear it.
-        resumeIfRequested()
-        // Engine foreground restoration may itself be asynchronous. Reconcile once afterwards,
-        // re-reading intent so a pause pressed in the meantime always wins.
+        // PiP stop is asynchronous. Do not resume while its surface/audio session is still
+        // being handed back, and do not infer completion from isPictureInPictureActive:
+        // AVKit may report false before the delegate's didStop callback arrives.
+        if !restoringPiP { resumeIfRequested() }
+        // Engine foreground restoration may itself be asynchronous. Reconcile ordinary
+        // background playback after a short delay, but leave PiP restoration ownership to
+        // pictureInPictureControllerDidStopPictureInPicture / handlePiPDidStop.
         let token = activation
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
-            guard let self, self.activation == token, !self.backgrounded else { return }
-            if self.restoringPiP, self.pip?.isPictureInPictureActive != true {
-                self.restoringPiP = false
-            }
+            guard let self, self.activation == token, !self.backgrounded,
+                  !self.restoringPiP else { return }
             self.resumeIfRequested()
         }
     }
