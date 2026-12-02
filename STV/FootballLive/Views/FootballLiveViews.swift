@@ -2214,7 +2214,11 @@ struct FootballMatchDetailView: View {
     private func setScoreHeaderCompact(_ compact: Bool) {
         guard compact || inlineLine == nil else { return }
         guard compact != isScoreHeaderCompact else { return }
-        withAnimation(DS.select) { isScoreHeaderCompact = compact }
+        // 该状态由滚动手势连续驱动；不在拖动过程中补间修改吸顶头高度，
+        // 避免首帧收缩与 ScrollView 内容偏移叠加，产生第一次上滑“弹一下”。
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { isScoreHeaderCompact = compact }
     }
 
     /// 隐藏调试开关：长按刷新按钮切换模拟线路，用于没有真实直播源时验证 3 条线路与播放。
@@ -2442,13 +2446,24 @@ struct FootballMatchDetailView: View {
             liveProviderSources = []
             return
         }
+        // 缓存必须先于开赛时间策略读取：手动加载成功的未开赛比赛，离开详情后再次进入也应立即显示。
+        // 先渲染缓存，再决定是否允许后台刷新；缓存过期不应导致已有线路瞬间消失。
+        if !force, !manual {
+            let cached = FootballLivePluginBridge.cachedSources(for: currentMatch)
+            if !cached.isEmpty {
+                liveProviderSources = cached
+                for source in cached { Catalog.primeDetail(source.detail, for: source.series) }
+                if cached.allSatisfy({ Date().timeIntervalSince($0.savedAt) < FootballLivePluginBridge.cacheLifetime }) { return }
+            }
+        }
+
         switch liveSourceAvailability {
         case .notStarted:
-            // 自动请求仍按开赛前 2 小时；用户手动加载不受该限制，已有线路也保留。
+            // 自动请求仍按开赛前 2 小时；用户手动加载不受该限制；已命中的缓存继续展示。
             guard manual else { return }
         case .kickoffUnknown, .postMatchExpired, .notPlayable:
+            // 不清除此前已命中的缓存，避免短暂状态更新造成线路闪空。
             liveSourceError = nil
-            liveProviderSources = []
             return
         case .allowed:
             break
@@ -2472,16 +2487,6 @@ struct FootballMatchDetailView: View {
             liveProviderSources = []
             liveSourceError = "赛事直播插件版本不兼容，请更新插件"
             return
-        }
-
-        // 缓存优先：从播放器返回或重新进入详情页时先展示已有线路，不再清空重载。
-        if !force, !manual {
-            let cached = FootballLivePluginBridge.cachedSources(for: currentMatch)
-            if !cached.isEmpty {
-                liveProviderSources = cached
-                for source in cached { Catalog.primeDetail(source.detail, for: source.series) }
-                if cached.allSatisfy({ Date().timeIntervalSince($0.savedAt) < FootballLivePluginBridge.cacheLifetime }) { return }
-            }
         }
 
         let requestID = UUID()
@@ -2603,7 +2608,6 @@ struct FootballMatchDetailView: View {
             }
             .ignoresSafeArea(edges: .top)
         }
-        .animation(DS.select, value: isScoreHeaderCompact)
         .onPreferenceChange(FootballDetailHeaderHeightKey.self) { height in
             guard height > 0, abs(height - detailHeaderExpandedHeight) > 0.5 else { return }
             detailHeaderExpandedHeight = height
