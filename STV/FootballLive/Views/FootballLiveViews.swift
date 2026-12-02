@@ -234,187 +234,6 @@ private struct FootballStickyHeaderTopKey: PreferenceKey {
     }
 }
 
-/// 日期条底边在屏幕坐标系中的位置：横滑切日期只从日期条及以下开始，避免联赛标签误触。
-private struct FootballDateStripBottomKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
-/// 日期条底边的非观察缓存：滚动过程中每帧都会变化，不能写进 @State，否则整页会逐帧重算。
-final class FootballDateStripTracker {
-    var bottom: CGFloat = 0
-}
-
-/// 挂在首页滚动视图内部，把横向拖动接在底层 UIScrollView 的手势上：
-/// 与滚动、卡片点击同时识别，因此纵向滚动不会被抢走，横向切日期也不需要先按住卡片。
-private struct FootballListPanBridge: UIViewRepresentable {
-    /// 日期条底边（屏幕坐标）：起点高于它的拖动仍然交给日期条自己的拖动手势。
-    var tracker: FootballDateStripTracker
-    var onHorizontalIntent: () -> Void
-    var onEnded: (CGFloat, CGFloat) -> Void
-
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var tracker: FootballDateStripTracker?
-        var onHorizontalIntent: (() -> Void)?
-        var onEnded: ((CGFloat, CGFloat) -> Void)?
-        private weak var pan: UIPanGestureRecognizer?
-        private weak var windowProbe: UIView?
-        private var installedOnWindow = false
-        private var accepted = false
-
-        /// 优先挂在底层 UIScrollView 上；SwiftUI 层级找不到时退化为 window 手势。
-        func attach(to host: UIView, probe: UIView) {
-            if let scrollView = host as? UIScrollView {
-                install(on: scrollView)
-            } else if let window = host as? UIWindow {
-                install(onWindow: window, probe: probe)
-            }
-        }
-
-        func uninstall() {
-            if let pan { pan.view?.removeGestureRecognizer(pan) }
-            pan = nil
-            windowProbe = nil
-            installedOnWindow = false
-        }
-
-        private func install(on scrollView: UIScrollView) {
-            if let pan, pan.view === scrollView { return }
-            uninstall()
-            let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handle(_:)))
-            recognizer.delegate = self
-            recognizer.cancelsTouchesInView = false
-            recognizer.maximumNumberOfTouches = 1
-            scrollView.addGestureRecognizer(recognizer)
-            pan = recognizer
-        }
-
-        private func install(onWindow window: UIWindow, probe: UIView) {
-            if let pan, pan.view === window { windowProbe = probe; return }
-            uninstall()
-            let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handle(_:)))
-            recognizer.delegate = self
-            recognizer.cancelsTouchesInView = false
-            recognizer.maximumNumberOfTouches = 1
-            window.addGestureRecognizer(recognizer)
-            pan = recognizer
-            windowProbe = probe
-            installedOnWindow = true
-        }
-
-        @objc private func handle(_ recognizer: UIPanGestureRecognizer) {
-            switch recognizer.state {
-            case .began:
-                // 日期条位置尚未测量（首帧）时不响应，避免从联赛标签区域误切日期。
-                let bottom = tracker?.bottom ?? 0
-                guard bottom > 0 else { accepted = false; return }
-                let point = recognizer.location(in: nil)
-                guard point.y >= bottom - 1 else { accepted = false; return }
-                if installedOnWindow {
-                    // window 兜底时，限制在列表内容区域内，避免底部导航等区域误触。
-                    guard let probe = windowProbe, probe.window != nil else { accepted = false; return }
-                    let frame = probe.convert(probe.bounds, to: nil)
-                    accepted = point.y <= frame.maxY + 24
-                } else {
-                    accepted = true
-                }
-            case .changed:
-                guard accepted else { return }
-                let translation = recognizer.translation(in: recognizer.view)
-                if abs(translation.x) > 16, abs(translation.x) > abs(translation.y) * 1.2 {
-                    onHorizontalIntent?()
-                }
-            case .ended:
-                guard accepted else { return }
-                accepted = false
-                let translation = recognizer.translation(in: recognizer.view)
-                onEnded?(translation.x, translation.y)
-            case .cancelled, .failed:
-                // 手势被取消时只用零位移通知上层复位点击屏蔽，不能误切日期。
-                guard accepted else { return }
-                accepted = false
-                onEnded?(0, 0)
-            default:
-                break
-            }
-        }
-
-        func gestureRecognizer(
-            _ gestureRecognizer: UIGestureRecognizer,
-            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-        ) -> Bool { true }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> ProbeView {
-        let view = ProbeView()
-        context.coordinator.tracker = tracker
-        context.coordinator.onHorizontalIntent = onHorizontalIntent
-        context.coordinator.onEnded = onEnded
-        view.onAttach = { [weak coordinator = context.coordinator, weak view] host in
-            guard let view else { return }
-            coordinator?.attach(to: host, probe: view)
-        }
-        view.onDetach = { [weak coordinator = context.coordinator] in coordinator?.uninstall() }
-        return view
-    }
-
-    func updateUIView(_ uiView: ProbeView, context: Context) {
-        context.coordinator.tracker = tracker
-        context.coordinator.onHorizontalIntent = onHorizontalIntent
-        context.coordinator.onEnded = onEnded
-        let coordinator = context.coordinator
-        if let scrollView = uiView.enclosingScrollView {
-            coordinator.attach(to: scrollView, probe: uiView)
-        } else if let window = uiView.window {
-            // SwiftUI 背景层不在 UIScrollView 子层级时，退化到 window 手势。
-            coordinator.attach(to: window, probe: uiView)
-        }
-    }
-
-    /// 零内容的探针视图：只用来找到所属的 UIScrollView（或 window）并安装横向拖动识别器。
-    final class ProbeView: UIView {
-        var onAttach: ((UIView) -> Void)?
-        var onDetach: (() -> Void)?
-        var enclosingScrollView: UIScrollView? {
-            var view = superview
-            while let current = view {
-                if let scrollView = current as? UIScrollView { return scrollView }
-                view = current.superview
-            }
-            return nil
-        }
-
-        private func attachIfPossible() {
-            if let scrollView = enclosingScrollView {
-                onAttach?(scrollView)
-            } else if let window {
-                onAttach?(window)
-            } else {
-                onDetach?()
-            }
-        }
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            attachIfPossible()
-        }
-
-        override func didMoveToSuperview() {
-            super.didMoveToSuperview()
-            attachIfPossible()
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            // SwiftUI 在背景层挂载时机不固定，布局阶段再兜底尝试安装一次。
-            attachIfPossible()
-        }
-    }
-}
 
 @MainActor
 struct FootballLiveHomeView: View {
@@ -430,8 +249,10 @@ struct FootballLiveHomeView: View {
     /// 日期条固定的五天窗口基准；按住拖动选择时不随选中日期跳动。
     @State private var dateStripAnchor = Calendar.current.startOfDay(for: Date())
     @State private var dateChipFrames: [Int: CGRect] = [:]
-    /// 日期条底边（屏幕坐标），横向切日期手势只从日期条及以下开始。
-    @State private var dateStripTracker = FootballDateStripTracker()
+    /// 筛选头未贴顶时的首次顶边采样：与状态栏高度相减得到贴顶滚动阈值。
+    @State private var stickyHeaderTopSample: CGFloat = 0
+    /// 贴顶滚动阈值：滚动距离达到该值即视为筛选头贴顶。
+    @State private var homeHeaderThreshold: CGFloat = 0
     /// 筛选头是否已真正贴顶：贴顶后才铺底色并向上延伸覆盖状态栏；未贴顶保持透明，与页面环境光融合。
     @State private var homeHeaderMasked = false
     /// 状态栏顶部高度（安全区顶），用于贴顶判定与遮罩向上延伸量，避免硬编码阈值。
@@ -698,14 +519,6 @@ struct FootballLiveHomeView: View {
                             .coordinateSpace(name: "football.dateStrip")
                             .onPreferenceChange(FootballDateChipFrameKey.self) { dateChipFrames = $0 }
                             .simultaneousGesture(dateStripScrubGesture)
-                            .background {
-                                GeometryReader { proxy in
-                                    Color.clear.preference(
-                                        key: FootballDateStripBottomKey.self,
-                                        value: proxy.frame(in: .global).maxY
-                                    )
-                                }
-                            }
                             .accessibilityIdentifier("football.home.dateSelector")
                         }
                         .padding(.horizontal, 16)
@@ -751,35 +564,56 @@ struct FootballLiveHomeView: View {
                     .accessibilityIdentifier("football.home.stickyHeader")
                 }
             }
-            .background {
-                // 把横向拖动接在底层 UIScrollView 上：与滚动、卡片点击同时识别，
-                // 纵向滚动不会被抢走，横向切日期也不需要先按住卡片。
-                FootballListPanBridge(
-                    tracker: dateStripTracker,
-                    onHorizontalIntent: noteListHorizontalIntent,
-                    onEnded: { finishListPan(horizontal: $0, vertical: $1) }
-                )
-            }
         }
         .accessibilityIdentifier("football.home.scrollView")
         .coordinateSpace(name: "football.home.scroll")
+        // 横向滑动切日期：与纵向滚动同时识别，手势结束再判定（横向位移足够大且明显大于纵向）。
+        // 不再用底层 UIScrollView 手势桥：探测挂载时机不可控，SwiftUI 手势行为完全可预期。
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 12)
+                .onChanged { value in
+                    if abs(value.translation.width) > 16,
+                       abs(value.translation.width) > abs(value.translation.height) * 1.2 {
+                        noteListHorizontalIntent()
+                    }
+                }
+                .onEnded { value in
+                    finishListPan(horizontal: value.translation.width, vertical: value.translation.height)
+                }
+        )
+        // 贴顶判定改用滚动距离：筛选头未贴顶时的首次顶边采样减去状态栏高度。
+        // pinned header 的 preference 在吸顶后不再可靠更新，不能用实时值判定贴顶。
+        .compatOnScrollYContinuous { y in
+            guard homeHeaderThreshold > 0, y.isFinite else { return }
+            let masked = y >= homeHeaderThreshold
+            if masked != homeHeaderMasked { homeHeaderMasked = masked }
+        }
         .onPreferenceChange(FootballStickyHeaderTopKey.self) { value in
             guard value.isFinite else { return }
-            // 贴顶 = 筛选头顶边到达安全区下缘；用实测状态栏高度判定，避免硬编码阈值提前误判。
-            let pinned = statusBarTop > 0 ? value <= statusBarTop + 2 : value <= 85
-            if pinned != homeHeaderMasked { homeHeaderMasked = pinned }
-        }
-        .onPreferenceChange(FootballDateStripBottomKey.self) { value in
-            guard value.isFinite else { return }
-            // 写入引用缓存而不是 @State：滚动时该值逐帧变化，绑定 @State 会让整页逐帧重算。
-            dateStripTracker.bottom = value
+            // 只采未贴顶时的值（贴顶后该 preference 不可靠）；首次采样即锁定阈值。
+            if stickyHeaderTopSample == 0, value > 0 {
+                stickyHeaderTopSample = value
+                if statusBarTop > 0 {
+                    homeHeaderThreshold = max(40, stickyHeaderTopSample - statusBarTop)
+                }
+            }
         }
         .background {
             // 实测状态栏顶部高度：贴顶判定与遮罩延伸量都以它为准。
             GeometryReader { geo in
                 Color.clear
-                    .onAppear { statusBarTop = geo.safeAreaInsets.top }
-                    .compatOnChange(of: geo.safeAreaInsets.top) { statusBarTop = $0 }
+                    .onAppear {
+                        statusBarTop = geo.safeAreaInsets.top
+                        if stickyHeaderTopSample > 0 {
+                            homeHeaderThreshold = max(40, stickyHeaderTopSample - statusBarTop)
+                        }
+                    }
+                    .compatOnChange(of: geo.safeAreaInsets.top) { value in
+                        statusBarTop = value
+                        if stickyHeaderTopSample > 0 {
+                            homeHeaderThreshold = max(40, stickyHeaderTopSample - statusBarTop)
+                        }
+                    }
             }
         }
         .refreshable {
@@ -2027,14 +1861,6 @@ private struct FootballDetailHeaderHeightKey: PreferenceKey {
     }
 }
 
-/// 内嵌播放器在详情页中的布局位置：竖屏时按此定位，横屏时改为铺满全屏。
-private struct FootballInlinePlayerFrameKey: PreferenceKey {
-    static var defaultValue: CGRect = .zero
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
-        value = nextValue()
-    }
-}
-
 @MainActor
 struct FootballMatchDetailView: View {
     let match: FootballLiveMatch
@@ -2048,14 +1874,14 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceLoadTask: Task<Void, Never>?
     @State private var liveSourceError: String?
     @State private var selectedDetailTab: FootballDetailTab = .overview
-    /// 0 = 比分卡完全展开，1 = 完全收缩为紧凑条；视觉与布局高度都随滚动连续变化。
+    /// 0 = 比分卡完全展开，1 = 完全收缩为紧凑条；视觉随滚动连续变化，布局高度两档切换。
     @State private var headerProgress: CGFloat = 0
+    /// 比分卡布局两档状态：上滑过阈值收起并锁存（回弹不会抖动），仅在顶部继续下拉才展开。
+    @State private var headerLayoutCollapsed = false
     /// 点击线路后在吸顶头下方内嵌播放的线路；非空即展开 16:9 播放器。
     @State private var inlineLine: HGPlayLine?
     /// 当前内嵌线路所属的 Provider；与线路一起决定播放内核与选中态。
     @State private var inlineSource: FootballLivePluginBridge.Source?
-    /// 内嵌播放器在竖屏布局中的位置；横屏时播放器直接铺满详情页。
-    @State private var inlinePlayerFrame: CGRect = .zero
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.layoutMetrics) private var layoutMetrics
     /// 详情页根布局的实际尺寸：转屏时布局尺寸必然随窗口更新，
@@ -2068,14 +1894,8 @@ struct FootballMatchDetailView: View {
         return verticalSizeClass == .compact || (layoutMetrics.isPad && layoutMetrics.isLandscape)
     }
 
-    /// 首帧占位尚未测量时，先用全宽和 16:9 高度兜底，避免播放器闪一帧 0 尺寸。
-    private func inlineWidth(fallback: CGFloat) -> CGFloat {
-        inlinePlayerFrame.width > 10 ? inlinePlayerFrame.width : fallback
-    }
-
-    private func inlineHeight(fallbackWidth: CGFloat) -> CGFloat {
-        inlinePlayerFrame.height > 10 ? inlinePlayerFrame.height : inlineWidth(fallback: fallbackWidth) * 9.0 / 16.0
-    }
+    /// 详情页状态栏顶部高度（安全区顶）：竖屏播放器定位 = 状态栏下缘 + 收缩比分条。
+    @State private var statusBarTopDetail: CGFloat = 0
     /// 一次滑动手势只切换一个 Tab，避免连续触发。
     @State private var didSwipeDetailTab = false
     @State private var detailHeaderExpandedHeight: CGFloat = 220
@@ -2111,6 +1931,14 @@ struct FootballMatchDetailView: View {
                 guard y.isFinite else { return }
                 let p = min(max(y / 110, 0), 1)
                 if abs(p - headerProgress) > 0.001 { headerProgress = p }
+                // 布局高度两档滞回：上滑过阈值收起并锁存——短内容 Tab（直播/概览/事件）的
+                // 回弹不会把高度拉回去，彻底消除“布局高度随滚动逐帧变化 ↔ 视口高度变化”的抖动。
+                // 仅在顶部继续下拉（overscroll）才重新展开，交互与系统播放器的下拉关闭一致。
+                if !headerLayoutCollapsed, p > 0.6 {
+                    headerLayoutCollapsed = true
+                } else if headerLayoutCollapsed, y < -10 {
+                    headerLayoutCollapsed = false
+                }
             }
             // 横向滑动切换 Tab：手势结束再判定，避免纵向滚动稍偏就误切。
             .simultaneousGesture(
@@ -2138,6 +1966,14 @@ struct FootballMatchDetailView: View {
         }
         .coordinateSpace(name: "football.detail.root")
         .compatOnSize { detailRootSize = $0 }
+        .background {
+            // 实测状态栏顶部高度：竖屏内嵌播放器的顶部定位 = 状态栏下缘 + 收缩比分条。
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { statusBarTopDetail = geo.safeAreaInsets.top }
+                    .compatOnChange(of: geo.safeAreaInsets.top) { statusBarTopDetail = $0 }
+            }
+        }
         // 播放器常驻详情页顶层：竖屏定位到比分卡下方，横屏直接铺满，不重建、不换页面。
         .overlay {
             GeometryReader { geometry in
@@ -2163,25 +1999,19 @@ struct FootballMatchDetailView: View {
                     .frame(
                         width: isDetailLandscape
                             ? geometry.size.width + geometry.safeAreaInsets.leading + geometry.safeAreaInsets.trailing
-                            : inlineWidth(fallback: geometry.size.width),
+                            : geometry.size.width,
                         height: isDetailLandscape
                             ? geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom
-                            : inlineHeight(fallbackWidth: geometry.size.width)
+                            : geometry.size.width * 9.0 / 16.0
                     )
                     .offset(
-                        // 横屏铺满时把黑底与画面一起延伸进左右安全区，避免边缘露出详情页。
-                        x: isDetailLandscape ? -geometry.safeAreaInsets.leading : inlinePlayerFrame.minX,
-                        y: isDetailLandscape ? -geometry.safeAreaInsets.top : inlinePlayerFrame.minY
+                        // 横屏铺满时把黑底与画面一起延伸进安全区，避免边缘露出详情页；
+                        // 竖屏位置固定：状态栏下缘 + 收缩比分条（58pt）下方的 16:9 区域，
+                        // 不再依赖 preference 测量（pinned header 内的测量在部分系统版本不可靠）。
+                        x: isDetailLandscape ? -geometry.safeAreaInsets.leading : 0,
+                        y: isDetailLandscape ? -geometry.safeAreaInsets.top : statusBarTopDetail + 58
                     )
                 }
-            }
-        }
-        .onPreferenceChange(FootballInlinePlayerFrameKey.self) { frame in
-            guard frame.width > 0, frame.height > 0 else { return }
-            if abs(frame.minX - inlinePlayerFrame.minX) > 0.5
-                || abs(frame.minY - inlinePlayerFrame.minY) > 0.5
-                || abs(frame.width - inlinePlayerFrame.width) > 0.5 {
-                inlinePlayerFrame = frame
             }
         }
         .background(alignment: .top) {
@@ -2524,9 +2354,9 @@ struct FootballMatchDetailView: View {
         }
     }
 
-    /// 比分卡实际缩放进度：播放器打开期间固定为收缩态（紧凑条），关闭后回到跟随滚动。
+    /// 比分卡实际缩放进度：布局收起（含播放器打开）时固定为完全收缩，否则跟随滚动。
     private var headerProgressEffective: CGFloat {
-        inlineLine != nil ? 1 : headerProgress
+        (headerLayoutCollapsed || inlineLine != nil) ? 1 : headerProgress
     }
 
     /// 展开态比分卡的布局高度（测量值兜底）。
@@ -2853,7 +2683,8 @@ struct FootballMatchDetailView: View {
     private var detailPinnedHeader: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                // 展开态与紧凑态常驻同一容器，随滚动进度连续淡出/淡入，不再阈值切换。
+                // 展开态与紧凑态常驻同一容器；视觉随滚动进度连续淡出/淡入，
+                // 布局高度只两档切换（收起/展开瞬切），动画仅作用于视觉，避免布局高度逐帧变化的抖动。
                 scoreHeader
                     .background {
                         GeometryReader { proxy in
@@ -2874,25 +2705,19 @@ struct FootballMatchDetailView: View {
                     .allowsHitTesting(headerProgressEffective >= 0.5)
                     .accessibilityHidden(headerProgressEffective < 0.5)
             }
+            .animation(.easeInOut(duration: 0.18), value: headerLayoutCollapsed)
             .frame(
-                height: detailHeaderExpanded
-                    + (58 - detailHeaderExpanded) * headerProgressEffective,
+                height: (headerLayoutCollapsed || inlineLine != nil)
+                    ? 58
+                    : detailHeaderExpanded,
                 alignment: .top
             )
             .clipped()
 
             if inlineLine != nil, inlineSource != nil, !isDetailLandscape {
-                // 占位：真正播放器由详情页顶层 overlay 承载，横屏时直接铺满而不迁移画面。
+                // 占位：真正播放器由详情页顶层 overlay 承载，位置固定在收缩条下方 16:9 区域。
                 Color.clear
                     .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                    .background {
-                        GeometryReader { proxy in
-                            Color.clear.preference(
-                                key: FootballInlinePlayerFrameKey.self,
-                                value: proxy.frame(in: .named("football.detail.root"))
-                            )
-                        }
-                    }
             }
 
             // 播放器位于比分卡下方、Tab 条上方；Tab 条始终贴着内容区顶部。
@@ -4065,7 +3890,7 @@ private struct FootballInlineLivePlayer: View {
     var body: some View {
         ZStack {
             Color.black
-            PlayerLayerView(coordinator: coordinator, fill: isFullscreen, engine: coordinator.engineKind)
+            PlayerLayerView(coordinator: coordinator, fill: false, engine: coordinator.engineKind)
             LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
                 .allowsHitTesting(false)
             LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom)

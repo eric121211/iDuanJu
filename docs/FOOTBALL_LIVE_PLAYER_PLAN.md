@@ -283,3 +283,20 @@
 - 首页吸顶遮罩贴顶判定改为实测状态栏高度（`value <= statusBarTop + 2`），延伸量改用实测 `statusBarTop`，未贴顶时完全透明。
 
 静态审查通过；本轮未运行 Xcode 编译、自动化测试或设备测试。
+
+### 真机回归问题记录（2026-12-02，提交 `5710995` 构建实测）
+
+上一轮修复经真机构建验证后，确认全屏铺满已生效，但以下问题仍存在或为新发现：
+
+1. **首页左右滑动切日期失效**：日期切换依赖 `FootballListPanBridge`（把 UIPanGestureRecognizer 探测挂载到底层 UIScrollView 的桥接方案）。代码与历史可用版本（`50e7f89`）逐字一致，但仍不工作——UIKit 探测挂载时机与 SwiftUI 层级关系是黑盒，无法静态定位失效点。
+2. **首页上滑吸顶背景遮罩不出现**：贴顶判定依赖 pinned section header 内的 `FootballStickyHeaderTopKey` preference 实时值（`value <= statusBarTop + 2`）。pinned header 在吸顶后 preference 不再可靠更新，判定可能永不成立，遮罩从未显示。
+3. **详情页播放器打开时比分卡被遮挡、播放器位置不对**（与上一版截图一致）：内嵌播放器竖屏位置与尺寸依赖 `FootballInlinePlayerFrameKey` preference 测量（测量点位于 pinned header 内，同样存在不可靠问题）。测量失效时 fallback 位置为 (0, 0)——播放器盖住状态栏与比分卡区域。
+4. **全屏铺满后画面被放大/裁切**：`PlayerLayerView(coordinator:fill:isFullscreen)` 的 `fill` 参数在横屏铺满时为 true（aspect-FILL 铺满裁切语义），直播流被放大裁切；直播应始终 aspect-fit 完整显示。
+5. **直播/概览/事件三个 Tab 上滑无法收起比分卡且一直抖动**；阵容/数据/文字直播正常。根因：比分卡布局高度随滚动逐帧连续变化（`headerProgress` 直接驱动 frame 高度），与 ScrollView 视口高度形成布局反馈；且直播/概览/事件三个 Tab 内容不足一屏，ScrollView 产生回弹（bounce），滚动量 y 在 0 附近振荡导致 progress 振荡，比分卡高度随之振荡。内容较长的 Tab 滚动量大、progress 稳定到 1，因此不抖。
+
+修复实施（同日完成，待构建验证）：
+- 首页日期切换已改为纯 SwiftUI `simultaneousGesture`（onEnded 判定，横向 >56pt 且 >1.5 倍纵向），删除 PanBridge 桥与 `FootballDateStripTracker`/`FootballDateStripBottomKey`。
+- 吸顶判定已改为滚动距离阈值：未贴顶时首次采样筛选头顶边（`FootballStickyHeaderTopKey`），阈值 = 采样值 − 实测状态栏高度；滚动达到阈值即铺底并延伸状态栏。
+- 内嵌播放器竖屏位置已改为固定计算值（状态栏下缘 + 58pt 收缩条，宽 = 详情宽、高 = 16:9），删除 `FootballInlinePlayerFrameKey` 测量链。
+- `fill` 已改为 false，直播画面始终 aspect-fit，横屏铺满不再裁切放大。
+- 比分卡布局高度已改两档滞回状态机：滚动进度 > 0.6 收起并锁存，仅在顶部下拉 overscroll（y < -10）时展开；视觉 opacity/scale 仍随滚动连续过渡（0.18s easeInOut 只作用于视觉，高度瞬切）；播放器打开期间固定收缩态。
