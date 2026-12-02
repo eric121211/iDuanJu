@@ -1,11 +1,8 @@
 name: feature baseline XCTest
 
-# Run the full baseline automatically when the football feature branch is updated.
+# Run only when manually requested; avoid consuming macOS runner resources on every push.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feature/live-match-score-card
 
 permissions:
   contents: read
