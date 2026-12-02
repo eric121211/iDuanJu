@@ -430,7 +430,7 @@ final class FootballLiveStoreTests: XCTestCase {
 }
 
 
-final class FootballLivePluginBridgeTests: XCTestCase {
+final class FootballLivePluginSeriesBridgeTests: XCTestCase {
     private func makeMatch(
         providerID: String = "espn",
         eventID: String = "401234567",
