@@ -9,14 +9,12 @@ final class FootballOrientationController {
         case inline
         case fullscreenFollowingDevice
         case fullscreenLocked
-        case suspendedForPiP
         case ended
     }
 
     private var state: State = .idle
 
     func beginInlinePlayback() {
-        guard state != .suspendedForPiP else { return }
         guard state == .idle || state == .ended else { return }
         state = .inline
         OrientationGate.applyVideoOrientation(isPortrait: false)
@@ -61,12 +59,8 @@ final class FootballOrientationController {
         requestExitFullscreen()
     }
 
-    func suspendForPiP() {
-        state = .suspendedForPiP
-    }
-
     func endPlayback() {
-        guard state != .suspendedForPiP, state != .ended else { return }
+        guard state != .ended else { return }
         state = .ended
         OrientationGate.lockPortrait()
     }
