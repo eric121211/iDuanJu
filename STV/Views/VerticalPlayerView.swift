@@ -239,12 +239,8 @@ struct PlayerScreen: View {
         .task {
             // Portrait videos lock portrait. Landscape videos retain the current orientation until
             // the user explicitly taps the fullscreen control.
-            OrientationGate.applyVideoOrientation(isPortrait: aspect < 1)
             co.start()
             if co.current == nil { await load() }
-        }
-        .compatOnChange(of: aspect < 1) { isPortrait in
-            OrientationGate.applyVideoOrientation(isPortrait: isPortrait)
         }
         .task(id: "football-player:\(footballMatchData?.id ?? "none"):\(scenePhase == .active)") {
             guard let initial = footballMatchData, let slug = initial.leagueSlug, scenePhase == .active else { return }
@@ -300,7 +296,7 @@ struct PlayerScreen: View {
             StatusBarGate.shared.setHidden(false)
             if sharedCoordinator == nil {
                 co.teardown()
-                OrientationGate.unlock()
+                OrientationGate.lockPortrait()
             } else {
                 // 全屏层只是详情页内播放器的临时外壳：保留播放内核，回到详情页继续播放。
                 // 统一覆盖系统关闭/交互式 dismiss 等非按钮退出路径；回调自身必须幂等。
@@ -866,7 +862,7 @@ struct PlayerScreen: View {
         StatusBarGate.shared.setHidden(false)
         if sharedCoordinator == nil {
             co.teardown()
-            OrientationGate.unlock()
+            OrientationGate.lockPortrait()
         } else {
             // 共享播放内核：只关闭全屏外壳，通知内嵌播放器冻结最后一帧并恢复画面。
             onSharedExit?()
@@ -2118,7 +2114,6 @@ struct PlayerTouchCatcher: UIViewRepresentable {
             // Mounted on the containing window once available; see `mountPinch`.
             // Prefer long-press over tap when both could fire (hold, don't tap).
             tap.require(toFail: longPress)
-            tap.require(toFail: seekPan)
         }
 
         private weak var pinchWindow: UIWindow?
