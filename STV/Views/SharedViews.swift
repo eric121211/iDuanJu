@@ -76,6 +76,17 @@ struct BoardSpec: Hashable, Identifiable {
     }
 }
 
+private struct AppNavigationPathKey: EnvironmentKey {
+    static let defaultValue = Binding.constant(NavigationPath())
+}
+
+extension EnvironmentValues {
+    var appNavigationPath: Binding<NavigationPath> {
+        get { self[AppNavigationPathKey.self] }
+        set { self[AppNavigationPathKey.self] = newValue }
+    }
+}
+
 enum Route: Hashable {
     case series(HGSeries)
     case board(BoardSpec)
