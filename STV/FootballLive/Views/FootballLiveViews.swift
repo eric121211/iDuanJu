@@ -239,6 +239,7 @@ struct FootballLiveHomeView: View {
     @State private var scheduler: FootballLiveScheduler
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.rootTabActive) private var rootTabActive
     @Environment(\.appNavigationPath) private var appNavigationPath
     @State private var selectedLeague = "all"
     @State private var selectedMatchFilter: FootballMatchListFilter = .all
@@ -617,14 +618,18 @@ struct FootballLiveHomeView: View {
         .onAppear {
             scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
             scheduler.setForeground(scenePhase == .active)
-            scheduler.setVisible(true)
+            scheduler.setVisible(rootTabActive)
         }
         .onDisappear {
-            // 进入详情/播放器等二级页面时保持首页轮询，返回时不再重新加载整份赛程；
-            // 只有离开赛事 Tab（导航栈为空）才停止。
+            // 只有赛事根页面真正退出且导航栈为空时才销毁调度器；
+            // 根 Tab 切换由 rootTabActive 单独控制，详情/播放器期间继续刷新。
             if appNavigationPath.wrappedValue.isEmpty {
                 scheduler.stop()
             }
+        }
+        .onChange(of: rootTabActive) { active in
+            // RootTabView 会保留已访问页面，因此不能依赖 onDisappear 判断 Tab 切换。
+            scheduler.setVisible(active)
         }
         .onChange(of: selectedLeague) { _ in reloadSelection() }
         .onChange(of: selectedDate) { _ in reloadSelection() }
