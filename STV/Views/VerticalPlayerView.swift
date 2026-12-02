@@ -1,25 +1,10 @@
-/// Selects the player presentation without changing the shared playback engine.
-struct VerticalPlayerView: View {
-    let series: HGSeries
-    let startIndex: Int?
-    @AppStorage("stv.appearance.style") private var appearanceStyle = "local"
-
-    var body: some View {
-        if appearanceStyle == "upstream" {
-            UpstreamVerticalPlayerView(series: series, startIndex: startIndex)
-        } else {
-            LocalVerticalPlayerView(series: series, startIndex: startIndex)
-        }
-    }
-}
-
 import SwiftUI
 import AVFoundation
 import AVKit
 import UIKit
 
 /// Route entry. Hosts one `PlayerScreen` per series so switching season (多季) rebuilds the coordinator cleanly.
-struct UpstreamVerticalPlayerView: View {
+struct VerticalPlayerView: View {
     let series: HGSeries
     let startIndex: Int?
     @State private var switched: HGSeries?
@@ -43,7 +28,6 @@ struct PlayerScreen: View {
     @AppStorage("stv.player.fill") private var fillScreen = false
     /// Technical info strip (⋯ → 技术信息).
     @AppStorage("stv.player.tech") private var showTech = true
-    @AppStorage("stv.player.skipIntroEnabled") private var skipIntroEnabled = true
     @State private var muted = false
     @State private var osd: String?
     @State private var verifyTarget: VerifyTarget?
@@ -1080,10 +1064,8 @@ struct PlayerScreen: View {
         return "线路 \(k + 1)/\(all.count)"
     }
 
-    @ViewBuilder private var skipIntroButton: some View {
-        if skipIntroEnabled {
-            PlayerSkipIntro(clock: co.clock, introEnd: introEnd, ready: co.readyIndex != nil, onSkip: skipIntro)
-        }
+    private var skipIntroButton: some View {
+        PlayerSkipIntro(clock: co.clock, introEnd: introEnd, ready: co.readyIndex != nil, onSkip: skipIntro)
     }
 
     private var introEnd: Double { series.source.isLongVideo ? 90 : 15 }
