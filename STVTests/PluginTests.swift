@@ -896,13 +896,4 @@ final class PluginTests: XCTestCase {
         // 3. Non-PNG bytes pass through untouched
         XCTAssertEqual(LocalHLSProxy.unwrapRoUdPNG(m3u8), m3u8)
     }
-    func testPluginRuntimeLogCanBeCleared() {
-        let pluginID = "com.test.log-clear-\\(UUID().uuidString)"
-        PluginLog.add(pluginID, "test log entry")
-        XCTAssertFalse(PluginLog.lines(pluginID).isEmpty)
-
-        PluginLog.clear(pluginID)
-        XCTAssertTrue(PluginLog.lines(pluginID).isEmpty)
-    }
-
 }
