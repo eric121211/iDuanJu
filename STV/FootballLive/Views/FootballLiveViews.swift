@@ -2362,6 +2362,11 @@ struct FootballMatchDetailView: View {
         inlineLine != nil ? 1 : headerProgress
     }
 
+    /// 展开态比分卡的布局高度（测量值兜底）。
+    private var detailHeaderExpanded: CGFloat {
+        max(detailHeaderExpandedHeight, 120)
+    }
+
     /// 隐藏调试开关：长按刷新按钮切换模拟线路，用于没有真实直播源时验证 3 条线路与播放。
     private func toggleMockLiveLines() {
         closeInlinePlayer()
@@ -2681,8 +2686,6 @@ struct FootballMatchDetailView: View {
     private var detailPinnedHeader: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                let progress = headerProgressEffective
-                let expandedHeight = max(detailHeaderExpandedHeight, 120)
                 // 展开态与紧凑态常驻同一容器，随滚动进度连续淡出/淡入，不再阈值切换。
                 scoreHeader
                     .background {
@@ -2693,19 +2696,20 @@ struct FootballMatchDetailView: View {
                             )
                         }
                     }
-                    .opacity(1 - Double(progress))
-                    .scaleEffect(1 - 0.06 * progress, anchor: .top)
-                    .allowsHitTesting(progress < 0.5)
-                    .accessibilityHidden(progress >= 0.5)
+                    .opacity(1 - Double(headerProgressEffective))
+                    .scaleEffect(1 - 0.06 * headerProgressEffective, anchor: .top)
+                    .allowsHitTesting(headerProgressEffective < 0.5)
+                    .accessibilityHidden(headerProgressEffective >= 0.5)
 
                 compactDetailBar
-                    .opacity(Double(progress))
-                    .offset(y: -8 * (1 - progress))
-                    .allowsHitTesting(progress >= 0.5)
-                    .accessibilityHidden(progress < 0.5)
+                    .opacity(Double(headerProgressEffective))
+                    .offset(y: -8 * (1 - headerProgressEffective))
+                    .allowsHitTesting(headerProgressEffective >= 0.5)
+                    .accessibilityHidden(headerProgressEffective < 0.5)
             }
             .frame(
-                height: expandedHeight + (58 - expandedHeight) * progress,
+                height: detailHeaderExpanded
+                    + (58 - detailHeaderExpanded) * headerProgressEffective,
                 alignment: .top
             )
             .clipped()
