@@ -3623,8 +3623,11 @@ private final class FootballPiPSessionOwner {
 
     private func scheduleRelease(_ coordinator: PlaybackCoordinator?) {
         guard let coordinator else { return }
+        // A user-initiated PiP restore can take longer than a normal PiP dismissal:
+        // keep the owner alive while SwiftUI rebuilds the detail route and claims the session.
+        let releaseDelay: Duration = coordinator.restoringPiP ? .seconds(12) : .seconds(3)
         Task { @MainActor [weak self, weak coordinator] in
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: releaseDelay)
             guard let self, let coordinator,
                   self.retainedCoordinator === coordinator,
                   !coordinator.pipActive, !coordinator.restoringPiP else { return }
@@ -3773,11 +3776,16 @@ private struct FootballInlineLivePlayer: View {
             }
             coordinator.onPiPWillStart = { [weak coordinator] in
                 guard let coordinator else { return }
+                // Persist the line actually active in the coordinator, not the initial
+                // line argument captured when this SwiftUI view was first created.
+                let activeLine = coordinator.lines.indices.contains(coordinator.lineIndex)
+                    ? coordinator.lines[coordinator.lineIndex]
+                    : line
                 FootballPiPSessionOwner.shared.retain(
                     coordinator,
                     match: match,
                     source: source,
-                    line: line,
+                    line: activeLine,
                     path: appNavigationPath
                 )
             }
