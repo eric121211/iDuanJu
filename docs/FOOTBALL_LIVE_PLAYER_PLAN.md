@@ -188,6 +188,13 @@
 
 当前仍需检查：编译兼容性、不同引擎（AVPlayer/MPV）的 surface 展示、PiP 恢复后全屏/内嵌切换，以及方向旋转状态。尚未运行构建或设备测试。
 
+
+### 补充修正：PiP 恢复时保留赛事线路选择（提交 `64ac894`）
+
+- Session Owner 现在同时保存原赛事 `Source` 与选中的 `HGPlayLine`，不只保存 Coordinator 和比赛路由。
+- `FootballMatchDetailView` 初始化时从 owner 恢复线路状态，确保导航路由重建后内嵌播放器仍能重新挂载。
+- Coordinator 已有当前播放项时，不再重新执行 preferred-line 选择；仅全新会话采用默认线路并启动首个频道。
+- 该修正避免 PiP 返回时虽然恢复了详情路由，却因详情页 `inlineSource` 状态丢失而看不到播放器的情况。
 ## 9. 回归与验收清单
 
 ### 赛事模块
