@@ -3680,6 +3680,11 @@ private struct FootballInlineLivePlayer: View {
             // 全屏层挂载期间隐藏内嵌视频表面，避免同一个引擎表面被两处同时挂载。
             if !holdInlineSurface {
                 PlayerLayerView(coordinator: coordinator, fill: false, engine: coordinator.engineKind)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        controlsVisible = true
+                        scheduleControlsHide()
+                    }
             }
             LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
             LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom)
