@@ -1394,6 +1394,7 @@ private func footballLiveClockText(_ match: FootballLiveMatch) -> String? {
 
 private struct FootballMatchScoreHero: View {
     let match: FootballLiveMatch
+    let attendance: Int?
     let accessibilityID: String
     /// 详情页在卡片左上角叠加融合式返回控件，联赛行相应右移避免遮挡。
     let leadingInset: CGFloat
@@ -1404,12 +1405,14 @@ private struct FootballMatchScoreHero: View {
 
     init(
         match: FootballLiveMatch,
+        attendance: Int? = nil,
         accessibilityID: String = "football.scoreHeader",
         leadingInset: CGFloat = 0,
         isFullBleed: Bool = false,
         isLightSurface: Bool = false
     ) {
         self.match = match
+        self.attendance = attendance
         self.accessibilityID = accessibilityID
         self.leadingInset = leadingInset
         self.isFullBleed = isFullBleed
@@ -1530,12 +1533,22 @@ private struct FootballMatchScoreHero: View {
                 team(match.awayTeam)
             }
 
-            if let venue = match.venueName, !venue.isEmpty {
-                HStack(spacing: 5) {
-                    Image(systemName: "mappin.and.ellipse")
-                    Text([venue, match.venueCity].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+            if !(match.venueName?.isEmpty ?? true) || attendance != nil {
+                HStack(spacing: 10) {
+                    if let venue = match.venueName, !venue.isEmpty {
+                        Label(
+                            [venue, match.venueCity].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
+                            systemImage: "mappin.and.ellipse"
+                        )
                         .lineLimit(1)
-                    Spacer(minLength: 0)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Spacer(minLength: 4)
+                    if let attendance {
+                        Label("现场观众：\(attendance.formatted())", systemImage: "person.2")
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                 }
                 .font(.caption2)
                 .foregroundStyle(onSurfaceFaint)
@@ -2433,10 +2446,6 @@ struct FootballMatchDetailView: View {
             .accessibilityIdentifier("football.matchDataScroll")
 
             if let detail {
-                if let attendance = detail.attendance {
-                    Label("现场观众：\(attendance.formatted())", systemImage: "person.2")
-                        .font(.footnote).foregroundStyle(STVTheme.secondary)
-                }
                 if !detail.officials.isEmpty {
                     Label("裁判：\(detail.officials.joined(separator: "、"))", systemImage: "person.fill")
                         .font(.footnote).foregroundStyle(STVTheme.secondary)
@@ -2818,6 +2827,7 @@ struct FootballMatchDetailView: View {
     private var expandedScoreHeader: some View {
         FootballMatchScoreHero(
             match: currentMatch,
+            attendance: detail?.attendance,
             leadingInset: 38,
             isFullBleed: true,
             isLightSurface: true
