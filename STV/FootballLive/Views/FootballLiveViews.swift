@@ -233,6 +233,15 @@ private struct FootballDateStripTopKey: PreferenceKey {
     }
 }
 
+/// 吸顶表头自身的顶边位置。日期条位于表头内部，吸顶后仍与顶部保持固定间距，
+/// 不能用它判断是否吸顶，否则永远到不了 0。
+private struct FootballStickyHeaderTopKey: PreferenceKey {
+    static var defaultValue: CGFloat = 260
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
 @MainActor
 struct FootballLiveHomeView: View {
     @StateObject private var store: FootballLiveStore
@@ -529,6 +538,14 @@ struct FootballLiveHomeView: View {
                         .background(Color.clear)
                     }
                     .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: FootballStickyHeaderTopKey.self,
+                                value: proxy.frame(in: .named("football.home.scroll")).minY
+                            )
+                        }
+                    }
+                    .background {
                         // 未吸顶时保持透明，让顶部暖色环境光与「赛事中心」标题连成一体；
                         // 吸顶后才铺底色，遮住滚动到下面的列表内容。
                         if homeHeaderPinned {
@@ -536,6 +553,7 @@ struct FootballLiveHomeView: View {
                                 STVTheme.bg
                                 FootballWarmTopGlow()
                             }
+                            .ignoresSafeArea(edges: .top)
                             .transition(.opacity)
                         } else {
                             Color.clear
@@ -557,7 +575,10 @@ struct FootballLiveHomeView: View {
             } else if hasMeasuredDateStrip {
                 dateStripTop = 0
             }
-            let pinned = hasMeasuredDateStrip && value <= 1
+        }
+        .onPreferenceChange(FootballStickyHeaderTopKey.self) { value in
+            guard value.isFinite else { return }
+            let pinned = value <= 1
             if pinned != homeHeaderPinned { homeHeaderPinned = pinned }
         }
         // 左右滑动切换日期放在滚动视图上，避免列表内容手势影响纵向滚动；
