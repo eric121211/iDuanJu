@@ -2192,15 +2192,15 @@ struct FootballMatchDetailView: View {
                 closeInlinePlayer()
             }
         }
-        .task(id: "\(currentMatch.id):\(currentMatch.displayState().rawValue):\(scenePhase == .active):\(shouldStopFinishedDetailRefresh)") {
-            // 已完赛且没有可用直播线路：保留现有历史数据，不再发起详情/比分请求。
+        .task(id: "\(currentMatch.id):\(currentMatch.displayState().rawValue):\(currentMatch.finishedAt?.timeIntervalSince1970 ?? -1):\(scenePhase == .active):\(shouldStopFinishedDetailRefresh)") {
+            // 完场后 1 小时内继续补全赛果与事件；超过宽限期后保留历史数据并停止请求。
             guard !shouldStopFinishedDetailRefresh else { return }
             async let initialDetail: Void = loadDetail(force: false)
             async let initialMatch: Void = refreshCurrentMatch()
             _ = await (initialDetail, initialMatch)
             while !Task.isCancelled, scenePhase == .active,
                   !shouldStopFinishedDetailRefresh,
-                  let interval = FootballLiveScheduler.detailRefreshInterval(for: currentMatch.displayState()) {
+                  let interval = detailRefreshInterval {
                 do {
                     try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
                 } catch {
@@ -2275,9 +2275,18 @@ struct FootballMatchDetailView: View {
         effectiveLiveSources.flatMap { $0.detail.lines }
     }
 
-    /// 已完赛且没有可用直播线路时，详情数据已无继续刷新的必要。
+    /// 复用直播线路策略中的完场时间与 1 小时宽限期，不依赖线路缓存是否为空。
     private var shouldStopFinishedDetailRefresh: Bool {
-        currentMatch.state == .finished && availableLiveLines.isEmpty
+        guard currentMatch.state == .finished else { return false }
+        return FootballLiveSourceRequestPolicy.availability(for: currentMatch) == .postMatchExpired
+    }
+
+    /// 完场后宽限期内每 5 分钟补充一次详情；超过 1 小时后停止。
+    private var detailRefreshInterval: TimeInterval? {
+        if currentMatch.state == .finished {
+            return shouldStopFinishedDetailRefresh ? nil : 300
+        }
+        return FootballLiveScheduler.detailRefreshInterval(for: currentMatch.displayState())
     }
 
     /// 线路刷新后用于判断当前内嵌线路是否仍存在（Provider ID + 线路 ID）。
