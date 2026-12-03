@@ -119,22 +119,54 @@ extension FootballLiveMatch {
         [.live, .halftime, .extraTime, .penalties].contains(state)
     }
 
-    /// 用单场快照覆盖会变化的字段，球队、联赛等静态信息保持原样。
+    /// 单场 scoreboard 快照只覆盖实际返回的字段；缺失字段不清空已有有效比分/时钟。
+    /// 未知状态视为上游暂缺状态信息，不得把已知比赛状态降级为 unknown。
     func applying(_ snapshot: FootballLiveMatchSnapshot) -> FootballLiveMatch {
         var updated = self
         if let kickoff = snapshot.kickoffAt { updated.kickoffAt = kickoff }
-        updated.homeScore = snapshot.homeScore
-        updated.awayScore = snapshot.awayScore
-        updated.state = snapshot.state
-        updated.periodNumber = snapshot.periodNumber
-        updated.period = snapshot.period
-        updated.elapsedSeconds = snapshot.elapsedSeconds
-        updated.displayClock = snapshot.displayClock
+        if let score = snapshot.homeScore { updated.homeScore = score }
+        if let score = snapshot.awayScore { updated.awayScore = score }
+        if snapshot.state != .unknown {
+            updated.state = snapshot.state
+            if let number = snapshot.periodNumber { updated.periodNumber = number }
+            if snapshot.period != .unknown { updated.period = snapshot.period }
+            if let elapsed = snapshot.elapsedSeconds { updated.elapsedSeconds = elapsed }
+            if let clock = snapshot.displayClock { updated.displayClock = clock }
+            if let status = snapshot.rawStatus { updated.rawStatus = status }
+        }
         updated.venueName = snapshot.venueName ?? updated.venueName
         updated.venueCity = snapshot.venueCity ?? updated.venueCity
-        updated.rawStatus = snapshot.rawStatus
-        updated.receivedAt = snapshot.receivedAt
+        updated.receivedAt = max(updated.receivedAt, snapshot.receivedAt)
         return updated
+    }
+
+    /// 整批 scoreboard 仍是主数据源，但 ESPN 偶发缺字段时沿用上一份有效值。
+    func mergingScoreboardUpdate(_ incoming: FootballLiveMatch) -> FootballLiveMatch {
+        var merged = incoming
+        if incoming.kickoffAt == nil { merged.kickoffAt = kickoffAt }
+        if incoming.homeScore == nil { merged.homeScore = homeScore }
+        if incoming.awayScore == nil { merged.awayScore = awayScore }
+        if incoming.state == .unknown {
+            merged.state = state
+            merged.periodNumber = incoming.periodNumber ?? periodNumber
+            merged.period = incoming.period == .unknown ? period : incoming.period
+            merged.elapsedSeconds = incoming.elapsedSeconds ?? elapsedSeconds
+            merged.displayClock = incoming.displayClock ?? displayClock
+            merged.rawStatus = incoming.rawStatus ?? rawStatus
+        } else {
+            if incoming.periodNumber == nil { merged.periodNumber = periodNumber }
+            if incoming.period == .unknown { merged.period = period }
+            if incoming.elapsedSeconds == nil { merged.elapsedSeconds = elapsedSeconds }
+            if incoming.displayClock == nil { merged.displayClock = displayClock }
+            if incoming.rawStatus == nil { merged.rawStatus = rawStatus }
+        }
+        merged.venueName = incoming.venueName ?? venueName
+        merged.venueCity = incoming.venueCity ?? venueCity
+        merged.sourceUpdatedAt = incoming.sourceUpdatedAt ?? sourceUpdatedAt
+        if incoming.events.isEmpty { merged.events = events }
+        if incoming.homeStatistics.isEmpty { merged.homeStatistics = homeStatistics }
+        if incoming.awayStatistics.isEmpty { merged.awayStatistics = awayStatistics }
+        return merged
     }
 }
 
