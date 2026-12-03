@@ -373,6 +373,12 @@ struct FootballLiveHomeView: View {
                 Image(systemName: "soccerball")
                     .font(.system(size: 23, weight: .semibold))
                     .foregroundStyle(STVTheme.accent)
+                    // 刷新时足球持续旋转作为刷新指示；结束时立即回正。
+                    .rotationEffect(.degrees(store.isLoading ? 360 : 0))
+                    .animation(
+                        store.isLoading ? .linear(duration: 0.9).repeatForever(autoreverses: false) : nil,
+                        value: store.isLoading
+                    )
                 VStack(alignment: .leading, spacing: 1) {
                     Text("赛事中心")
                         .font(.system(size: 25, weight: .bold, design: .rounded))
@@ -389,14 +395,6 @@ struct FootballLiveHomeView: View {
                     label: "联赛管理",
                     identifier: "football.home.leagueButton"
                 ) { isLeagueManagerPresented = true }
-            }
-            .overlay {
-                // 刷新指示固定在标题行正中心；不刷新时隐藏，头部收起时也可见。
-                if store.isLoading {
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityIdentifier("football.home.refreshing")
-                }
             }
 
             // 联赛行：常驻固定头（收起时保留）。
