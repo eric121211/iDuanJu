@@ -1979,8 +1979,10 @@ struct FootballMatchDetailView: View {
     @State private var selectedDetailTab: FootballDetailTab = .overview
     /// 0 = 比分卡完全展开，1 = 完全收缩为紧凑条；视觉随滚动连续变化，布局高度两档切换。
     @State private var headerProgress: CGFloat = 0
-    /// 比分卡布局两档状态：长内容滚动或播放器打开时收缩；仅在顶部主动下拉才展开。
+    /// 比分卡布局两档状态：长内容滚动或用户主动上滑时收缩；仅在顶部主动下拉才展开。
     @State private var headerLayoutCollapsed = false
+    /// 打开播放器前的比分卡状态快照：关闭播放器时恢复原状态，不覆盖用户此前的收缩选择。
+    @State private var headerStateBeforePlayer: (progress: CGFloat, isCollapsed: Bool)?
     /// 最近一次详情滚动偏移；短内容没有可滚动距离时，用于确认下拉手势发生在顶部。
     @State private var detailScrollOffsetY: CGFloat = 0
     /// 点击线路后在吸顶头下方内嵌播放的线路；非空即展开 16:9 播放器。
@@ -2524,8 +2526,12 @@ struct FootballMatchDetailView: View {
         )
         PlayLinePrefs.set(line.id, for: source.series)
         Catalog.primeDetail(source.detail, for: source.series)
+        // 仅在首次打开播放器时记录进入前状态；切换线路不覆盖快照。
+        if inlineLine == nil && inlineSource == nil {
+            headerStateBeforePlayer = (headerProgress, headerLayoutCollapsed)
+        }
         withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
-            // 播放器期间比分卡固定收缩；关闭播放器后仍保持收缩，等待用户主动下拉恢复。
+            // 播放器期间比分卡固定收缩；关闭时恢复打开前的状态。
             headerProgress = 1
             headerLayoutCollapsed = true
             inlineSource = source
@@ -2535,10 +2541,15 @@ struct FootballMatchDetailView: View {
 
     private func closeInlinePlayer() {
         guard inlineLine != nil || inlineSource != nil else { return }
+        let previousHeaderState = headerStateBeforePlayer
         withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
             inlineLine = nil
             inlineSource = nil
+            // 普通播放恢复打开前的状态；由 PiP 重建且没有快照时，回到默认大卡片。
+            headerProgress = previousHeaderState?.progress ?? 0
+            headerLayoutCollapsed = previousHeaderState?.isCollapsed ?? false
         }
+        headerStateBeforePlayer = nil
     }
 
     /// 比分卡实际缩放进度：布局收起（含播放器打开）时固定为完全收缩，否则跟随滚动。
