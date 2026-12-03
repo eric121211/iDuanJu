@@ -2868,8 +2868,8 @@ struct FootballMatchDetailView: View {
     private var detailPinnedHeader: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                // 展开态与紧凑态常驻同一容器；视觉随滚动进度连续淡出/淡入，
-                // 布局高度只两档切换（收起/展开瞬切），动画仅作用于视觉，避免布局高度逐帧变化的抖动。
+                // 展开态与紧凑态常驻同一容器；滚动时视觉连续跟手，
+                // 收缩/恢复状态切换时，视觉与顶部容器高度使用同一弹性过渡。
                 scoreHeader
                     .background {
                         GeometryReader { proxy in
