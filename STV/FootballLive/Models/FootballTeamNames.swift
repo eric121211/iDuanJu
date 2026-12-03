@@ -260,11 +260,12 @@ enum FootballStatNames {
     }
 
     private static let names: [String: String] = [
-        "possessionpct": "控球率", "possessionpercentage": "控球率", "possession": "控球率",
+        "possessionpct": "控球率", "possessionpercentage": "控球率", "possession": "控球率", "ballpossession": "控球率",
         "foulscommitted": "犯规", "fouls": "犯规",
         "yellowcards": "黄牌", "redcards": "红牌", "yellowredcards": "两黄变红",
         "offsides": "越位", "woncorners": "角球", "corners": "角球",
-        "totalshots": "射门", "shots": "射门", "shotsontarget": "射正", "shotpct": "射正率",
+        "totalshots": "射门", "shots": "射门", "shotsontarget": "射正", "shotsofftarget": "射偏", "shotpct": "射正率",
+        "attacks": "进攻", "dangerousattacks": "危险进攻",
         "goals": "进球", "owngoals": "乌龙球", "assists": "助攻",
         "saves": "扑救", "savepct": "扑救成功率",
         "passpct": "传球成功率", "totalpasses": "传球", "accuratepasses": "传球成功",

@@ -3218,12 +3218,32 @@ struct FootballMatchDetailView: View {
         }
     }
 
+    /// 数据页技术统计白名单：仅展示这几项并按此顺序排列；键为归一化英文名，label 兜底数据源直接给中文的情况。
+    private static let retainedStatGroups: [(label: String, keys: Set<String>)] = [
+        ("射正", ["shotsontarget"]),
+        ("射偏", ["shotsofftarget", "shotsoffgoal"]),
+        ("角球", ["corners", "woncorners"]),
+        ("控球率", ["ballpossession", "possession", "possessionpct", "possessionpercentage"]),
+        ("进攻", ["attacks"]),
+        ("危险进攻", ["dangerousattacks"]),
+        ("黄牌", ["yellowcards"]),
+        ("红牌", ["redcards"]),
+        ("点球", ["penalties", "penaltykicks"])
+    ]
+
     private func statisticsSection(_ teams: [FootballLiveTeamDetail]) -> some View {
         let homeStats = teams.first { $0.teamID == currentMatch.homeTeam.id }?.statistics ?? []
         let awayStats = teams.first { $0.teamID == currentMatch.awayTeam.id }?.statistics ?? []
+        // 数据页只保留白名单内的统计项，并按固定顺序展示（缺失项自动跳过）。
         var seenNames = Set<String>()
-        let statNames = (homeStats + awayStats).compactMap { stat in
+        let candidates = (homeStats + awayStats).compactMap { stat -> String? in
             seenNames.insert(stat.name).inserted ? stat.name : nil
+        }
+        let statNames = Self.retainedStatGroups.compactMap { group -> String? in
+            candidates.first { stat in
+                group.keys.contains(FootballTeamNameMap.normalize(stat)) ||
+                FootballStatNames.chinese(stat) == group.label
+            }?.name
         }
 
         return VStack(alignment: .leading, spacing: 12) {
