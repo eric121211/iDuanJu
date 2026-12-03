@@ -2750,26 +2750,34 @@ struct FootballMatchDetailView: View {
 
     /// 上滑后固定在顶部的紧凑比分条，与展开态在同一容器内交叉淡入。
     private var compactDetailBar: some View {
-        HStack(spacing: 10) {
-            detailBackButton(iconColor: STVTheme.text, accessibilityID: "football.detail.backCompact", size: 32)
-            compactScoreHeader
-                .frame(maxWidth: .infinity)
-        }
-        .padding(.horizontal, 16)
-        .frame(height: 58)
-        .contentShape(Rectangle())
+        compactScoreHeader
+            .padding(.horizontal, 26)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .leading) {
+                // 返回键去掉玻璃圆底、叠在最左；左右内边距对称让比分卡居中。
+                detailBackButton(iconColor: STVTheme.text, accessibilityID: "football.detail.backCompact", size: 32, showsGlass: false)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 58)
+            .contentShape(Rectangle())
     }
 
-    private func detailBackButton(iconColor: Color, accessibilityID: String, size: CGFloat = 36) -> some View {
-        Button {
+    private func detailBackButton(iconColor: Color, accessibilityID: String, size: CGFloat = 36, showsGlass: Bool = true) -> some View {
+        let icon = Image(systemName: "chevron.left")
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(iconColor)
+            .frame(width: size, height: size)
+        return Button {
             appNavigationPath.wrappedValue = NavigationPath()
         } label: {
-            Image(systemName: "chevron.left")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(iconColor)
-                .frame(width: size, height: size)
-                .liquidGlass(Circle(), interactive: true)
-                .contentShape(Circle())
+            if showsGlass {
+                icon
+                    .liquidGlass(Circle(), interactive: true)
+                    .contentShape(Circle())
+            } else {
+                icon
+                    .contentShape(Rectangle())
+            }
         }
         .buttonStyle(PressScale(scale: 0.94))
         .accessibilityLabel("返回赛事首页")
@@ -3064,26 +3072,68 @@ struct FootballMatchDetailView: View {
                 }
             }
 
-            if let detail = eventSubtitle(event) {
-                Text(detail)
+            ForEach(Array(eventDetailLines(event).enumerated()), id: \.offset) { line in
+                Text(line)
                     .font(.caption2)
                     .foregroundStyle(STVTheme.secondary)
                     .multilineTextAlignment(textAlignment)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            if !event.playerNames.isEmpty {
-                Text(event.playerNames.joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(STVTheme.secondary)
-                    .multilineTextAlignment(textAlignment)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
         .frame(maxWidth: .infinity, alignment: alignment == .trailing ? .trailing : alignment == .center ? .center : .leading)
         .padding(.vertical, 4)
         .padding(.horizontal, 2)
+    }
+
+    /// 事件卡正文按类型精简：红黄牌/乌龙只看人名，换人标换上/换下，进球标进球/助攻，其余保留原文摘要。
+    private func eventDetailLines(_ event: FootballLiveEvent) -> [String] {
+        let names = event.playerNames
+        let subtitleFallback = [eventSubtitle(event)].compactMap { $0 }
+        switch event.kind {
+        case .goal:
+            if names.count >= 2 { return ["进球 \(names[0])", "助攻 \(names[1])"] }
+            return names.isEmpty ? subtitleFallback : ["进球 \(names[0])"]
+        case .penalty:
+            // 未进的点球不能标"进球"，保留点球未进的结论。
+            if (event.description ?? "").lowercased().contains("miss") {
+                return names.isEmpty ? subtitleFallback : ["点球未进 \(names[0])"]
+            }
+            if names.count >= 2 { return ["进球 \(names[0])", "助攻 \(names[1])"] }
+            return names.isEmpty ? subtitleFallback : ["进球 \(names[0])"]
+        case .ownGoal, .yellowCard, .redCard:
+            return names.isEmpty ? subtitleFallback : [names.joined(separator: " · ")]
+        case .substitution:
+            if let pair = substitutionNames(event) {
+                return ["换上 \(pair.replacingIn)", "换下 \(pair.leavingOut)"]
+            }
+            if names.count >= 2 { return ["换上 \(names[0])", "换下 \(names[1])"] }
+            return names.isEmpty ? subtitleFallback : ["换上 \(names[0])"]
+        case .stoppageTime, .other:
+            return subtitleFallback
+        }
+    }
+
+    /// ESPN 换人文案通常为 "X replaces Y"，据此解析换上/换下，比参与球员的先后顺序更可靠。
+    private func substitutionNames(_ event: FootballLiveEvent) -> (replacingIn: String, leavingOut: String)? {
+        guard let text = event.description,
+              let range = text.range(of: " replaces ", options: [.caseInsensitive, .diacriticInsensitive]) else {
+            return nil
+        }
+        var incoming = String(text[..<range.lowerBound])
+        let outgoing = String(text[range.upperBound...])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // 引导语（如 "Substitution - substitution for Team."）去掉，只留最后一句中的球员名
+        if let lastSentence = incoming.split(separator: ".").last {
+            incoming = String(lastSentence)
+        }
+        incoming = incoming
+            .replacingOccurrences(of: "substitution", with: "", options: [.caseInsensitive])
+            .trimmingCharacters(in: CharacterSet(charactersIn: " -,:"))
+        guard !incoming.isEmpty, !outgoing.isEmpty, incoming.count <= 32, outgoing.count <= 32 else { return nil }
+        return (incoming, outgoing)
     }
 
     private func eventSubtitle(_ event: FootballLiveEvent) -> String? {
@@ -3168,12 +3218,32 @@ struct FootballMatchDetailView: View {
         }
     }
 
+    /// 数据页技术统计白名单：仅展示这几项并按此顺序排列；键为归一化英文名，label 兜底数据源直接给中文的情况。
+    private static let retainedStatGroups: [(label: String, keys: Set<String>)] = [
+        ("射正", ["shotsontarget"]),
+        ("射偏", ["shotsofftarget", "shotsoffgoal"]),
+        ("角球", ["corners", "woncorners"]),
+        ("控球率", ["ballpossession", "possession", "possessionpct", "possessionpercentage"]),
+        ("进攻", ["attacks"]),
+        ("危险进攻", ["dangerousattacks"]),
+        ("黄牌", ["yellowcards"]),
+        ("红牌", ["redcards"]),
+        ("点球", ["penalties", "penaltykicks"])
+    ]
+
     private func statisticsSection(_ teams: [FootballLiveTeamDetail]) -> some View {
         let homeStats = teams.first { $0.teamID == currentMatch.homeTeam.id }?.statistics ?? []
         let awayStats = teams.first { $0.teamID == currentMatch.awayTeam.id }?.statistics ?? []
+        // 数据页只保留白名单内的统计项，并按固定顺序展示（缺失项自动跳过）。
         var seenNames = Set<String>()
-        let statNames = (homeStats + awayStats).compactMap { stat in
+        let candidates = (homeStats + awayStats).compactMap { stat -> String? in
             seenNames.insert(stat.name).inserted ? stat.name : nil
+        }
+        let statNames = Self.retainedStatGroups.compactMap { group -> String? in
+            candidates.first { stat in
+                group.keys.contains(FootballTeamNameMap.normalize(stat)) ||
+                FootballStatNames.chinese(stat) == group.label
+            }?.name
         }
 
         return VStack(alignment: .leading, spacing: 12) {
