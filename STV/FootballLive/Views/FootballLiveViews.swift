@@ -4063,7 +4063,7 @@ struct FootballMatchDetailView: View {
 
     /// 下拉刷新只刷新当前 Tab 需要的数据；顶部比分卡始终同步当前比赛。
     private func refreshCurrentTab() async {
-        // 已完赛且无直播线路时，禁止下拉刷新触发任何详情/比分/线路请求。
+        // 完场超过 1 小时后，禁止下拉刷新触发详情/比分/线路请求。
         guard !shouldStopFinishedDetailRefresh else { return }
         switch detailActiveTab {
         case .live:
