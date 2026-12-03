@@ -78,3 +78,44 @@ enum FootballLiveStatisticValue {
         return number
     }
 }
+
+/// 线路状态标识 v1：状态只由真实播放行为回填（点击播放 → 解析中；重解析成功 → 可用；
+/// 起播成功 → 播放中；播放失败 → 异常），不做主动网络探测。带 TTL，避免陈旧状态长期占用展示位。
+@MainActor
+final class FootballLiveLineStatusStore {
+    static let shared = FootballLiveLineStatusStore()
+
+    enum Status: String {
+        case resolving = "解析中"
+        case available = "可用"
+        case playing = "播放中"
+        case failed = "异常"
+    }
+
+    private struct Entry {
+        var status: Status
+        var updatedAt: Date
+    }
+
+    /// 状态记录上限：超出后丢弃过期记录，防止长会话内存增长。
+    private static let maxEntries = 256
+    private static let ttl: TimeInterval = 10 * 60
+    private var entries: [String: Entry] = [:]
+
+    private func key(eventID: String, lineID: String) -> String { "\(eventID)|\(lineID)" }
+
+    func set(_ status: Status, eventID: String, lineID: String) {
+        guard !eventID.isEmpty, !lineID.isEmpty else { return }
+        entries[key(eventID: eventID, lineID: lineID)] = Entry(status: status, updatedAt: Date())
+        if entries.count > Self.maxEntries {
+            let cutoff = Date().addingTimeInterval(-Self.ttl)
+            entries = entries.filter { $0.value.updatedAt > cutoff }
+        }
+    }
+
+    func status(eventID: String, lineID: String) -> Status? {
+        guard let entry = entries[key(eventID: eventID, lineID: lineID)],
+              Date().timeIntervalSince(entry.updatedAt) < Self.ttl else { return nil }
+        return entry.status
+    }
+}

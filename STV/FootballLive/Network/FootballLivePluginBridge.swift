@@ -209,7 +209,28 @@ enum FootballLivePluginBridge {
         guard let newEpisode else {
             throw ProviderError.upstream("重新匹配后未找到原线路，请换其他线路")
         }
+        if let line = fresh.detail.lines.first(where: { $0.episodes.contains(where: { $0.id == newEpisode.id }) }) {
+            FootballLiveLineStatusStore.shared.set(.available, eventID: match.providerEventID, lineID: line.name)
+        }
         return try await FootballLiveJSProvider.resolve(fresh.series, episode: newEpisode, pluginID: pluginID)
+    }
+
+    /// 线路加载总体上限：插件内部请求各自有超时，但一次聚合可能串行多个请求；
+    /// 总上限保证 UI 不无限等待，已流式命中的线路由调用方保留展示。
+    @MainActor
+    static func withTimeout<T>(_ seconds: TimeInterval, _ operation: @escaping () async -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { await operation() }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(max(1, seconds) * 1_000_000_000))
+                throw ProviderError.upstream("线路加载超时")
+            }
+            guard let first = try await group.next() else {
+                throw ProviderError.upstream("线路加载超时")
+            }
+            group.cancelAll()
+            return first
+        }
     }
 
     struct Source: Identifiable {
