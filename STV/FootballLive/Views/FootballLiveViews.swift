@@ -1474,26 +1474,33 @@ private struct FootballMatchScoreHero: View {
                     placeholder: "trophy",
                     placeholderColor: onSurfaceSecondary
                 )
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name))
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(onSurfacePrimary)
-                        .lineLimit(1)
-                        .accessibilityIdentifier("football.detail.navigationTitle")
-                    if FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name) != match.competition.name {
+                VStack(alignment: .leading, spacing: 2) {
+                    let leagueName = FootballLeagueOption.localizedName(
+                        for: match.leagueSlug, fallback: match.competition.name
+                    )
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Text(leagueName)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(onSurfacePrimary)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("football.detail.navigationTitle")
+                        if let roundLabel {
+                            Text(roundLabel)
+                                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(onSurfaceSecondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                    if leagueName != match.competition.name {
                         Text(match.competition.name)
                             .font(.system(size: 10))
                             .foregroundStyle(onSurfaceTertiary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                     }
-                    // 详情页显示轮次（方案A推导），首页回退显示赛季标签；都没有则不占位。
-                    if let roundLabel {
-                        Text(roundLabel)
-                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(onSurfaceTertiary)
-                            .lineLimit(1)
-                    } else if let season = match.seasonLabel {
+                    // 详情页显示轮次；无轮次时回退显示赛季标签。
+                    if roundLabel == nil, let season = match.seasonLabel {
                         Text("\(season) 赛季")
                             .font(.system(size: 10))
                             .foregroundStyle(onSurfaceTertiary)
@@ -1985,6 +1992,8 @@ struct FootballMatchDetailView: View {
     @State private var headerStateBeforePlayer: (progress: CGFloat, isCollapsed: Bool)?
     /// 最近一次详情滚动偏移；短内容没有可滚动距离时，用于确认下拉手势发生在顶部。
     @State private var detailScrollOffsetY: CGFloat = 0
+    /// 收缩比分卡时的下拉优先用于恢复；拦截同一次手势触发的详情刷新请求。
+    @State private var suppressNextDetailRefresh = false
     /// 点击线路后在吸顶头下方内嵌播放的线路；非空即展开 16:9 播放器。
     @State private var inlineLine: HGPlayLine?
     /// 当前内嵌线路所属的 Provider；与线路一起决定播放内核与选中态。
@@ -2055,6 +2064,22 @@ struct FootballMatchDetailView: View {
                 }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 10)
+                        .onChanged { value in
+                            let horizontal = value.translation.width
+                            let vertical = value.translation.height
+                            // 收缩态顶部下拉先标记为恢复手势，避免系统 refreshable 抢先刷新。
+                            if headerLayoutCollapsed,
+                               detailScrollOffsetY <= 2,
+                               vertical > 18,
+                               vertical > abs(horizontal) * 1.2 {
+                                suppressNextDetailRefresh = true
+                            } else if !headerLayoutCollapsed,
+                                      vertical > 18,
+                                      vertical > abs(horizontal) * 1.2 {
+                                // 展开态的新手势恢复正常下拉刷新。
+                                suppressNextDetailRefresh = false
+                            }
+                        }
                         .onEnded { value in
                             let horizontal = value.translation.width
                             let vertical = value.translation.height
@@ -2102,6 +2127,10 @@ struct FootballMatchDetailView: View {
                 )
                 .scrollIndicators(.hidden)
                 .refreshable {
+                    if suppressNextDetailRefresh {
+                        suppressNextDetailRefresh = false
+                        return
+                    }
                     await refreshCurrentTab()
                 }
                 .onChange(of: selectedDetailTab) { _ in
