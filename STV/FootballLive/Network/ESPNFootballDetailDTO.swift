@@ -198,8 +198,8 @@ struct ESPNFootballDetailDTO: Decodable {
 }
 
 enum ESPNFootballDetailMapper {
-    /// 详情 summary 的 header 已含状态与比分：随详情一起回写 store，
-    /// 详情页的状态/比分因此只有一条真实来源，不再依赖另一路 scoreboard。
+    /// 详情 summary header 的兼容解析结果；首页比分主数据源仍是 scoreboard，
+    /// FootballLiveStore 不会将此快照回写首页，避免详情请求与首页轮询互相覆盖。
     static func snapshot(from dto: ESPNFootballDetailDTO, receivedAt: Date = Date()) -> FootballLiveMatchSnapshot? {
         guard let header = dto.header,
               let eventID = header.id,
