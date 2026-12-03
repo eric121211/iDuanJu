@@ -2083,7 +2083,9 @@ private struct HomeFeedPage: View {
                     // Lazy: boards below the fold are neither built nor requested until they are scrolled to.
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if let first = boards.first { HomeHeroSection(feed: BoardCache.shared.feed(first), board: first).id(first.id) }
-                        if source == .hongguo { HomeContinueSection() }
+                        // 首页来源已统一为插件/采集站，不再存在内置 `.hongguo` 页；
+                        // 继续观看跟随“默认首屏来源”展示，避免每个来源页重复同一条全局列表。
+                        if isPrimary { HomeContinueSection() }
                         sections(boards)
                     }
                 }
@@ -2433,6 +2435,7 @@ private struct PluginEditorialFeed: View {
                         if let first = boards.first {
                             HomeHeroSection(feed: BoardCache.shared.feed(first), board: first).id(first.id)
                         }
+                        if isPrimary { HomeContinueSection() }
                         ForEach(Array(boards.enumerated()), id: \.element.id) { n, b in
                             HomeBoardSection(
                                 feed: BoardCache.shared.feed(b),
@@ -2529,6 +2532,7 @@ private struct DynamicSiteFeed: View {
                             .padding(.horizontal, layout.pagePadding)
                             .padding(.top, 4)
                         }
+                        if isPrimary { HomeContinueSection() }
                         if !gridItems.isEmpty {
                             NumberedGrid(items: gridItems, numbered: false, hasMore: pager.hasMore, loading: pager.isLoading) { pager.loadMore() }
                                 .padding(.top, showHero ? 8 : 0)
