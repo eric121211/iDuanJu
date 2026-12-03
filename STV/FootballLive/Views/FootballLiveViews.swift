@@ -2070,7 +2070,21 @@ struct FootballMatchDetailView: View {
                                 }
                                 return
                             }
-                            // 短内容没有滚动距离时，ScrollView 不一定产生负向偏移；
+                            // 短内容没有足够滚动距离时，ScrollView 不一定产生正向偏移；
+                            // 仅在顶部的明确上滑手势补齐收缩，长内容仍由滚动偏移连续驱动。
+                            // 播放器打开期间不响应手势补偿，避免改变播放时的收缩状态。
+                            if inlineLine == nil,
+                               !headerLayoutCollapsed,
+                               detailScrollOffsetY <= 2,
+                               vertical < -65,
+                               abs(vertical) > abs(horizontal) * 2.0 {
+                                withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
+                                    headerProgress = 1
+                                    headerLayoutCollapsed = true
+                                }
+                                return
+                            }
+
                             // 仅当比分卡已收缩、播放器已关闭且滚动位置在顶部，主动下拉才恢复。
                             // 长内容在列表中段下拉仍交给 ScrollView，不会误展开比分卡。
                             if inlineLine == nil,
