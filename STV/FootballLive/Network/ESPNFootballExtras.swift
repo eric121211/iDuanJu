@@ -380,7 +380,7 @@ enum ESPNFootballExtrasMapper {
             let state = ESPNFootballExtrasMapper.state(from: competition.status)
             let homeScore = home.score?.displayValue.flatMap { Int($0) }
             let awayScore = away.score?.displayValue.flatMap { Int($0) }
-            let fallbackLeagueName = FootballLeagueOption.localizedName(for: leagueSlug, fallback: leagueSlug) ?? leagueSlug
+            let fallbackLeagueName = FootballLeagueOption.localizedName(for: leagueSlug, fallback: leagueSlug)
             let eventCompetitionName = [event.season?.name, competition.name]
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .first { !$0.isEmpty }
