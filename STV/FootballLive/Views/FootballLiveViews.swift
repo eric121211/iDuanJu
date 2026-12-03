@@ -2750,26 +2750,34 @@ struct FootballMatchDetailView: View {
 
     /// 上滑后固定在顶部的紧凑比分条，与展开态在同一容器内交叉淡入。
     private var compactDetailBar: some View {
-        HStack(spacing: 10) {
-            detailBackButton(iconColor: STVTheme.text, accessibilityID: "football.detail.backCompact", size: 32)
-            compactScoreHeader
-                .frame(maxWidth: .infinity)
-        }
-        .padding(.horizontal, 16)
-        .frame(height: 58)
-        .contentShape(Rectangle())
+        compactScoreHeader
+            .padding(.horizontal, 26)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .leading) {
+                // 返回键去掉玻璃圆底、叠在最左；左右内边距对称让比分卡居中。
+                detailBackButton(iconColor: STVTheme.text, accessibilityID: "football.detail.backCompact", size: 32, showsGlass: false)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 58)
+            .contentShape(Rectangle())
     }
 
-    private func detailBackButton(iconColor: Color, accessibilityID: String, size: CGFloat = 36) -> some View {
-        Button {
+    private func detailBackButton(iconColor: Color, accessibilityID: String, size: CGFloat = 36, showsGlass: Bool = true) -> some View {
+        let icon = Image(systemName: "chevron.left")
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(iconColor)
+            .frame(width: size, height: size)
+        return Button {
             appNavigationPath.wrappedValue = NavigationPath()
         } label: {
-            Image(systemName: "chevron.left")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(iconColor)
-                .frame(width: size, height: size)
-                .liquidGlass(Circle(), interactive: true)
-                .contentShape(Circle())
+            if showsGlass {
+                icon
+                    .liquidGlass(Circle(), interactive: true)
+                    .contentShape(Circle())
+            } else {
+                icon
+                    .contentShape(Rectangle())
+            }
         }
         .buttonStyle(PressScale(scale: 0.94))
         .accessibilityLabel("返回赛事首页")
