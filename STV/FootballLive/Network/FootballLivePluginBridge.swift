@@ -320,7 +320,7 @@ enum FootballLiveProviderHub {
     }
 
     /// App 对唯一足球插件调用的总等待上限；JRS/88 各自的超时隔离由插件内部实现。
-    private static let providerTimeout: TimeInterval = 12
+    private static let providerTimeout: TimeInterval = 30
 
     private struct Outcome: @unchecked Sendable {
         let pluginID: String
@@ -407,23 +407,8 @@ enum FootballLiveProviderHub {
         }
         PluginLog.add(pluginID, "赛事线路：开始获取比赛 \(match.providerEventID)")
         do {
-            if plugin.manifest.type == .live {
-                do {
-                    let status = try await FootballLiveJSProvider.status(pluginID: pluginID)
-                    let statusText = PluginOut.s(status["status"], max: 60).nonEmptyOr("状态正常")
-                    PluginLog.add(pluginID, "赛事 Provider 状态：\(statusText)")
-                    if status["available"] as? Bool == false || status["ok"] as? Bool == false {
-                        // 自报健康状态只作为诊断：仍继续尝试获取线路，避免把可播 Provider 误判为失败。
-                        let message = PluginOut.s(status["message"], max: 200).nonEmptyOr("Provider 自报不可用")
-                        PluginLog.add(pluginID, "赛事 Provider 状态异常，继续尝试取线路：\(message)")
-                    }
-                } catch is CancellationError {
-                    return Outcome(pluginID: pluginID, source: nil, error: nil)
-                } catch {
-                    // 健康检查失败也不阻断线路获取；真正的失败由 fetchDetail 决定。
-                    PluginLog.add(pluginID, "赛事 Provider 状态检查失败，继续尝试取线路：\(error.localizedDescription)")
-                }
-            }
+            // 健康检查仅用于独立诊断，不应占用首次取线路的总超时预算。
+            // 实际线路是否可用，以 detail/getChannels/resolve 的结果为准。
             let source = try await FootballLivePluginBridge.fetchDetail(
                 for: match, pluginID: pluginID, forceRefresh: forceRefresh
             )
