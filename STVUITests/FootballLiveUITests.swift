@@ -19,12 +19,12 @@ final class FootballLiveUITests: XCTestCase {
         XCTAssertFalse(app.buttons["刷新赛事"].exists,
                        "赛事中心首页不应显示独立刷新按钮；保留下拉刷新")
 
-        // League/title content scrolls away; status and date controls stay pinned.
+        // 固定头部（标题+联赛分类）常驻视口；状态筛选与日期栏随列表滚动，
+        // 滚回顶部后在头部下缘渐变带处重新可见。
         let homeScroll = app.scrollViews["football.home.scrollView"]
         XCTAssertTrue(homeScroll.waitForExistence(timeout: 8))
         let homeTitle = app.descendants(matching: .any)["football.home.title"]
         XCTAssertTrue(homeTitle.waitForExistence(timeout: 5))
-        let stickyHeader = app.descendants(matching: .any)["football.home.stickyHeader"]
         let statusFilters = app.descendants(matching: .any)["football.home.statusFilters"]
         let dateSelector = app.buttons["football.home.dateButton"]
         let firstMatch = app.buttons.matching(
@@ -33,19 +33,17 @@ final class FootballLiveUITests: XCTestCase {
         XCTAssertTrue(firstMatch.waitForExistence(timeout: 5),
                       "固定赛事 fixture 必须提供比赛卡片，核心交互不得因 ESPN 在线数据缺失而跳过")
         homeScroll.swipeUp()
-            XCTAssertFalse(homeTitle.isHittable,
-                           "上滑后标题和联赛分类应自然滚出视口")
-            XCTAssertTrue(statusFilters.isHittable,
-                          "上滑后赛事状态筛选应固定在顶部")
-            XCTAssertTrue(dateSelector.isHittable,
-                          "上滑后日期选择栏应固定在状态筛选下方")
-            XCTAssertTrue(stickyHeader.isHittable,
-                          "吸顶筛选区域应保持可见")
-            XCTAssertFalse(app.buttons["tab.4"].waitForExistence(timeout: 2),
-                           "首页上滑时底部悬浮导航栏应同步隐藏")
-            homeScroll.swipeDown()
-            XCTAssertTrue(homeTitle.isHittable,
-                          "只有向下滚动回顶部时标题和联赛分类才自然重新出现")
+        XCTAssertTrue(homeTitle.isHittable,
+                      "上滑后固定头部（标题与联赛分类）应保持可见")
+        XCTAssertFalse(statusFilters.isHittable,
+                       "上滑后状态筛选应随列表滚出视口")
+        XCTAssertFalse(dateSelector.isHittable,
+                       "上滑后日期选择栏应随列表滚出视口")
+        XCTAssertFalse(app.buttons["tab.4"].waitForExistence(timeout: 2),
+                       "首页上滑时底部悬浮导航栏应同步隐藏")
+        homeScroll.swipeDown()
+        XCTAssertTrue(statusFilters.isHittable,
+                      "滚回顶部后状态筛选与日期栏重新可见")
         XCTAssertTrue(app.buttons["tab.4"].waitForExistence(timeout: 3),
                       "首页下滑时底部导航栏应恢复")
 
