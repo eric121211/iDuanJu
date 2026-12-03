@@ -2340,7 +2340,7 @@ private enum PluginSubTab: Hashable, Identifiable {
     }
 }
 
-/// Native editorial home layout for plugins: mirrors the built-in segmented tabs + PosterHero + ContinueWatching +
+/// Native editorial home layout for plugins: mirrors the built-in segmented tabs + PosterHero +
 /// horizontal board shelves + optional 剧星榜 when the plugin exposes grouped/ranked boards, and falls back to the
 /// upgraded DynamicSiteFeed for flat-category plugins.
 private struct PluginEditorialFeed: View {
@@ -2432,7 +2432,6 @@ private struct PluginEditorialFeed: View {
                         if let first = boards.first {
                             HomeHeroSection(feed: BoardCache.shared.feed(first), board: first).id(first.id)
                         }
-                        if isPrimary { HomeContinueSection() }
                         ForEach(Array(boards.enumerated()), id: \.element.id) { n, b in
                             HomeBoardSection(
                                 feed: BoardCache.shared.feed(b),
@@ -2487,7 +2486,7 @@ private struct FeedScrollTopOffsetKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
-/// CMS / flat JS plugin home: every returned category is a selectable module, with PosterHero & ContinueWatching on the default portrait tab.
+/// CMS / flat JS plugin home: every returned category is a selectable module, with PosterHero on the default portrait tab.
 private struct DynamicSiteFeed: View {
     let source: DramaSource
     var isPrimary: Bool = false
@@ -2528,9 +2527,6 @@ private struct DynamicSiteFeed: View {
                             )
                             .padding(.horizontal, layout.pagePadding)
                             .padding(.top, 4)
-                        }
-                        if isPrimary && isDefaultTab {
-                            HomeContinueSection()
                         }
                         if !gridItems.isEmpty {
                             NumberedGrid(items: gridItems, numbered: false, hasMore: pager.hasMore, loading: pager.isLoading) { pager.loadMore() }
