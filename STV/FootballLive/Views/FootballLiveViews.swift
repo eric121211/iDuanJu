@@ -1935,12 +1935,6 @@ private enum FootballDetailTab: String, CaseIterable {
     case commentary = "文字直播"
 }
 
-/// 详情页下方内容高度测量键：用于判断内容是否超过一屏（决定回弹偏移能否驱动比分卡收缩）。
-private struct FootballDetailContentHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 /// 详情页比分卡实测高度：供吸顶头布局使用。
 private struct FootballDetailHeaderHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
@@ -1966,14 +1960,6 @@ struct FootballMatchDetailView: View {
     @State private var selectedDetailTab: FootballDetailTab = .overview
     /// 0 = 比分卡完全展开，1 = 完全收缩为紧凑条；视觉随滚动连续变化，布局高度两档切换。
     @State private var headerProgress: CGFloat = 0
-    /// 下方内容的可视高度与内容高度：内容不超过一屏时不存在真正的滚动，
-    /// 回弹偏移不得驱动比分卡收缩（短内容页上滑不收缩）。
-    @State private var detailViewportHeight: CGFloat = 0
-    @State private var detailContentHeight: CGFloat = 0
-    private var detailContentIsScrollable: Bool {
-        guard detailViewportHeight > 0, detailContentHeight > 0 else { return false }
-        return detailContentHeight > detailViewportHeight + 1
-    }
     /// 比分卡布局两档状态：上滑过阈值收起并锁存（回弹不会抖动），仅在顶部继续下拉才展开。
     @State private var headerLayoutCollapsed = false
     /// 点击线路后在吸顶头下方内嵌播放的线路；非空即展开 16:9 播放器。
@@ -2022,32 +2008,12 @@ struct FootballMatchDetailView: View {
                 matchDataPanel
                     .padding(.bottom, 28)
                     .compatScrollYContent()
-                    .background(alignment: .top) {
-                        GeometryReader { geo in
-                            Color.clear.preference(
-                                key: FootballDetailContentHeightKey.self,
-                                value: geo.size.height
-                            )
-                        }
-                    }
             }
             .accessibilityIdentifier("football.detail.scrollView")
-            .compatOnSize { detailViewportHeight = $0.height }
-            .onPreferenceChange(FootballDetailContentHeightKey.self) { h in
-                guard h > 0, abs(h - detailContentHeight) > 0.5 else { return }
-                detailContentHeight = h
-            }
             // 比分卡缩放完全由滚动位置驱动：上滑连续收缩、下滑连续展开，视觉跟手无独立动画竞争。
             // （恢复 feature/live-match-score-card 的原始实现：阈值 0.6，收起锁存，仅顶部下拉展开。）
             .compatOnScrollYContinuous { y in
                 guard y.isFinite else { return }
-                // 内容不足一屏时不存在真正的滚动：上滑只是系统回弹，
-                // 不能用它驱动比分卡收缩，否则短内容页一上滑就把比分卡收掉。
-                guard detailContentIsScrollable else {
-                    if headerProgress != 0 { headerProgress = 0 }
-                    if headerLayoutCollapsed { headerLayoutCollapsed = false }
-                    return
-                }
                 let p = min(max(y / 110, 0), 1)
                 if abs(p - headerProgress) > 0.001 { headerProgress = p }
                 // 布局高度两档滞回：上滑过阈值收起并锁存——短内容 Tab（直播/概览/事件）的
