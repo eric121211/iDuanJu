@@ -4006,6 +4006,11 @@ private struct FootballInlineLivePlayer: View {
             if coordinator.current == nil {
                 coordinator.adoptPreferredLine()
                 if !coordinator.episodes.isEmpty { coordinator.select(0) }
+            } else if !coordinator.restoringPiP, coordinator.readyIndex == nil,
+                      let idx = coordinator.current {
+                // claimCoordinator 取回的会话已死（PiP 归还窗口内被停止、地址过期且不会再发失败信号）：
+                // 重试当前频道，走统一的地址失效自愈（重解析→换画质→换线路）。正在 PiP 恢复中的会话不动。
+                coordinator.retry(idx)
             }
             coordinator.onPiPWillStart = { [weak coordinator] in
                 guard let coordinator else { return }
