@@ -246,10 +246,8 @@ final class FootballLiveStore: ObservableObject {
                 try Task.checkCancellation()
                 guard let self else { return }
                 self.matchDetails[eventID] = payload.detail; self.detailErrors[eventID] = nil
-                // 详情页拿到的比分/状态必须回写首页 store，否则首页卡片会长期停在旧状态。
-                if let snapshot = payload.snapshot {
-                    self.applySnapshot(snapshot)
-                }
+                // 详情 summary 只负责详情内容；首页比分与状态由 scoreboard / 单场 scoreboard 接口维护。
+                // 不允许详情请求与首页轮询并发写入同一份比分状态。
                 await cache.writeDetail(payload.detail, ttl: detailFreshnessInterval, now: payload.detail.receivedAt)
             } catch is CancellationError {
                 // Explicit cancellation or module shutdown.
@@ -376,14 +374,14 @@ final class FootballLiveStore: ObservableObject {
             )
             // 被判定为陈旧的响应保留现有数据，而不是把这场比赛从列表里删掉。
             let accepted = preserved.map { candidate -> FootballLiveMatch in
-                guard let current = match(id: candidate.id),
-                      Self.isStale(
-                          state: candidate.state,
-                          elapsedSeconds: candidate.elapsedSeconds,
-                          receivedAt: candidate.receivedAt,
-                          against: current
-                      ) else { return candidate }
-                return current
+                guard let current = match(id: candidate.id) else { return candidate }
+                guard !Self.isStale(
+                    state: candidate.state,
+                    elapsedSeconds: candidate.elapsedSeconds,
+                    receivedAt: candidate.receivedAt,
+                    against: current
+                ) else { return current }
+                return current.mergingScoreboardUpdate(candidate)
             }
             let merged = Self.recordingFinishObservation(accepted, previous: matches, known: finishObservations)
             matches = merged.sorted(by: Self.isOrderedBefore)
@@ -437,6 +435,8 @@ final class FootballLiveStore: ObservableObject {
         receivedAt: Date,
         against current: FootballLiveMatch
     ) -> Bool {
+        // 未知状态通常代表响应字段缺失；不允许它覆盖任何已知状态。
+        if incomingState == .unknown, current.state != .unknown { return true }
         // 已完场的比赛不允许回退到任何未结束状态。
         if current.state == .finished, incomingState != .finished { return true }
         // 进行中的比赛不允许被“未开始”回退（ESPN CDN 常见滞后批次）。
