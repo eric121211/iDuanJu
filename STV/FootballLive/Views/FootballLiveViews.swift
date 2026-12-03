@@ -2192,18 +2192,21 @@ struct FootballMatchDetailView: View {
                 closeInlinePlayer()
             }
         }
-        .task(id: "\(currentMatch.id):\(currentMatch.displayState().rawValue):\(scenePhase == .active)") {
+        .task(id: "\(currentMatch.id):\(currentMatch.displayState().rawValue):\(scenePhase == .active):\(shouldStopFinishedDetailRefresh)") {
+            // 已完赛且没有可用直播线路：保留现有历史数据，不再发起详情/比分请求。
+            guard !shouldStopFinishedDetailRefresh else { return }
             async let initialDetail: Void = loadDetail(force: false)
             async let initialMatch: Void = refreshCurrentMatch()
             _ = await (initialDetail, initialMatch)
             while !Task.isCancelled, scenePhase == .active,
+                  !shouldStopFinishedDetailRefresh,
                   let interval = FootballLiveScheduler.detailRefreshInterval(for: currentMatch.displayState()) {
                 do {
                     try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
                 } catch {
                     break
                 }
-                guard !Task.isCancelled else { break }
+                guard !Task.isCancelled, !shouldStopFinishedDetailRefresh else { break }
                 // 详情/事件/文字直播自动更新，同时刷新比分头，保持与首页比分和进行时间一致。
                 async let detailRefresh: Void = loadDetail(force: true)
                 async let matchRefresh: Void = refreshCurrentMatch()
@@ -2267,6 +2270,11 @@ struct FootballMatchDetailView: View {
     /// 当前可用的直播线路：汇总所有 Provider，供「N 条线路」标签使用。
     private var availableLiveLines: [HGPlayLine] {
         effectiveLiveSources.flatMap { $0.detail.lines }
+    }
+
+    /// 已完赛且没有可用直播线路时，详情数据已无继续刷新的必要。
+    private var shouldStopFinishedDetailRefresh: Bool {
+        currentMatch.state == .finished && availableLiveLines.isEmpty
     }
 
     /// 线路刷新后用于判断当前内嵌线路是否仍存在（Provider ID + 线路 ID）。
@@ -4036,12 +4044,15 @@ struct FootballMatchDetailView: View {
     }
 
     private func loadDetail(force: Bool) async {
-        guard let slug = currentMatch.leagueSlug else { return }
+        guard !shouldStopFinishedDetailRefresh,
+              let slug = currentMatch.leagueSlug else { return }
         await store.loadDetail(leagueSlug: slug, eventID: currentMatch.providerEventID, forceRefresh: force)
     }
 
     /// 下拉刷新只刷新当前 Tab 需要的数据；顶部比分卡始终同步当前比赛。
     private func refreshCurrentTab() async {
+        // 已完赛且无直播线路时，禁止下拉刷新触发任何详情/比分/线路请求。
+        guard !shouldStopFinishedDetailRefresh else { return }
         switch detailActiveTab {
         case .live:
             async let matchRefresh: Void = refreshCurrentMatch(force: true)
@@ -4057,7 +4068,8 @@ struct FootballMatchDetailView: View {
     /// 下拉刷新时一并刷新当前这一场：比分、状态、比赛时间都会同步到顶部比分卡。
     /// 是否复用首页刚刷新的整批结果由 store.refreshMatch 统一判断，避免两处各写一套规则。
     private func refreshCurrentMatch(force: Bool = false) async {
-        guard let slug = currentMatch.leagueSlug else { return }
+        guard !shouldStopFinishedDetailRefresh,
+              let slug = currentMatch.leagueSlug else { return }
         await store.refreshMatch(
             leagueSlug: slug,
             eventID: currentMatch.providerEventID,
