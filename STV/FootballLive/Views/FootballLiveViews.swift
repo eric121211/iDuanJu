@@ -1964,12 +1964,11 @@ struct FootballMatchDetailView: View {
                 guard y.isFinite else { return }
                 let p = min(max(y / 110, 0), 1)
                 if abs(p - headerProgress) > 0.001 { headerProgress = p }
-                // 布局高度两档滞回：上滑过阈值收起并锁存——短内容 Tab（直播/概览/事件）的
-                // 回弹不会把高度拉回去，彻底消除“布局高度随滚动逐帧变化 ↔ 视口高度变化”的抖动。
-                // 仅在顶部继续下拉（overscroll）才重新展开，交互与系统播放器的下拉关闭一致。
-                if !headerLayoutCollapsed, p > 0.6 {
+                // 布局高度两档滞回：收起阈值 p>0.85（约 94pt）减少轻扫误触；滚回 y<25 自动展开，
+                // 不再锁存——上滑看内容、回顶看完整比分卡的双向交互自然。两阈值间隔大，无临界抖动。
+                if !headerLayoutCollapsed, p > 0.85 {
                     headerLayoutCollapsed = true
-                } else if headerLayoutCollapsed, y < -10 {
+                } else if headerLayoutCollapsed, y < 25 {
                     headerLayoutCollapsed = false
                 }
             }
