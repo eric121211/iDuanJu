@@ -130,26 +130,90 @@ enum ESPNFootballExtras {
         return rows
     }
 
-    /// 球队赛程（同联赛整季事件，按日期升序返回）。
+    /// 球队全赛事赛程：优先合并 ESPN soccer/all 的历史结果与未来 fixtures。
+    /// 任一请求失败、响应结构异常或无法映射有效比赛时，回退入口联赛赛程，避免球队页空白。
     static func teamSchedule(leagueSlug: String, teamID: String, forceRefresh: Bool = false) async throws -> [FootballLiveMatch] {
-        let key = "\(leagueSlug)|\(teamID)"
+        let key = "all|\(teamID)"
         if !forceRefresh, let cached = cachedSchedule(key) { return cached }
         guard ESPNFootballProvider.isValidLeagueSlug(leagueSlug), ESPNFootballProvider.isValidEventID(teamID) else {
             throw ESPNFootballProviderError.invalidEventID
         }
+
+        do {
+            guard let baseURL = URL(string: "\(siteAPIBase)/apis/site/v2/sports/soccer/all/teams/\(teamID)/schedule") else {
+                throw ESPNFootballProviderError.invalidEventID
+            }
+            var fixtureComponents = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
+            fixtureComponents?.queryItems = [URLQueryItem(name: "fixture", value: "true")]
+            guard let fixtureURL = fixtureComponents?.url else {
+                throw ESPNFootballProviderError.invalidEventID
+            }
+
+            async let pastRequest = fetchTeamSchedulePayload(baseURL, label: "all/past")
+            async let futureRequest = fetchTeamSchedulePayload(fixtureURL, label: "all/fixtures")
+            let (pastPayload, futurePayload) = try await (pastRequest, futureRequest)
+
+            let combined = mergeScheduleEvents(pastPayload, futurePayload)
+            let allMatches = ESPNFootballExtrasMapper.mapSchedule(combined, leagueSlug: leagueSlug)
+                .sorted { ($0.kickoffAt ?? .distantPast) < ($1.kickoffAt ?? .distantPast) }
+            guard !allMatches.isEmpty else {
+                throw ESPNFootballProviderError.invalidResponse
+            }
+            print("⚽ ESPN 全赛事赛程成功：球队 \(teamID)，历史 \(pastPayload.events?.count ?? 0) 场，未来 \(futurePayload.events?.count ?? 0) 场，合并映射 \(allMatches.count) 场")
+            storeSchedule(key, allMatches)
+            return allMatches
+        } catch {
+            print("⚠️ ESPN 全赛事赛程不可用，回退入口联赛 \(leagueSlug)：球队 \(teamID)，原因：\(error.localizedDescription)")
+            let fallback = try await legacyTeamSchedule(leagueSlug: leagueSlug, teamID: teamID)
+            storeSchedule(key, fallback)
+            return fallback
+        }
+    }
+
+    /// 旧版单联赛接口仅作为全赛事接口失败时的兜底。
+    private static func legacyTeamSchedule(leagueSlug: String, teamID: String) async throws -> [FootballLiveMatch] {
         guard let url = URL(string: "\(siteAPIBase)/apis/site/v2/sports/soccer/\(leagueSlug)/teams/\(teamID)/schedule") else {
             throw ESPNFootballProviderError.invalidEventID
         }
+        let payload = try await fetchTeamSchedulePayload(url, label: "fallback/\(leagueSlug)")
+        let matches = ESPNFootballExtrasMapper.mapSchedule(payload, leagueSlug: leagueSlug)
+        guard !matches.isEmpty else { throw ESPNFootballProviderError.invalidResponse }
+        return matches.sorted { ($0.kickoffAt ?? .distantPast) < ($1.kickoffAt ?? .distantPast) }
+    }
+
+    /// 校验 HTTP 状态与 events 字段；空数组是合法响应（例如当前没有未来赛程）。
+    private static func fetchTeamSchedulePayload(_ url: URL, label: String) async throws -> TeamSchedule {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = 12
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            print("⚠️ ESPN 赛程请求 HTTP \(http.statusCode)：\(label)")
+            throw ESPNFootballProviderError.invalidResponse
+        }
         let payload = try JSONDecoder().decode(TeamSchedule.self, from: data)
-        let matches = ESPNFootballExtrasMapper.mapSchedule(payload, leagueSlug: leagueSlug)
-        guard !matches.isEmpty else { throw ESPNFootballProviderError.invalidResponse }
-        storeSchedule(key, matches)
-        return matches
+        guard payload.events != nil else {
+            print("⚠️ ESPN 赛程响应缺少 events：\(label)")
+            throw ESPNFootballProviderError.invalidResponse
+        }
+        print("📝 ESPN 赛程响应：\(label)，events=\(payload.events?.count ?? 0)")
+        return payload
+    }
+
+    /// 历史与未来结果按 event ID 合并去重，保留先出现的完整事件对象。
+    private static func mergeScheduleEvents(_ past: TeamSchedule, _ future: TeamSchedule) -> TeamSchedule {
+        var merged = past
+        var seen = Set<String>()
+        var events: [TeamSchedule.Event] = []
+        for event in (past.events ?? []) + (future.events ?? []) {
+            if let id = event.id, !id.isEmpty {
+                guard seen.insert(id).inserted else { continue }
+            }
+            events.append(event)
+        }
+        merged.events = events
+        return merged
     }
 
     /// 方案A轮次：该队同联赛赛程按开球时间排序后，本场所在位置即轮次（每轮一队一场）。
@@ -195,8 +259,17 @@ enum ESPNFootballExtras {
         struct Event: Decodable {
             var id: String?
             var date: String?
+            var season: Season?
             var competitions: [Competition]?
+            struct Season: Decodable {
+                var id: String?
+                var name: String?
+                var slug: String?
+                var year: Int?
+            }
             struct Competition: Decodable {
+                var id: String?
+                var name: String?
                 var competitors: [Competitor]?
                 var status: Status?
                 struct Competitor: Decodable {
@@ -306,13 +379,18 @@ enum ESPNFootballExtrasMapper {
             let state = ESPNFootballExtrasMapper.state(from: competition.status)
             let homeScore = home.score?.displayValue.flatMap { Int($0) }
             let awayScore = away.score?.displayValue.flatMap { Int($0) }
-            let leagueName = FootballLeagueOption.localizedName(for: leagueSlug, fallback: leagueSlug)
+            let fallbackLeagueName = FootballLeagueOption.localizedName(for: leagueSlug, fallback: leagueSlug) ?? leagueSlug
+            let eventCompetitionName = [event.season?.name, competition.name]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+            let competitionName = eventCompetitionName ?? fallbackLeagueName
+            let competitionID = event.season?.id ?? event.season?.slug ?? competition.id ?? leagueSlug
             return FootballLiveMatch(
                 id: "espn:\(eventID)", providerID: "espn", providerEventID: eventID,
                 leagueSlug: leagueSlug,
                 competition: FootballLiveCompetition(
-                    id: leagueSlug, name: leagueName ?? leagueSlug,
-                    abbreviation: nil, logoURL: nil, seasonYear: nil
+                    id: competitionID, name: competitionName,
+                    abbreviation: nil, logoURL: nil, seasonYear: event.season?.year
                 ),
                 kickoffAt: FootballLiveDateParser.parse(event.date),
                 homeTeam: makeTeam(homeTeamDTO), awayTeam: makeTeam(awayTeamDTO),
