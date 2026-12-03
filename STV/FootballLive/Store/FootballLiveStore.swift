@@ -55,6 +55,9 @@ final class FootballLiveStore: ObservableObject {
     @Published private(set) var detailLoadingIDs: Set<String> = []
     @Published private(set) var detailErrors: [String: String] = [:]
     @Published private(set) var isLoading = false
+    /// 用户主动触发的加载（下拉刷新/失败重试）：仅此期间首页足球图标旋转，
+    /// 后台轮询不点亮图标，避免“没在加载也一直转”的感知。
+    @Published private(set) var isUserLoading = false
     @Published private(set) var lastError: String?
     @Published private(set) var lastReceivedAt: Date?
     @Published private(set) var isStale = false
@@ -89,12 +92,15 @@ final class FootballLiveStore: ObservableObject {
         self.cache = cache
     }
 
-    func load(leagueSlugs: [String], date: Date? = nil, forceRefresh: Bool = false) async {
+    func load(leagueSlugs: [String], date: Date? = nil, forceRefresh: Bool = false, userInitiated: Bool = false) async {
         generation &+= 1
         let requestGeneration = generation
         let matchRevisionsAtRequestStart = matchUpdateRevisions
         refreshTask?.cancel()
         refreshTask = nil
+        // 用户主动加载的可见窗口：仅本次调用期间为 true（defer 保证任何早退路径都会复位）。
+        if userInitiated { isUserLoading = true }
+        defer { if userInitiated { isUserLoading = false } }
         var seenSlugs = Set<String>()
         let slugs = leagueSlugs.filter { ESPNFootballProvider.isValidLeagueSlug($0) && seenSlugs.insert($0).inserted }
         guard !slugs.isEmpty else {

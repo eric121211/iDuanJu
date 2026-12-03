@@ -26,8 +26,15 @@ enum ESPNFootballExtras {
     private nonisolated(unsafe) static var cacheLock = NSLock()
     private nonisolated(unsafe) static var standingsCache: [String: (rows: [FootballStandingRow], savedAt: Date)] = [:]
     private nonisolated(unsafe) static var scheduleCache: [String: (matches: [FootballLiveMatch], savedAt: Date)] = [:]
+    private nonisolated(unsafe) static var teamLeagueCache: [String: (info: TeamLeagueInfo, savedAt: Date)] = [:]
     private static let standingsTTL: TimeInterval = 6 * 3600
     private static let scheduleTTL: TimeInterval = 6 * 3600
+    private static let teamLeagueTTL: TimeInterval = 24 * 3600
+
+    struct TeamLeagueInfo: Sendable {
+        var slug: String   // ESPN midsizeName 小写（eng.1 / afc.cup），用于命中中文名映射
+        var name: String   // ESPN 原名兜底
+    }
 
     private static func cachedStandings(_ slug: String, now: Date = Date()) -> [FootballStandingRow]? {
         cacheLock.lock(); defer { cacheLock.unlock() }
@@ -58,8 +65,43 @@ enum ESPNFootballExtras {
         if let team = teamID {
             let keys = scheduleCache.keys.filter { $0.hasSuffix("|\(team)") }
             keys.forEach { scheduleCache.removeValue(forKey: $0) }
+            teamLeagueCache.removeValue(forKey: team)
         } else if leagueSlug == nil {
             scheduleCache.removeAll()
+            teamLeagueCache.removeAll()
+        }
+    }
+
+    /// 球队归属联赛：ESPN 通用球队端点（无联赛作用域）的 defaultLeague。
+    /// 大俱乐部返回其国内联赛（Arsenal → eng.1 英超）；小球队 ESPN 仅挂当前参赛杯赛。
+    /// 失败返回 nil 不抛错：球队页副标题回退为入口联赛名；失败不缓存，下次进入自动重试。
+    static func teamDefaultLeague(teamID: String, forceRefresh: Bool = false) async -> TeamLeagueInfo? {
+        cacheLock.lock()
+        let hit = teamLeagueCache[teamID]
+        cacheLock.unlock()
+        if !forceRefresh, let hit, Date().timeIntervalSince(hit.savedAt) < teamLeagueTTL { return hit.info }
+        guard let url = URL(string: "\(siteAPIBase)/apis/site/v2/sports/soccer/teams/\(teamID)") else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 12
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        do {
+            let (data, _) = try await URLSession.shared.data(for: request)
+            let payload = try JSONDecoder().decode(GenericTeam.self, from: data)
+            guard let league = payload.team?.defaultLeague,
+                  let name = league.name ?? league.midsizeName, !name.isEmpty else { return nil }
+            let info = TeamLeagueInfo(slug: (league.midsizeName ?? "").lowercased(), name: name)
+            cacheLock.lock(); teamLeagueCache[teamID] = (info, Date()); cacheLock.unlock()
+            return info
+        } catch {
+            return nil
+        }
+    }
+
+    private struct GenericTeam: Decodable {
+        var team: TeamBox?
+        struct TeamBox: Decodable {
+            var defaultLeague: League?
+            struct League: Decodable { var name: String?; var midsizeName: String? }
         }
     }
 
@@ -159,13 +201,49 @@ enum ESPNFootballExtras {
                 var status: Status?
                 struct Competitor: Decodable {
                     var homeAway: String?
-                    var score: String?
+                    var score: FlexibleScore?
                     var team: Team?
                     struct Team: Decodable {
                         var id: String?
                         var displayName: String?
                         var shortDisplayName: String?
                         var logo: String?
+                        var logos: [LogoRef]?
+                        struct LogoRef: Decodable { var href: String? }
+                    }
+                }
+
+                /// schedule 接口的比分字段类型不稳定：完场场次是对象
+                /// `{value, displayValue, ...}`，其余场合是字符串或数字。
+                /// 容错解码统一取 displayValue，避免一处类型不符导致整份赛程解码失败。
+                struct FlexibleScore: Decodable {
+                    var displayValue: String?
+                    init(from decoder: Decoder) throws {
+                        let c = try decoder.singleValueContainer()
+                        if let s = try? c.decode(String.self) { displayValue = s; return }
+                        if let dict = try? c.decode([String: AnyCodableValue].self) {
+                            if let s = dict["displayValue"]?.stringValue { displayValue = s; return }
+                            if let v = dict["value"]?.doubleValue {
+                                displayValue = v == v.rounded() ? String(Int(v)) : String(v)
+                            }
+                            return
+                        }
+                        if let i = try? c.decode(Int.self) { displayValue = String(i); return }
+                        if let d = try? c.decode(Double.self) { displayValue = String(d); return }
+                        displayValue = nil
+                    }
+                }
+
+                /// 轻量 any 值容器：仅覆盖比分对象里用到的标量类型。
+                struct AnyCodableValue: Decodable {
+                    var stringValue: String?
+                    var doubleValue: Double?
+                    init(from decoder: Decoder) throws {
+                        let c = try decoder.singleValueContainer()
+                        if let s = try? c.decode(String.self) { stringValue = s; return }
+                        if let i = try? c.decode(Int.self) { doubleValue = Double(i); return }
+                        if let d = try? c.decode(Double.self) { doubleValue = d; return }
+                        if let b = try? c.decode(Bool.self) { doubleValue = b ? 1 : 0; return }
                     }
                 }
                 struct Status: Decodable { var type: TypeBox? }
@@ -222,12 +300,12 @@ enum ESPNFootballExtrasMapper {
                 FootballLiveTeam(
                     id: dto.id ?? "", name: dto.displayName ?? "",
                     shortName: dto.shortDisplayName, abbreviation: nil,
-                    logoURL: dto.logo.flatMap { URL(string: $0) }
+                    logoURL: (dto.logo ?? dto.logos?.first?.href).flatMap { URL(string: $0) }
                 )
             }
             let state = ESPNFootballExtrasMapper.state(from: competition.status)
-            let homeScore = home.score.flatMap { Int($0) }
-            let awayScore = away.score.flatMap { Int($0) }
+            let homeScore = home.score?.displayValue.flatMap { Int($0) }
+            let awayScore = away.score?.displayValue.flatMap { Int($0) }
             let leagueName = FootballLeagueOption.localizedName(for: leagueSlug, fallback: leagueSlug)
             return FootballLiveMatch(
                 id: "espn:\(eventID)", providerID: "espn", providerEventID: eventID,

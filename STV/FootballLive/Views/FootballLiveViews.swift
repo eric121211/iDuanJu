@@ -56,8 +56,8 @@ struct FootballLeagueOption: Identifiable, Hashable, Codable, Sendable {
         "afc.champions": "亚冠", "afc.asian.cup": "亚洲杯",
         "concacaf.champions": "中北美冠军杯", "concacaf.gold": "中北美金杯赛",
         "club.friendly": "俱乐部友谊赛",
-        "afc.champions_qual": "亚冠资格赛", "afc.cup": "亚足联杯",
-        "afc.cup_qual": "亚足联杯资格赛", "afc.cupq": "亚足联杯预选赛",
+        "afc.champions_qual": "亚冠资格赛", "afc.cup": "亚冠二级联赛",
+        "afc.cup_qual": "亚冠二级资格赛", "afc.cupq": "亚冠二级预选赛",
         "afc.saff.championship": "南亚锦标赛", "afc.w.asian.cup": "女足亚洲杯",
         "aff.championship": "东南亚锦标赛", "arg.3": "阿丙", "arg.copa": "阿根廷杯",
         "arg.copa_de_la_superliga": "阿根廷超级联赛杯", "arg.supercopa": "阿根廷超级杯",
@@ -249,6 +249,8 @@ struct FootballLiveHomeView: View {
     @State private var dateChipFrames: [Int: CGRect] = [:]
     /// 标题行实测高度：滚动内容以其为顶部内边距。初值为估算，compatOnSize 首帧校正。
     @State private var headerHeight: CGFloat = 62
+    /// 足球图标旋转角：仅用户主动加载期间由 Task 步进（每 225ms 90°，0.9s/圈）。
+    @State private var ballSpinAngle: Double = 0
     @State private var didScrubDateStrip = false
     /// 滑动赛事列表时暂时屏蔽比赛卡片点击，避免松手误进详情页。
     @State private var isSwipingList = false
@@ -376,12 +378,17 @@ struct FootballLiveHomeView: View {
                 Image(systemName: "soccerball")
                     .font(.system(size: 23, weight: .semibold))
                     .foregroundStyle(STVTheme.accent)
-                    // 刷新时足球持续旋转作为刷新指示；结束时立即回正。
-                    .rotationEffect(.degrees(store.isLoading ? 360 : 0))
-                    .animation(
-                        store.isLoading ? .linear(duration: 0.9).repeatForever(autoreverses: false) : nil,
-                        value: store.isLoading
-                    )
+                    // 仅用户主动刷新/重试时旋转（步进角度+线性动画链，不用 repeatForever，
+                    // 规避其被状态打断后残留旋转的问题）；后台轮询不点亮图标。
+                    .rotationEffect(.degrees(ballSpinAngle))
+                    .animation(.linear(duration: 0.225), value: ballSpinAngle)
+                    .task(id: store.isUserLoading) {
+                        guard store.isUserLoading else { return }
+                        while !Task.isCancelled, store.isUserLoading {
+                            ballSpinAngle += 90
+                            try? await Task.sleep(nanoseconds: 225_000_000)
+                        }
+                    }
                 VStack(alignment: .leading, spacing: 1) {
                     Text("赛事中心")
                         .font(.system(size: 25, weight: .bold, design: .rounded))
@@ -517,7 +524,7 @@ struct FootballLiveHomeView: View {
                         // 点击立即强制重试；后台退避轮询照常进行，成功后提示自动消失。
                         if store.isStale {
                             Button {
-                                Task { await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true) }
+                                Task { await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true, userInitiated: true) }
                             } label: {
                                 HStack(spacing: 5) {
                                     Image(systemName: "wifi.exclamationmark")
@@ -608,7 +615,7 @@ struct FootballLiveHomeView: View {
                     }
             )
             .refreshable {
-                await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
+                await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true, userInitiated: true)
             }
 
             homeFixedHeader
@@ -4079,6 +4086,60 @@ private final class FootballPiPSessionOwner {
 /// 详情页吸顶头内的 16:9 直播播放器：复用全局播放内核，支持暂停、静音、全屏与关闭。
 /// 全屏使用同一个播放内核，退出全屏/返回后继续在详情页内播放，不会重新加载。
 @MainActor
+/// 内嵌直播播放器的加载/错误状态层（复用短剧播放器语义：readyIndex=未就绪，errors=失败文案）。
+/// 加载层不拦截触摸（仍可呼出播控）；错误层接管触摸，仅重试可点。
+private struct FootballPlayerStatusOverlay: View {
+    let isLoading: Bool
+    let errorText: String?
+    var onRetry: (() -> Void)?
+
+    var body: some View {
+        ZStack {
+            if let errorText {
+                VStack(spacing: 14) {
+                    Image(systemName: "wifi.exclamationmark")
+                        .font(.system(size: 30, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.85))
+                    Text(errorText)
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 28)
+                    if let onRetry {
+                        Button {
+                            onRetry()
+                        } label: {
+                            Text("重试")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.black.opacity(0.85))
+                                .padding(.horizontal, 22)
+                                .padding(.vertical, 8)
+                                .background(Color.white.opacity(0.92), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("football.inlinePlayer.retry")
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.opacity(0.55))
+            } else if isLoading {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .scaleEffect(1.15)
+                        .tint(.white)
+                    Text("正在连接直播线路…")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.8))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .allowsHitTesting(errorText != nil)
+        .animation(.easeOut(duration: 0.18), value: errorText == nil)
+        .accessibilityIdentifier("football.inlinePlayer.statusOverlay")
+    }
+}
+
 private struct FootballInlineLivePlayer: View {
     let match: FootballLiveMatch
     let source: FootballLivePluginBridge.Source
@@ -4090,6 +4151,12 @@ private struct FootballInlineLivePlayer: View {
     var onClose: () -> Void
 
     private var detail: HGSeriesDetail { source.detail }
+
+    /// 当前播放索引的错误文案（nil = 无错误）；重试走 coordinator 统一自愈阶梯。
+    private var coordinatorError: String? {
+        guard let e = coordinator.errors[coordinator.current ?? 0], !e.isEmpty else { return nil }
+        return e
+    }
 
     @StateObject private var coordinator: PlaybackCoordinator
     /// 亮度/音量手势调节（与系统播放器共用 PlayerAdjuster 组件）。
@@ -4159,6 +4226,13 @@ private struct FootballInlineLivePlayer: View {
                 onAdjustBegan: { adjuster.begin($0) },
                 onAdjustChanged: { adjuster.change($0, fraction: $1) },
                 onAdjustEnded: { adjuster.end() }
+            )
+            // 加载/错误状态层：resolve 与起播期间显示连接中；起播失败显示错误卡+重试
+            // （重试走统一自愈：重解析→换画质→换线路）。加载层不拦截触摸。
+            FootballPlayerStatusOverlay(
+                isLoading: coordinator.readyIndex == nil && coordinatorError == nil,
+                errorText: coordinatorError,
+                onRetry: coordinatorError == nil ? nil : { coordinator.retry(coordinator.current ?? 0) }
             )
             VStack(spacing: 0) {
                 HStack(spacing: 7) {

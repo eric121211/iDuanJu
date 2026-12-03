@@ -187,6 +187,8 @@ struct FootballTeamView: View {
     @State private var isLoading = false
     @State private var errorText: String?
     @State private var reloadToken = 0
+    /// 球队归属联赛（ESPN defaultLeague）：nil 时回退显示入口联赛名。
+    @State private var teamLeague: ESPNFootballExtras.TeamLeagueInfo?
 
     var body: some View {
         ScrollView {
@@ -210,6 +212,17 @@ struct FootballTeamView: View {
         .refreshable { await load(force: true) }
     }
 
+    /// 副标题联赛名：优先 ESPN defaultLeague（球队真实归属联赛），
+    /// 命中中文名映射用中文；小球队 ESPN 仅挂杯赛；无数据回退入口联赛名。
+    private var leagueLine: String {
+        if let teamLeague {
+            let zh = FootballLeagueOption.localizedName(for: teamLeague.slug, fallback: "")
+            if !zh.isEmpty { return zh }
+            return teamLeague.name
+        }
+        return FootballLeagueOption.localizedName(for: ref.leagueSlug, fallback: ref.leagueSlug)
+    }
+
     private var teamHeader: some View {
         HStack(spacing: 14) {
             FootballLogoView(url: ref.logoURL.flatMap { URL(string: $0) }, size: 64)
@@ -218,7 +231,7 @@ struct FootballTeamView: View {
                     .font(.title3.weight(.bold))
                     .foregroundStyle(STVTheme.text)
                     .lineLimit(2)
-                Text(FootballLeagueOption.localizedName(for: ref.leagueSlug, fallback: ref.leagueSlug))
+                Text(leagueLine)
                     .font(.caption)
                     .foregroundStyle(STVTheme.secondary)
             }
@@ -256,14 +269,21 @@ struct FootballTeamView: View {
     private func load(force: Bool) async {
         isLoading = true
         errorText = nil
-        do {
-            matches = try await ESPNFootballExtras.teamSchedule(
-                leagueSlug: ref.leagueSlug, teamID: ref.teamID, forceRefresh: force
-            )
-            .sorted { ($0.kickoffAt ?? .distantPast) < ($1.kickoffAt ?? .distantPast) }
-        } catch {
-            errorText = "球队赛程加载失败：\(error.localizedDescription)"
-        }
+        // 联赛归属与赛程并行加载；归属失败只影响副标题回退，不阻塞赛程。
+        async let league: Void = {
+            teamLeague = await ESPNFootballExtras.teamDefaultLeague(teamID: ref.teamID, forceRefresh: force)
+        }()
+        async let schedule: Void = {
+            do {
+                matches = try await ESPNFootballExtras.teamSchedule(
+                    leagueSlug: ref.leagueSlug, teamID: ref.teamID, forceRefresh: force
+                )
+                .sorted { ($0.kickoffAt ?? .distantPast) < ($1.kickoffAt ?? .distantPast) }
+            } catch {
+                errorText = "球队赛程加载失败：\(error.localizedDescription)"
+            }
+        }()
+        _ = await (league, schedule)
         isLoading = false
     }
 
