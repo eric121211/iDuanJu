@@ -94,13 +94,33 @@ enum FootballLiveJSProvider {
             throw ProviderError.invalid("直播频道标识无效")
         }
         let match = series.liveMatch.map(matchPayload) ?? [:]
-        return try await PluginRuntime.call(pluginID, "resolve", [
-            "protocol": protocolVersion,
-            "eventId": String(components[0]),
-            "lineId": episode.page ?? "",
-            "channelId": String(components[1]),
-            "espnMatch": match
-        ]) as? [String: Any] ?? [:]
+        // JS 脚本本身有 10s 执行超时，但插件内部网络请求外层没有总超时：挂死时播放会永远转圈。
+        // 20s 后抛错，交给线路失败的统一自愈（重解析→换画质→换线路→错误卡）。
+        let value = try await Self.withTimeout(20) {
+            try await PluginRuntime.call(pluginID, "resolve", [
+                "protocol": protocolVersion,
+                "eventId": String(components[0]),
+                "lineId": episode.page ?? "",
+                "channelId": String(components[1]),
+                "espnMatch": match
+            ])
+        }
+        return value as? [String: Any] ?? [:]
+    }
+
+    private static func withTimeout<T>(_ seconds: TimeInterval, _ op: @escaping () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await op() }
+            group.addTask {
+                try await Task.sleep(for: .seconds(seconds))
+                throw ProviderError.upstream("直播地址解析超时（\(Int(seconds)) 秒），请重试或换线路")
+            }
+            guard let first = try await group.next() else {
+                throw ProviderError.upstream("直播地址解析失败")
+            }
+            group.cancelAll()
+            return first
+        }
     }
 
     private static func matchPayload(_ match: LiveMatchInfo) -> [String: Any] {
