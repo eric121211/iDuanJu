@@ -467,6 +467,20 @@ struct FootballLiveHomeView: View {
                         }
                         .padding(.top, 12)
 
+                        // 最近一次刷新失败且手里还有旧数据时明确告知，
+                        // 否则失败是静默的，用户会以为“下拉也不更新”而只能重启 App。
+                        if store.isStale {
+                            HStack(spacing: 5) {
+                                Image(systemName: "wifi.exclamationmark")
+                                    .font(.caption2.weight(.semibold))
+                                Text("实时数据刷新失败，稍后自动重试")
+                                    .font(.caption2)
+                            }
+                            .foregroundStyle(Color.red.opacity(0.7))
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .accessibilityIdentifier("football.home.staleHint")
+                        }
+
                         if store.isLoading && store.matches.isEmpty {
                             ProgressView("正在加载赛事…").frame(maxWidth: .infinity).padding(.vertical, 48)
                         } else if visibleMatches.isEmpty {

@@ -217,6 +217,16 @@ final class FootballLiveStoreTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testBackoffEscalatesOnConsecutiveFailures() {
+        XCTAssertEqual(FootballLiveScheduler.backoffDelay(for: 0), 30)
+        XCTAssertEqual(FootballLiveScheduler.backoffDelay(for: 1), 60)
+        XCTAssertEqual(FootballLiveScheduler.backoffDelay(for: 2), 120)
+        XCTAssertEqual(FootballLiveScheduler.backoffDelay(for: 3), 240)
+        XCTAssertEqual(FootballLiveScheduler.backoffDelay(for: 10), 300)
+        XCTAssertEqual(FootballLiveScheduler.backoffDelay(for: -1), 30)
+    }
+
     func testPartialLeagueFailureDoesNotFailWholeScoreboard() async throws {
         struct PartialStub: FootballLiveScoreboardProviding {
             func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
