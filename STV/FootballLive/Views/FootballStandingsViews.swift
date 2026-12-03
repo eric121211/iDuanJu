@@ -187,29 +187,41 @@ struct FootballTeamView: View {
     @State private var isLoading = false
     @State private var errorText: String?
     @State private var reloadToken = 0
+    /// 记录已完成首次定位的球队；刷新赛程时不重复滚动，保留用户当前浏览位置。
+    @State private var positionedTeamID: String?
     /// 球队归属联赛（ESPN defaultLeague）：nil 时回退显示入口联赛名。
     @State private var teamLeague: ESPNFootballExtras.TeamLeagueInfo?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                teamHeader
-                if matches.isEmpty && isLoading {
-                    ProgressView("正在加载球队赛程…").frame(maxWidth: .infinity).padding(.vertical, 48)
-                } else if let errorText, matches.isEmpty {
-                    errorCard(errorText)
-                } else if !matches.isEmpty {
-                    scheduleSection
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    teamHeader
+                    if matches.isEmpty && isLoading {
+                        ProgressView("正在加载球队赛程…").frame(maxWidth: .infinity).padding(.vertical, 48)
+                    } else if let errorText, matches.isEmpty {
+                        errorCard(errorText)
+                    } else if !matches.isEmpty {
+                        scheduleSection
+                    }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .background(STVTheme.bg.ignoresSafeArea())
+            .navigationTitle(ref.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .task(id: "\(ref.teamID):\(ref.leagueSlug):\(reloadToken)") {
+                await load(force: reloadToken > 0)
+                guard positionedTeamID != ref.teamID,
+                      let targetID = initialScheduleAnchorID else { return }
+                // 等待 ForEach 将本次赛程卡片布局完成，再滚动到当前时间附近的比赛。
+                await Task.yield()
+                proxy.scrollTo(targetID, anchor: .center)
+                positionedTeamID = ref.teamID
+            }
+            .refreshable { await load(force: true) }
         }
-        .background(STVTheme.bg.ignoresSafeArea())
-        .navigationTitle(ref.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(ref.teamID):\(ref.leagueSlug):\(reloadToken)") { await load(force: reloadToken > 0) }
-        .refreshable { await load(force: true) }
     }
 
     /// 副标题联赛名：优先 ESPN defaultLeague（球队真实归属联赛），
@@ -241,6 +253,23 @@ struct FootballTeamView: View {
         .background(STVTheme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
+    /// 首次进入时优先定位正在进行的比赛；否则定位开球时间最接近当前时刻的一场。
+    /// matches 已按开球时间升序排列，因此目标上方是历史、下方是未来。
+    private var initialScheduleAnchorID: String? {
+        let liveStates: Set<FootballLiveMatchState> = [.live, .halftime, .extraTime, .penalties]
+        if let liveMatch = matches.first(where: { liveStates.contains($0.displayState()) }) {
+            return liveMatch.id
+        }
+        let now = Date()
+        return matches
+            .filter { $0.kickoffAt != nil && ![.postponed, .cancelled].contains($0.state) }
+            .min {
+                abs(($0.kickoffAt ?? .distantPast).timeIntervalSince(now))
+                    < abs(($1.kickoffAt ?? .distantPast).timeIntervalSince(now))
+            }?
+            .id
+    }
+
     private var scheduleSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("赛程（\(matches.count) 场）")
@@ -253,6 +282,7 @@ struct FootballTeamView: View {
                     FootballMatchCard(match: match)
                 }
                 .buttonStyle(.plain)
+                .id(match.id)
             }
             footnote
         }
