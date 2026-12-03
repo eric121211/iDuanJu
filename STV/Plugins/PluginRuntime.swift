@@ -62,8 +62,16 @@ final class PluginHostContext: @unchecked Sendable {
         kv = (try? Data(contentsOf: f)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
     }
 
-    func beginCall() { requestsThisCall = 0 }
-    func endCall() { html.reset() }
+    private var currentCallCancellation: PluginCallCancellation?
+
+    func beginCall(_ cancellation: PluginCallCancellation) {
+        requestsThisCall = 0
+        currentCallCancellation = cancellation
+    }
+    func endCall() {
+        currentCallCancellation = nil
+        html.reset()
+    }
 
     static let defaultUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1"
 
@@ -210,7 +218,7 @@ final class PluginHostContext: @unchecked Sendable {
         let timeout = min(Double(a["timeout"] as? Int ?? 20_000) / 1000, 60)
         let follow = (a["redirect"] as? String ?? "follow") != "manual"
         wantJSON = (a["responseType"] as? String) == "json"
-        var r = try net.perform(req, follow: follow, timeout: timeout)
+        var r = try net.perform(req, follow: follow, timeout: timeout, cancellation: currentCallCancellation)
         var text: String? = nil
         if (a["responseType"] as? String ?? "text") != "base64" { text = Self.decodeText(r.body, contentType: r.headers["content-type"]) }
         let cfMode = a["cloudflare"] as? String ?? "auto"
@@ -320,27 +328,37 @@ final class PluginInstance: @unchecked Sendable {
         t.stop()
     }
 
-    /// Calls `default[fn](arg)` on the plugin thread. `timeout` limits script execution time (host calls excluded).
+    /// Calls `default[fn](arg)` on the plugin thread. Cancellation propagates to the active host network task.
     func call(_ fn: String, _ arg: [String: Any], timeout: Double = 10) async throws -> Any {
         let argJSON = String(decoding: (try? JSONSerialization.data(withJSONObject: arg)) ?? Data("{}".utf8), as: UTF8.self)
-        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Any, Error>) in
-            thread.enqueue { [self] in
-                guard let b = box else { cont.resume(throwing: PluginError.runtime(code: "E_INTERNAL", message: "插件已停用")); return }
-                host.beginCall()
-                var err: UnsafeMutablePointer<CChar>?
-                let r = idj_call(b, fn, argJSON, timeout, &err)
-                host.endCall()
-                if let r {
-                    let s = String(cString: r)
-                    idj_str_free(r)
-                    let v = (try? JSONSerialization.jsonObject(with: Data(s.utf8), options: [.fragmentsAllowed])) ?? NSNull()
-                    cont.resume(returning: v)
-                } else {
-                    let e = err.map { PluginError.runtime(json: String(cString: $0)) } ?? .runtime(code: "E_INTERNAL", message: "unknown")
-                    if let err { idj_str_free(err) }
-                    cont.resume(throwing: e)
+        let cancellation = PluginCallCancellation()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Any, Error>) in
+                thread.enqueue { [self] in
+                    guard !cancellation.isCancelled else { cont.resume(throwing: CancellationError()); return }
+                    guard let b = box else { cont.resume(throwing: PluginError.runtime(code: "E_INTERNAL", message: "插件已停用")); return }
+                    host.beginCall(cancellation)
+                    var err: UnsafeMutablePointer<CChar>?
+                    let r = idj_call(b, fn, argJSON, timeout, &err)
+                    host.endCall()
+                    if cancellation.isCancelled {
+                        if let r { idj_str_free(r) }
+                        if let err { idj_str_free(err) }
+                        cont.resume(throwing: CancellationError())
+                    } else if let r {
+                        let s = String(cString: r)
+                        idj_str_free(r)
+                        let v = (try? JSONSerialization.jsonObject(with: Data(s.utf8), options: [.fragmentsAllowed])) ?? NSNull()
+                        cont.resume(returning: v)
+                    } else {
+                        let e = err.map { PluginError.runtime(json: String(cString: $0)) } ?? .runtime(code: "E_INTERNAL", message: "unknown")
+                        if let err { idj_str_free(err) }
+                        cont.resume(throwing: e)
+                    }
                 }
             }
+        } onCancel: {
+            cancellation.cancel()
         }
     }
 
