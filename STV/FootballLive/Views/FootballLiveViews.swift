@@ -3072,26 +3072,68 @@ struct FootballMatchDetailView: View {
                 }
             }
 
-            if let detail = eventSubtitle(event) {
-                Text(detail)
+            ForEach(Array(eventDetailLines(event).enumerated()), id: \.offset) { line in
+                Text(line)
                     .font(.caption2)
                     .foregroundStyle(STVTheme.secondary)
                     .multilineTextAlignment(textAlignment)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            if !event.playerNames.isEmpty {
-                Text(event.playerNames.joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(STVTheme.secondary)
-                    .multilineTextAlignment(textAlignment)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
         .frame(maxWidth: .infinity, alignment: alignment == .trailing ? .trailing : alignment == .center ? .center : .leading)
         .padding(.vertical, 4)
         .padding(.horizontal, 2)
+    }
+
+    /// 事件卡正文按类型精简：红黄牌/乌龙只看人名，换人标换上/换下，进球标进球/助攻，其余保留原文摘要。
+    private func eventDetailLines(_ event: FootballLiveEvent) -> [String] {
+        let names = event.playerNames
+        let subtitleFallback = [eventSubtitle(event)].compactMap { $0 }
+        switch event.kind {
+        case .goal:
+            if names.count >= 2 { return ["进球 \(names[0])", "助攻 \(names[1])"] }
+            return names.isEmpty ? subtitleFallback : ["进球 \(names[0])"]
+        case .penalty:
+            // 未进的点球不能标"进球"，保留点球未进的结论。
+            if (event.description ?? "").lowercased().contains("miss") {
+                return names.isEmpty ? subtitleFallback : ["点球未进 \(names[0])"]
+            }
+            if names.count >= 2 { return ["进球 \(names[0])", "助攻 \(names[1])"] }
+            return names.isEmpty ? subtitleFallback : ["进球 \(names[0])"]
+        case .ownGoal, .yellowCard, .redCard:
+            return names.isEmpty ? subtitleFallback : [names.joined(separator: " · ")]
+        case .substitution:
+            if let pair = substitutionNames(event) {
+                return ["换上 \(pair.replacingIn)", "换下 \(pair.leavingOut)"]
+            }
+            if names.count >= 2 { return ["换上 \(names[0])", "换下 \(names[1])"] }
+            return names.isEmpty ? subtitleFallback : ["换上 \(names[0])"]
+        case .stoppageTime, .other:
+            return subtitleFallback
+        }
+    }
+
+    /// ESPN 换人文案通常为 "X replaces Y"，据此解析换上/换下，比参与球员的先后顺序更可靠。
+    private func substitutionNames(_ event: FootballLiveEvent) -> (replacingIn: String, leavingOut: String)? {
+        guard let text = event.description,
+              let range = text.range(of: " replaces ", options: [.caseInsensitive, .diacriticInsensitive]) else {
+            return nil
+        }
+        var incoming = String(text[..<range.lowerBound])
+        let outgoing = String(text[range.upperBound...])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // 引导语（如 "Substitution - substitution for Team."）去掉，只留最后一句中的球员名
+        if let lastSentence = incoming.split(separator: ".").last {
+            incoming = String(lastSentence)
+        }
+        incoming = incoming
+            .replacingOccurrences(of: "substitution", with: "", options: [.caseInsensitive])
+            .trimmingCharacters(in: CharacterSet(charactersIn: " -,:"))
+        guard !incoming.isEmpty, !outgoing.isEmpty, incoming.count <= 32, outgoing.count <= 32 else { return nil }
+        return (incoming, outgoing)
     }
 
     private func eventSubtitle(_ event: FootballLiveEvent) -> String? {
