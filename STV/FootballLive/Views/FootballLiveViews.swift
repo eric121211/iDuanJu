@@ -2154,10 +2154,8 @@ struct FootballMatchDetailView: View {
                         isFullscreen: isDetailLandscape,
                         chromeInsets: geometry.safeAreaInsets,
                         onClose: {
-                            withAnimation(DS.select) {
-                                inlineLine = nil
-                                inlineSource = nil
-                            }
+                            // 统一走关闭流程，恢复打开播放器前保存的比分卡展开/收缩状态。
+                            closeInlinePlayer()
                             // 关闭播放器时结束赛事方向跟随，恢复 App 默认竖屏。
                             OrientationGate.exitLandscape()
                             OrientationGate.lockPortrait()
