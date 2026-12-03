@@ -1965,13 +1965,6 @@ struct FootballMatchDetailView: View {
                 inlineSource = restored.source
             }
         }
-        // 线路被刷新后若当前内嵌线路已不存在（或比赛已完赛），关闭播放器，避免残留无效播放。
-        .compatOnChange(of: liveLineSignature) { _ in
-            guard let line = inlineLine, let source = inlineSource else { return }
-            if !liveLineSignature.contains("\(source.pluginID)#\(line.id)") {
-                closeInlinePlayer()
-            }
-        }
         .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(scenePhase == .active)") {
             async let initialDetail: Void = loadDetail(force: false)
             async let initialMatch: Void = refreshCurrentMatch()
@@ -2046,13 +2039,6 @@ struct FootballMatchDetailView: View {
     /// 当前可用的直播线路：汇总所有 Provider，供「N 条线路」标签使用。
     private var availableLiveLines: [HGPlayLine] {
         effectiveLiveSources.flatMap { $0.detail.lines }
-    }
-
-    /// 线路刷新后用于判断当前内嵌线路是否仍存在（Provider ID + 线路 ID）。
-    private var liveLineSignature: [String] {
-        effectiveLiveSources.flatMap { source in
-            source.detail.lines.map { "\(source.pluginID)#\($0.id)" }
-        }
     }
 
     private func providerDisplayName(_ source: FootballLivePluginBridge.Source) -> String {
