@@ -98,6 +98,8 @@ struct FootballLiveMatch: Codable, Hashable, Identifiable, Sendable {
     var receivedAt: Date
     /// 首次从赛事接口确认完场的时间；用于完场后 1 小时停止直播线路请求。
     var finishedAt: Date? = nil
+    /// 赛季标签（如 "2026-27"），取自 scoreboard 的 season.slug；首页比分卡展示用。
+    var seasonLabel: String? = nil
 }
 
 enum FootballLiveDateParser {

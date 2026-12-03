@@ -15,6 +15,7 @@ struct ESPNFootballScoreboardDTO: Decodable {
 
     struct Season: Decodable {
         var year: Int?
+        var slug: String?
     }
 
     struct Logo: Decodable {
@@ -193,9 +194,16 @@ enum ESPNFootballMapper {
                 events: eventModels,
                 homeStatistics: mapStatistics(home.statistics), awayStatistics: mapStatistics(away.statistics),
                 venueName: venue?.fullName, venueCity: venue?.address?.city,
-                rawStatus: statusType?.name ?? rawState, sourceUpdatedAt: nil, receivedAt: receivedAt
+                rawStatus: statusType?.name ?? rawState, sourceUpdatedAt: nil, receivedAt: receivedAt,
+                seasonLabel: seasonLabel(from: league?.season?.slug)
             )
         }
+    }
+
+    /// 从 season.slug（如 "2026-27-english-premier-league"）提取跨年赛季标签 "2026-27"。
+    private static func seasonLabel(from slug: String?) -> String? {
+        guard let slug, let match = slug.range(of: #"^\d{4}-\d{2}"#, options: .regularExpression) else { return nil }
+        return String(slug[match])
     }
 
     private static func mapStatistics(_ values: [ESPNFootballScoreboardDTO.Statistic]?) -> [FootballLiveStatistic] {

@@ -573,6 +573,12 @@ struct FootballLiveHomeView: View {
         .navigationDestination(for: FootballLiveMatch.self) { match in
             FootballMatchDetailView(match: match, store: store)
         }
+        .navigationDestination(for: FootballLeagueRef.self) { ref in
+            FootballStandingsView(leagueSlug: ref.leagueSlug, title: ref.title)
+        }
+        .navigationDestination(for: FootballTeamRef.self) { ref in
+            FootballTeamView(ref: ref)
+        }
         .navigationDestination(for: FootballLiveLineSelectionRoute.self) { route in
             if let source = FootballLivePluginBridge.cachedSource(for: route.match) {
                 FootballLiveLineSelectionView(match: route.match, source: source, matchDetail: route.detail)
@@ -1009,7 +1015,7 @@ private enum FootballMatchListFilter: String, CaseIterable {
     }
 }
 
-private struct FootballMatchCard: View {
+struct FootballMatchCard: View {
     let match: FootballLiveMatch
 
     private var isLive: Bool {
@@ -1109,6 +1115,12 @@ private struct FootballMatchCard: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(STVTheme.secondary)
                 .lineLimit(1)
+            if let season = match.seasonLabel {
+                Text(season)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(STVTheme.tertiary)
+                    .lineLimit(1)
+            }
             Spacer(minLength: 4)
             HStack(spacing: 5) {
                 if isLive {
@@ -1262,6 +1274,15 @@ private struct FootballMatchScoreHero: View {
     let isFullBleed: Bool
     /// 详情页使用浅色表面：背景、文字和图标都按浅色风格绘制。
     let isLightSurface: Bool
+    /// 方案A轮次（如 "第13轮"）；详情页从球队赛程推导，首页不传。
+    let roundLabel: String?
+    /// 两队当前联赛排名（来自 summary 自带积分榜快照），nil 不显示徽章。
+    let homeRank: Int?
+    let awayRank: Int?
+    /// 排名徽章点击 → 完整积分榜页。
+    var onOpenStandings: (() -> Void)? = nil
+    /// 队徽/队名点击 → 球队页。
+    var onOpenTeam: ((FootballLiveTeam) -> Void)? = nil
 
     init(
         match: FootballLiveMatch,
@@ -1269,7 +1290,12 @@ private struct FootballMatchScoreHero: View {
         accessibilityID: String = "football.scoreHeader",
         leadingInset: CGFloat = 0,
         isFullBleed: Bool = false,
-        isLightSurface: Bool = false
+        isLightSurface: Bool = false,
+        roundLabel: String? = nil,
+        homeRank: Int? = nil,
+        awayRank: Int? = nil,
+        onOpenStandings: (() -> Void)? = nil,
+        onOpenTeam: ((FootballLiveTeam) -> Void)? = nil
     ) {
         self.match = match
         self.attendance = attendance
@@ -1277,6 +1303,11 @@ private struct FootballMatchScoreHero: View {
         self.leadingInset = leadingInset
         self.isFullBleed = isFullBleed
         self.isLightSurface = isLightSurface
+        self.roundLabel = roundLabel
+        self.homeRank = homeRank
+        self.awayRank = awayRank
+        self.onOpenStandings = onOpenStandings
+        self.onOpenTeam = onOpenTeam
     }
 
     private var onSurfacePrimary: Color { isLightSurface ? .primary : .white }
@@ -1360,6 +1391,18 @@ private struct FootballMatchScoreHero: View {
                             .foregroundStyle(onSurfaceTertiary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
+                    }
+                    // 详情页显示轮次（方案A推导），首页回退显示赛季标签；都没有则不占位。
+                    if let roundLabel {
+                        Text(roundLabel)
+                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(onSurfaceTertiary)
+                            .lineLimit(1)
+                    } else if let season = match.seasonLabel {
+                        Text("\(season) 赛季")
+                            .font(.system(size: 10))
+                            .foregroundStyle(onSurfaceTertiary)
+                            .lineLimit(1)
                     }
                 }
                 Spacer(minLength: 6)
@@ -1508,9 +1551,33 @@ private struct FootballMatchScoreHero: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
+                rankBadge(for: team)
             }
         }
         .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture { onOpenTeam?(team) }
+        .accessibilityElement(children: .contain)
+    }
+
+    /// 联赛当前排名徽章；点击进入完整积分榜页。无排名数据时不显示。
+    @ViewBuilder
+    private func rankBadge(for team: FootballLiveTeam) -> some View {
+        if let rank = (team.id == match.homeTeam.id ? homeRank : awayRank), rank > 0 {
+            Button {
+                onOpenStandings?()
+            } label: {
+                Text("联赛第\(rank)")
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(onSurfaceSecondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(onSurfaceSecondary.opacity(0.10), in: Capsule())
+                    .overlay(Capsule().strokeBorder(onSurfaceSecondary.opacity(0.35), lineWidth: 0.6))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("football.detail.rankBadge.\(team.id == match.homeTeam.id ? "home" : "away")")
+        }
     }
 
     private var stadiumBackdrop: some View {
@@ -1826,6 +1893,8 @@ struct FootballMatchDetailView: View {
     /// 一次滑动手势只切换一个 Tab，避免连续触发。
     @State private var didSwipeDetailTab = false
     @State private var detailHeaderExpandedHeight: CGFloat = 220
+    /// 方案A轮次标签（如 "第13轮"）：由参赛队同联赛赛程推导，带缓存。
+    @State private var roundLabel: String?
     @Environment(\.appNavigationPath) private var appNavigationPath
 
     init(match: FootballLiveMatch, store: FootballLiveStore) {
@@ -1988,6 +2057,13 @@ struct FootballMatchDetailView: View {
                 async let matchRefresh: Void = refreshCurrentMatch()
                 _ = await (detailRefresh, matchRefresh)
             }
+        }
+        // 方案A轮次：以参赛队同联赛赛程推导（6h 内存缓存），首页卡片不请求。
+        .task(id: "football-round:\(currentMatch.providerEventID):\(scenePhase == .active)") {
+            guard scenePhase == .active, roundLabel == nil, let slug = currentMatch.leagueSlug else { return }
+            roundLabel = await ESPNFootballExtras.roundLabel(
+                leagueSlug: slug, teamID: currentMatch.homeTeam.id, eventID: currentMatch.providerEventID
+            )
         }
         .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(currentMatch.kickoffAt?.timeIntervalSince1970 ?? -1):\(scenePhase == .active)") {
             guard scenePhase == .active else { return }
@@ -2645,8 +2721,7 @@ struct FootballMatchDetailView: View {
     }
 
     private var scoreHeader: some View {
-        expandedScoreHeader
-    }
+        expandedScoreHeader    }
 
     private var detailTabBarHeight: CGFloat { 46 }
 
@@ -2801,7 +2876,7 @@ struct FootballMatchDetailView: View {
         .accessibilityIdentifier("football.scoreHeader.compact")
     }
 
-    /// 紧凑比分条中央的比分与比赛时间。
+    /// 紧凑比分条中央的比分与比赛时间；轮次/赛季跟随状态行显示。
     private var compactScore: some View {
         VStack(spacing: 2) {
             Text(currentMatch.state == .scheduled
@@ -2811,15 +2886,14 @@ struct FootballMatchDetailView: View {
                 .foregroundStyle(STVTheme.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
-            HStack(spacing: 4) {
-                if [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state) {
-                    FootballLivePulseDot(size: 5)
-                }
-                Text(currentMatch.displayClock ?? statusName(currentMatch.state))
-                    .font(.caption2.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(isLiveMatch ? Color.red : STVTheme.secondary)
-                    .lineLimit(1)
-            }
+            let secondary = [currentMatch.displayClock ?? statusName(currentMatch.state), roundLabel ?? currentMatch.seasonLabel]
+                .compactMap { $0 }
+                .joined(separator: " · ")
+            Text(secondary)
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(isLiveMatch ? Color.red : STVTheme.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .fixedSize(horizontal: true, vertical: false)
         .layoutPriority(1)
@@ -2872,13 +2946,33 @@ struct FootballMatchDetailView: View {
             attendance: detail?.attendance,
             leadingInset: 38,
             isFullBleed: true,
-            isLightSurface: true
+            isLightSurface: true,
+            roundLabel: roundLabel,
+            homeRank: detail?.teamRanks[currentMatch.homeTeam.id],
+            awayRank: detail?.teamRanks[currentMatch.awayTeam.id],
+            onOpenStandings: { openStandings() },
+            onOpenTeam: { team in openTeamPage(team) }
         )
         .overlay(alignment: .topLeading) {
             detailBackButton(iconColor: STVTheme.text, accessibilityID: "football.detail.back")
                 .padding(.leading, 16)
                 .padding(.top, 14)
         }
+    }
+
+    // MARK: 积分榜 / 球队页导航
+
+    private func openStandings() {
+        guard let slug = currentMatch.leagueSlug else { return }
+        let title = FootballLeagueOption.localizedName(for: slug, fallback: currentMatch.competition.name)
+        appNavigationPath.wrappedValue.append(FootballLeagueRef(leagueSlug: slug, title: title))
+    }
+
+    private func openTeamPage(_ team: FootballLiveTeam) {
+        guard let slug = currentMatch.leagueSlug else { return }
+        appNavigationPath.wrappedValue.append(FootballTeamRef(
+            teamID: team.id, leagueSlug: slug, title: team.displayName, logoURL: team.logoURL?.absoluteString
+        ))
     }
 
     private func overviewSection(_ detail: FootballLiveMatchDetail) -> some View {

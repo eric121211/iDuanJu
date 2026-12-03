@@ -1,0 +1,273 @@
+import SwiftUI
+
+// MARK: - 路由值
+
+/// 联赛积分榜页路由值。
+struct FootballLeagueRef: Hashable {
+    let leagueSlug: String
+    let title: String
+}
+
+/// 球队页路由值（含该队联赛上下文，用于拉取球队赛程）。
+struct FootballTeamRef: Hashable {
+    let teamID: String
+    let leagueSlug: String
+    let title: String
+    let logoURL: String?
+}
+
+// MARK: - 联赛积分榜
+
+/// 联赛积分榜页：数据来自 site.web.api 的 standings（内存缓存 6h），行点击进入球队页。
+struct FootballStandingsView: View {
+    let leagueSlug: String
+    let title: String
+
+    @Environment(\.appNavigationPath) private var appNavigationPath
+    @State private var rows: [ESPNFootballExtras.FootballStandingRow] = []
+    @State private var isLoading = false
+    @State private var errorText: String?
+    @State private var reloadToken = 0
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                if rows.isEmpty && isLoading {
+                    ProgressView("正在加载积分榜…").frame(maxWidth: .infinity).padding(.vertical, 48)
+                } else if let errorText, rows.isEmpty {
+                    errorCard(errorText)
+                } else if !rows.isEmpty {
+                    headerRow
+                    ForEach(rows) { row in standingRow(row) }
+                    footnote
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+        }
+        .background(STVTheme.bg.ignoresSafeArea())
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: "\(leagueSlug):\(reloadToken)") { await load(force: reloadToken > 0) }
+        .refreshable { await load(force: true) }
+    }
+
+    private func load(force: Bool) async {
+        isLoading = true
+        errorText = nil
+        do {
+            rows = try await ESPNFootballExtras.standings(leagueSlug: leagueSlug, forceRefresh: force)
+        } catch {
+            errorText = "积分榜加载失败：\(error.localizedDescription)"
+        }
+        isLoading = false
+    }
+
+    private var headerRow: some View {
+        HStack(spacing: 0) {
+            Text("#").frame(width: 24, alignment: .center)
+            Text("球队").frame(maxWidth: .infinity, alignment: .leading)
+            statColumns { label in
+                Text(label).font(.caption2).foregroundStyle(STVTheme.tertiary)
+            }
+        }
+        .padding(.horizontal, 10)
+    }
+
+    private func standingRow(_ row: ESPNFootballExtras.FootballStandingRow) -> some View {
+        Button {
+            appNavigationPath.wrappedValue.append(FootballTeamRef(
+                teamID: row.teamID, leagueSlug: leagueSlug, title: row.name, logoURL: row.logoURL?.absoluteString
+            ))
+        } label: {
+            HStack(spacing: 0) {
+                Text("\(row.rank)")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .foregroundStyle(row.rank <= 4 ? STVTheme.accent : STVTheme.secondary)
+                    .frame(width: 24, alignment: .center)
+                HStack(spacing: 8) {
+                    FootballLogoView(url: row.logoURL, size: 22)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(row.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(STVTheme.text)
+                            .lineLimit(1)
+                        if let english = row.englishName, english != row.name {
+                            Text(english)
+                                .font(.system(size: 10))
+                                .foregroundStyle(STVTheme.tertiary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                statColumns { value in
+                    Text(row.statValue(value))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(value == "积分" ? STVTheme.text : STVTheme.secondary)
+                        .fontWeight(value == "积分" ? .bold : .regular)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(STVTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func statColumns<Content: View>(@ViewBuilder content: (String) -> Content) -> some View {
+        HStack(spacing: 0) {
+            ForEach(["赛", "胜", "平", "负", "进", "失", "积分"], id: \.self) { label in
+                content(label)
+                    .frame(width: label == "积分" ? 34 : 26, alignment: .center)
+            }
+        }
+    }
+
+    private var footnote: some View {
+        Text("点击球队查看赛程 · 下拉刷新")
+            .font(.caption2)
+            .foregroundStyle(STVTheme.tertiary)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.top, 6)
+    }
+
+    private func errorCard(_ text: String) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: "wifi.exclamationmark").font(.system(size: 30)).foregroundStyle(STVTheme.tertiary)
+            Text(text).font(.footnote).foregroundStyle(STVTheme.secondary).multilineTextAlignment(.center)
+            Button("重试") { reloadToken += 1 }
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 18).padding(.vertical, 8)
+                .background(STVTheme.accentSoft, in: Capsule())
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 44)
+        .background(STVTheme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+private extension ESPNFootballExtras.FootballStandingRow {
+    /// 按表头中文取值。
+    func statValue(_ label: String) -> String {
+        let value: Int?
+        switch label {
+        case "赛": value = played
+        case "胜": value = wins
+        case "平": value = draws
+        case "负": value = losses
+        case "进": value = goalsFor
+        case "失": value = goalsAgainst
+        case "积分": value = points
+        default: value = nil
+        }
+        return value.map(String.init) ?? "–"
+    }
+}
+
+// MARK: - 球队页
+
+/// 球队页：队徽/队名 + 该队同联赛整季赛程（复用首页比赛卡片，点击回比赛详情）。
+struct FootballTeamView: View {
+    let ref: FootballTeamRef
+
+    @Environment(\.appNavigationPath) private var appNavigationPath
+    @State private var matches: [FootballLiveMatch] = []
+    @State private var isLoading = false
+    @State private var errorText: String?
+    @State private var reloadToken = 0
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                teamHeader
+                if matches.isEmpty && isLoading {
+                    ProgressView("正在加载球队赛程…").frame(maxWidth: .infinity).padding(.vertical, 48)
+                } else if let errorText, matches.isEmpty {
+                    errorCard(errorText)
+                } else if !matches.isEmpty {
+                    scheduleSection
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+        }
+        .background(STVTheme.bg.ignoresSafeArea())
+        .navigationTitle(ref.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: "\(ref.teamID):\(ref.leagueSlug):\(reloadToken)") { await load(force: reloadToken > 0) }
+        .refreshable { await load(force: true) }
+    }
+
+    private var teamHeader: some View {
+        HStack(spacing: 14) {
+            FootballLogoView(url: ref.logoURL.flatMap { URL(string: $0) }, size: 64)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(ref.title)
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(STVTheme.text)
+                    .lineLimit(2)
+                Text(FootballLeagueOption.localizedName(for: ref.leagueSlug, fallback: ref.leagueSlug))
+                    .font(.caption)
+                    .foregroundStyle(STVTheme.secondary)
+            }
+            Spacer(minLength: 4)
+        }
+        .padding(16)
+        .background(STVTheme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private var scheduleSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("赛程（\(matches.count) 场）")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(STVTheme.text)
+            ForEach(matches) { match in
+                Button {
+                    appNavigationPath.wrappedValue.append(match)
+                } label: {
+                    FootballMatchCard(match: match)
+                }
+                .buttonStyle(.plain)
+            }
+            footnote
+        }
+    }
+
+    private var footnote: some View {
+        Text("点击比赛进入详情 · 下拉刷新")
+            .font(.caption2)
+            .foregroundStyle(STVTheme.tertiary)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.top, 4)
+    }
+
+    private func load(force: Bool) async {
+        isLoading = true
+        errorText = nil
+        do {
+            matches = try await ESPNFootballExtras.teamSchedule(
+                leagueSlug: ref.leagueSlug, teamID: ref.teamID, forceRefresh: force
+            )
+            .sorted { ($0.kickoffAt ?? .distantPast) < ($1.kickoffAt ?? .distantPast) }
+        } catch {
+            errorText = "球队赛程加载失败：\(error.localizedDescription)"
+        }
+        isLoading = false
+    }
+
+    private func errorCard(_ text: String) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: "wifi.exclamationmark").font(.system(size: 30)).foregroundStyle(STVTheme.tertiary)
+            Text(text).font(.footnote).foregroundStyle(STVTheme.secondary).multilineTextAlignment(.center)
+            Button("重试") { reloadToken += 1 }
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 18).padding(.vertical, 8)
+                .background(STVTheme.accentSoft, in: Capsule())
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 44)
+        .background(STVTheme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}

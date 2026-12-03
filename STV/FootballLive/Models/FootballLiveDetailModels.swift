@@ -39,6 +39,8 @@ struct FootballLiveMatchDetail: Codable, Hashable, Identifiable, Sendable {
     var events: [FootballLiveEvent]
     var commentary: [FootballLiveCommentary] = []
     var receivedAt: Date
+    /// 双方当前联赛排名（teamID → 名次），来自 summary 自带的 standings 节点；比分卡徽章展示用。
+    var teamRanks: [String: Int] = [:]
 }
 
 struct FootballLiveDetailCacheEntry: Sendable {

@@ -8,8 +8,9 @@ struct ESPNFootballDetailDTO: Decodable {
     var rosters: [Roster]?
     var commentary: Commentary?
     var gameInfo: GameInfo?
+    var standings: Standings?
 
-    private enum CodingKeys: String, CodingKey { case header, boxscore, plays, keyEvents, rosters, commentary, gameInfo }
+    private enum CodingKeys: String, CodingKey { case header, boxscore, plays, keyEvents, rosters, commentary, gameInfo, standings }
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         header = try? container.decode(Header.self, forKey: .header)
@@ -19,6 +20,16 @@ struct ESPNFootballDetailDTO: Decodable {
         rosters = try? container.decode([Roster].self, forKey: .rosters)
         commentary = try? container.decode(Commentary.self, forKey: .commentary)
         gameInfo = try? container.decode(GameInfo.self, forKey: .gameInfo)
+        standings = try? container.decode(Standings.self, forKey: .standings)
+    }
+
+    /// summary 自带的积分榜快照：只需从中取两队的当前名次。
+    struct Standings: Decodable { var groups: [Group]? }
+    struct Group: Decodable { var standings: Entries? }
+    struct Entries: Decodable { var entries: [Entry]? }
+    struct Entry: Decodable {
+        var id: String?
+        var team: String?
     }
 
     struct Header: Decodable { var id: String?; var competitions: [Competition]? }
@@ -332,8 +343,20 @@ enum ESPNFootballDetailMapper {
             summary: commentary.first?.text, venueName: venue, attendance: attendance, officials: officials,
             teamStatistics: teamMap.values.sorted { $0.teamID < $1.teamID },
             players: playerOrder.compactMap { playerMap[$0] }, events: orderedEvents,
-            commentary: commentary, receivedAt: receivedAt
+            commentary: commentary, receivedAt: receivedAt,
+            teamRanks: Self.teamRanks(from: dto.standings)
         )
+    }
+
+    /// 积分榜快照条目有序，条目下标即名次；只需本场的两支球队。
+    private static func teamRanks(from standings: ESPNFootballDetailDTO.Standings?) -> [String: Int] {
+        let entries = (standings?.groups ?? []).compactMap { $0.standings?.entries }.flatMap { $0 }
+        guard !entries.isEmpty else { return [:] }
+        var ranks: [String: Int] = [:]
+        for (offset, entry) in entries.enumerated() where ranks[entry.id ?? ""] == nil {
+            ranks[entry.id ?? ""] = offset + 1
+        }
+        return ranks
     }
     private static func positionName(_ position: ESPNFootballDetailDTO.Position?) -> String? {
         guard let position else { return nil }
