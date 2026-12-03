@@ -170,8 +170,8 @@ extension FootballLiveMatch {
     }
 }
 
-/// 单场快照：来自 `/scoreboard/{eventID}`（实测约 7KB）或详情 summary 的 header 节点。
-/// 只携带会变化的事实，写入时与 store 里已有的比赛合并，避免整联赛 scoreboard 的额外请求。
+/// 单场快照：来自 `/scoreboard/{eventID}`（实测约 7KB）。
+/// 详情 summary 不再写入首页比分；首页比分与状态统一由 scoreboard 数据通道维护。
 struct FootballLiveMatchSnapshot: Sendable {
     var providerEventID: String
     var kickoffAt: Date?
