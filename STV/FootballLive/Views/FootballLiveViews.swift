@@ -397,22 +397,16 @@ struct FootballLiveHomeView: View {
                 ) { isLeagueManagerPresented = true }
             }
 
-            // 收起区 A（联赛行）：上滑列表时折叠为 0 高，下拉/回顶时展开钉住，
-            // 因此下拉刷新时不会被拖动。两档瞬切 + 视觉动画，避免布局高度逐帧抖动。
-            VStack(alignment: .leading, spacing: 12) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        leagueChip("全部", value: "all")
-                        ForEach(leagues) { league in
-                            leagueChip(league.localizedName, value: league.slug)
-                        }
+            // 联赛行：常驻固定头。
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    leagueChip("全部", value: "all")
+                    ForEach(leagues) { league in
+                        leagueChip(league.localizedName, value: league.slug)
                     }
                 }
-                .accessibilityIdentifier("football.home.leagueFilters")
             }
-            .opacity(headerCollapsed ? 0 : 1)
-            .frame(height: headerCollapsed ? 0 : nil, alignment: .top)
-            .clipped()
+            .accessibilityIdentifier("football.home.leagueFilters")
 
             // 比赛分类行：常驻固定头（收起时保留），用户随时可切筛选。
             HStack(alignment: .center, spacing: 8) {
@@ -429,7 +423,8 @@ struct FootballLiveHomeView: View {
                 .accessibilityIdentifier("football.home.statusFilters")
             }
 
-            // 收起区 B（日期条）：与联赛行同步收起/展开。
+            // 收起区（日期条）：上滑列表时折叠为 0 高，下拉/回顶时展开钉住。
+            // 两档瞬切 + 视觉动画，避免布局高度逐帧抖动。
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 6) {
                     ForEach(-2...2, id: \.self) { offset in
