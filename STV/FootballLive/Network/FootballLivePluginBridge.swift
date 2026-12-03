@@ -179,6 +179,39 @@ enum FootballLivePluginBridge {
         }
     }
 
+    // MARK: 线路标识失效自愈（足球专属）
+
+    /// resolve() 返回 E_UNSUPPORTED：插件当前索引已不接受旧 vid（线路详情过期，如双源匹配漂移）。
+    /// 原地用旧 vid 重试没有意义；强制重新匹配赛事、派生新线路，用同一线路重试一次 resolve。
+    /// 每场比赛 90 秒冷却，避免播放失败阶梯把升级放大成风暴。
+    @MainActor private static var escalationStamps: [String: Date] = [:]
+    @MainActor private static let escalationCooldown: TimeInterval = 90
+
+    @MainActor
+    static func escalatedResolve(_ series: HGSeries, episode: HGEpisode, pluginID: String) async throws -> [String: Any] {
+        let key = series.liveMatch?.eventID ?? series.seriesId
+        if let stamp = escalationStamps[key], Date().timeIntervalSince(stamp) < escalationCooldown {
+            throw ProviderError.upstream("线路标识已过期，请稍后重试或换线路")
+        }
+        escalationStamps[key] = Date()
+        if escalationStamps.count > 128 {
+            let cutoff = Date().addingTimeInterval(-escalationCooldown)
+            escalationStamps = escalationStamps.filter { $0.value > cutoff }
+        }
+        guard let eventID = series.liveMatch?.eventID,
+              let match = FootballLiveStore.shared.matches.first(where: { $0.providerEventID == eventID }) else {
+            throw ProviderError.upstream("线路标识已过期，请返回刷新比赛后重试")
+        }
+        PluginLog.add(pluginID, "赛事线路：旧线路标识被插件拒绝，重新匹配比赛 \(eventID) 后重试")
+        let fresh = try await fetchDetail(for: match, pluginID: pluginID, forceRefresh: true)
+        let newEpisode = fresh.detail.episodes.first { $0.page?.isEmpty == false && $0.page == episode.page }
+            ?? fresh.detail.episodes.first { $0.title == episode.title }
+        guard let newEpisode else {
+            throw ProviderError.upstream("重新匹配后未找到原线路，请换其他线路")
+        }
+        return try await FootballLiveJSProvider.resolve(fresh.series, episode: newEpisode, pluginID: pluginID)
+    }
+
     struct Source: Identifiable {
         let pluginID: String
         let series: HGSeries

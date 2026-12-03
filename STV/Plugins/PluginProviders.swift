@@ -868,7 +868,13 @@ struct JSVideoProvider: SiteProvider {
         guard let rec = PluginStore.snapshot(pluginID) else { throw ProviderError.invalid("插件未安装") }
         let o: [String: Any]
         if rec.manifest.type == .live {
-            o = try await FootballLiveJSProvider.resolve(s, episode: ep, pluginID: pluginID)
+            do {
+                o = try await FootballLiveJSProvider.resolve(s, episode: ep, pluginID: pluginID)
+            } catch PluginError.runtime(let code, _) where code == "E_UNSUPPORTED" {
+                // 旧 vid 被插件拒绝：插件当前索引已不接受旧的比赛匹配（如双源匹配漂移），
+                // 原地用旧 vid 重试没有意义。强制重新匹配赛事派生新线路后重试一次（足球专属，带冷却）。
+                o = try await FootballLivePluginBridge.escalatedResolve(s, episode: ep, pluginID: pluginID)
+            }
         } else {
             o = try await PluginRuntime.call(pluginID, "play", ["line": ep.page ?? "", "episodeId": ep.vid, "id": s.seriesId]) as? [String: Any] ?? [:]
         }
