@@ -2047,10 +2047,9 @@ struct FootballMatchDetailView: View {
                     if abs(p - headerProgress) > 0.001 { headerProgress = p }
                     if !headerLayoutCollapsed, p > 0.6 {
                         headerLayoutCollapsed = true
-                    } else if inlineLine == nil, headerLayoutCollapsed, y < -10 {
-                        // 播放器打开期间禁止通过下拉恢复比分卡。
-                        headerLayoutCollapsed = false
                     }
+                    // 不在滚动偏移回调中自动展开：普通回弹也可能产生负向偏移。
+                    // 展开统一由下方明确的主动下拉手势完成，并校验播放器已关闭。
                 }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 10)
