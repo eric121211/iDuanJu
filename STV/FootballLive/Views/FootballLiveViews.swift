@@ -229,6 +229,9 @@ private struct FootballDateChipFrameKey: PreferenceKey {
 
 @MainActor
 struct FootballLiveHomeView: View {
+    /// 日期条星期固定用中文：`weekday(.wide)` 会跟随设备区域设置输出英文。
+    private static let weekdayCN = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+
     @StateObject private var store: FootballLiveStore
     @State private var scheduler: FootballLiveScheduler
     @Environment(\.dismiss) private var dismiss
@@ -707,7 +710,7 @@ struct FootballLiveHomeView: View {
             }
         } label: {
             VStack(spacing: 4) {
-                Text(Calendar.current.isDateInToday(day) ? "今天" : day.formatted(.dateTime.weekday(.wide)))
+                Text(Calendar.current.isDateInToday(day) ? "今天" : Self.weekdayCN[Calendar.current.component(.weekday, from: day) - 1])
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(isSelected ? STVTheme.onAccent.opacity(0.82) : STVTheme.tertiary)
                     .lineLimit(1)
@@ -2746,6 +2749,8 @@ struct FootballMatchDetailView: View {
             .overlay(alignment: .leading) {
                 // 返回键去掉玻璃圆底、叠在最左；左右内边距对称让比分卡居中。
                 detailBackButton(iconColor: STVTheme.text, accessibilityID: "football.detail.backCompact", size: 32, showsGlass: false)
+                    // 更贴近屏幕左缘，仅移动按钮本身，不影响比分卡居中。
+                    .offset(x: -10)
             }
             .padding(.horizontal, 16)
             .frame(height: 58)
