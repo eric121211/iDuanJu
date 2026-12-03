@@ -536,25 +536,27 @@ struct FootballLiveHomeView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 28)
+                    // 横向滑动切日期只挂在比赛列表区域：状态筛选与日期栏是对当前所选日期
+                    // 的独立筛选，滑动它们不得联动切日期；与纵向滚动同时识别，
+                    // 手势结束再判定（横向位移足够大且明显大于纵向）。
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 12)
+                            .onChanged { value in
+                                if abs(value.translation.width) > 16,
+                                   abs(value.translation.width) > abs(value.translation.height) * 1.2 {
+                                    noteListHorizontalIntent()
+                                }
+                            }
+                            .onEnded { value in
+                                finishListPan(horizontal: value.translation.width, vertical: value.translation.height)
+                            }
+                    )
                 }
                 // 顶部让出固定头部高度：内容初始位于头部下方，滚动时从下缘渐变带穿过。
                 .padding(.top, headerHeight + 8)
             }
             .accessibilityIdentifier("football.home.scrollView")
             .coordinateSpace(name: "football.home.scroll")
-            // 横向滑动切日期：与纵向滚动同时识别，手势结束再判定（横向位移足够大且明显大于纵向）。
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 12)
-                    .onChanged { value in
-                        if abs(value.translation.width) > 16,
-                           abs(value.translation.width) > abs(value.translation.height) * 1.2 {
-                            noteListHorizontalIntent()
-                        }
-                    }
-                    .onEnded { value in
-                        finishListPan(horizontal: value.translation.width, vertical: value.translation.height)
-                    }
-            )
             .refreshable {
                 await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
             }
