@@ -126,7 +126,9 @@ enum ESPNFootballExtras {
 
     // MARK: - DTO
 
-    private struct WebStandings: Decodable {
+    // fileprivate 而非 private：private 限定在 enum 作用域内，同文件的
+    // ESPNFootballExtrasMapper 无法访问，会引发整条 children/events 链的类型丢失。
+    fileprivate struct WebStandings: Decodable {
         var children: [Child]?
         struct Child: Decodable { var standings: Entries? }
         struct Entries: Decodable { var entries: [Entry]? }
@@ -144,7 +146,7 @@ enum ESPNFootballExtras {
         }
     }
 
-    private struct TeamSchedule: Decodable {
+    fileprivate struct TeamSchedule: Decodable {
         var team: Team?
         var events: [Event]?
         struct Team: Decodable { var id: String?; var displayName: String? }

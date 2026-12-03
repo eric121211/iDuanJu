@@ -206,8 +206,18 @@ enum ESPNFootballDetailMapper {
                 return FootballLiveStatistic(name: name, abbreviation: stat.abbreviation, displayValue: value)
             }
             // ESPN 无射偏字段：由总射门 − 射正合成（未射正口径），供统计页「射偏」白名单展示。
-            let total = stats.first { FootballTeamNameMap.normalize($0.name) == "totalshots" }?.displayValue.flatMap { Int($0) }
-            let onTarget = stats.first { FootballTeamNameMap.normalize($0.name) == "shotsontarget" }?.displayValue.flatMap { Int($0) }
+            // displayValue 是非可选 String：flatMap 必须挂在 first(where:) 的 Optional 上，
+            // 不能用 `?.displayValue.flatMap`（可选链内会解析成 String.flatMap 按字符迭代）。
+            let total = stats.first {
+                FootballTeamNameMap.normalize($0.name) == "totalshots"
+            }.flatMap {
+                Int($0.displayValue)
+            }
+            let onTarget = stats.first {
+                FootballTeamNameMap.normalize($0.name) == "shotsontarget"
+            }.flatMap {
+                Int($0.displayValue)
+            }
             if let total, let onTarget, total >= onTarget {
                 stats.append(FootballLiveStatistic(name: "shotsOffTarget", abbreviation: nil, displayValue: String(total - onTarget)))
             }
