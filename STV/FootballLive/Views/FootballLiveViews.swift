@@ -1972,9 +1972,6 @@ struct FootballMatchDetailView: View {
                 closeInlinePlayer()
             }
         }
-        .compatOnChange(of: currentMatch.state) { state in
-            if state == .finished { closeInlinePlayer() }
-        }
         .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(scenePhase == .active)") {
             async let initialDetail: Void = loadDetail(force: false)
             async let initialMatch: Void = refreshCurrentMatch()
@@ -2028,6 +2025,13 @@ struct FootballMatchDetailView: View {
     /// 当前详情页实际展示的直播源：模拟源优先，否则使用已启用 Provider 的缓存/请求结果。
     private var effectiveLiveSources: [FootballLivePluginBridge.Source] {
         if let mockLiveSource { return [mockLiveSource] }
+        // 赛后宽限期结束只停止新线路获取；当前播放会话继续持有它启动时的 Source。
+        if liveSourceAvailability == .postMatchExpired,
+           let activeSource = inlineSource,
+           let activeLine = inlineLine,
+           activeSource.detail.lines.contains(where: { $0.id == activeLine.id }) {
+            return [activeSource]
+        }
         guard !configuredLiveProviders.isEmpty,
               liveSourceAvailability == .allowed || liveSourceAvailability == .notStarted else { return [] }
         let enabled = Set(configuredLiveProviders.map(\.id))
@@ -2035,9 +2039,8 @@ struct FootballMatchDetailView: View {
     }
 
     private var liveSourceAvailability: FootballLiveSourceRequestAvailability {
-        // 已完赛的比赛不再提供直播线路，避免点开已结束的直播信号。
-        if currentMatch.state == .finished { return .postMatchExpired }
-        return FootballLiveSourceRequestPolicy.availability(for: currentMatch)
+        // 由统一策略执行完场 60 分钟宽限；该策略只控制新线路请求，不触碰已打开的播放器。
+        FootballLiveSourceRequestPolicy.availability(for: currentMatch)
     }
 
     /// 当前可用的直播线路：汇总所有 Provider，供「N 条线路」标签使用。
