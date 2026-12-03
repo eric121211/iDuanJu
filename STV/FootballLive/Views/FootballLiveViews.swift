@@ -3891,6 +3891,15 @@ private struct FootballInlineLivePlayer: View {
             : EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10)
     }
 
+    /// 赛事播放器直接映射主播放器的真实状态，不另建播放状态机。
+    private var playbackStatus: String? {
+        if let index = coordinator.current, let error = coordinator.errors[index] { return error }
+        if coordinator.manuallyPaused { return "已暂停" }
+        if coordinator.readyIndex != nil { return nil }
+        if coordinator.waitingForMedia { return "正在缓冲直播信号…" }
+        return coordinator.current == nil ? "正在准备直播…" : "正在连接直播信号…"
+    }
+
     var body: some View {
         ZStack {
             Color.black
@@ -3971,6 +3980,31 @@ private struct FootballInlineLivePlayer: View {
         }
         .background(Color.black)
         .clipped()
+        // 使用 PlaybackCoordinator 的加载/缓冲/暂停/错误状态，避免画面黑屏时没有反馈。
+        .overlay {
+            if let status = playbackStatus {
+                HStack(spacing: 8) {
+                    if coordinator.current.flatMap({ coordinator.errors[$0] }) != nil {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    } else if coordinator.manuallyPaused {
+                        Image(systemName: "pause.fill")
+                    } else {
+                        ProgressView().tint(.white)
+                    }
+                    Text(status)
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 9)
+                .background(Color.black.opacity(0.62), in: Capsule())
+                .accessibilityIdentifier("football.inlinePlayer.playbackStatus")
+                .allowsHitTesting(false)
+            }
+        }
         // 亮度/音量调节 HUD：顶部居中，位于线路名 chrome 行下方。
         .overlay(alignment: .top) {
             if let h = adjuster.hud {
