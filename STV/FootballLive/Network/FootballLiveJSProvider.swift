@@ -43,7 +43,7 @@ enum FootballLiveJSProvider {
         let eventID = PluginOut.s(matched["eventId"] ?? matched["id"], max: 160)
         let isMatched = matched["matched"] as? Bool ?? !eventID.isEmpty
         guard isMatched, !eventID.isEmpty else {
-            throw ProviderError.upstream("直播源未匹配到这场 ESPN 比赛")
+            throw ProviderError.upstream("源站暂未覆盖这场比赛，暂无直播线路可用")
         }
 
         let channelResult = try await PluginRuntime.call(pluginID, "getChannels", [

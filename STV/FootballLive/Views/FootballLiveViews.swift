@@ -542,7 +542,8 @@ struct FootballLiveHomeView: View {
             }
             .accessibilityIdentifier("football.home.scrollView")
             .coordinateSpace(name: "football.home.scroll")
-            // 横向滑动切日期：与纵向滚动同时识别，手势结束再判定（横向位移足够大且明显大于纵向）。
+            // 横向滑动只做卡片误触屏蔽；日期切换统一由日期条承担（点按 / 按住拖动 / 日历），
+            // 避免在比赛卡片上左右滑动时意外切走日期（进行中筛选下尤易误触）。
             .simultaneousGesture(
                 DragGesture(minimumDistance: 12)
                     .onChanged { value in
@@ -695,12 +696,6 @@ struct FootballLiveHomeView: View {
         if start != selectedDate { selectedDate = start }
     }
 
-    private func shiftDate(_ offset: Int) {
-        if let date = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) {
-            selectDate(date, recenterStrip: false)
-        }
-    }
-
     /// 单个星期按钮；选中态使用 iOS 原生玻璃质感。
     private func dateChip(day: Date, offset: Int) -> some View {
         let isSelected = Calendar.current.isDate(day, inSameDayAs: selectedDate)
@@ -786,15 +781,11 @@ struct FootballLiveHomeView: View {
         if !isSwipingList { isSwipingList = true }
     }
 
-    /// 列表手势结束时切换日期：左滑看后一天，右滑看前一天。
+    /// 列表手势结束：仅复位误触屏蔽；日期切换不再由列表横滑触发（统一走日期条）。
     private func finishListPan(horizontal: CGFloat, vertical: CGFloat) {
-        // 日期条上的按住拖动已经切换过日期，避免再叠加一天。
+        // 日期条上的按住拖动可能尚未复位，保持其状态清理。
         if didScrubDateStrip {
             didScrubDateStrip = false
-        } else if abs(horizontal) > 56, abs(horizontal) > abs(vertical) * 1.5 {
-            withAnimation(.easeInOut(duration: 0.18)) {
-                shiftDate(horizontal < 0 ? 1 : -1)
-            }
         }
         // 延迟复位，确保同一次松手不会在复位后再次触发卡片点击。
         Task { @MainActor in
