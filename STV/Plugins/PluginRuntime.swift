@@ -371,6 +371,8 @@ final class PluginInstance: @unchecked Sendable {
                     "authQrStart", "authQrPoll",
                     "accountProfile", "accountLogout", "accountHistory", "accountReportProgress",
                     "accountFavorites", "accountSetFavorite",
+                    // type: "live"（SPEC_ZH 直播协议；缺这五个会导致足球直播等 live 插件更新预检失败）
+                    "getMatches", "matchEvent", "getChannels", "resolve", "getStatus",
                     // type: "novel" (SPEC_ZH §6.6)
                     "chapters", "content", "contentBatch", "reviews", "paragraphComments", "audioPlay",
                     "accountBookshelf", "accountSetBookshelf", "accountReportNovelProgress",
