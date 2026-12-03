@@ -239,6 +239,9 @@ struct FootballLiveHomeView: View {
     @Environment(\.appNavigationPath) private var appNavigationPath
     @State private var selectedLeague = "all"
     @State private var selectedMatchFilter: FootballMatchListFilter = .all
+    /// 固定头两档收起：上滑列表收成纯标题（内容区变大），下拉/回顶展开钉住。
+    @State private var headerCollapsed = false
+    @State private var homeScrollTop: CGFloat?
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
     @State private var datePickerDraft = Calendar.current.startOfDay(for: Date())
     /// 日期条固定的五天窗口基准；按住拖动选择时不随选中日期跳动。
@@ -358,6 +361,12 @@ struct FootballLiveHomeView: View {
 
     /// 固定悬浮头部：赛事中心标题 + 联赛分类；底缘以 LiquidEdgeFade 渐隐，
     /// 状态筛选/日期栏滚到顶时在渐变带里与头部融为一体（同短剧首页头部）。
+    /// 赛事首页内容顶端相对滚动视口的偏移：用于固定头两档收起判定。
+    private struct FootballHomeScrollOffsetKey: PreferenceKey {
+        static var defaultValue: CGFloat? { nil }
+        static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = value ?? nextValue() }
+    }
+
     private var homeFixedHeader: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
@@ -375,6 +384,12 @@ struct FootballLiveHomeView: View {
                         .foregroundStyle(STVTheme.tertiary)
                 }
                 Spacer(minLength: 8)
+                if store.isLoading {
+                    // 刷新指示常驻标题行：头部收起时依然可见，不依赖被遮挡的系统刷新指示器。
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityIdentifier("football.home.refreshing")
+                }
                 FootballGlassIconButton(
                     icon: "slider.horizontal.3",
                     label: "联赛管理",
@@ -382,61 +397,63 @@ struct FootballLiveHomeView: View {
                 ) { isLeagueManagerPresented = true }
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    leagueChip("全部", value: "all")
-                    ForEach(leagues) { league in
-                        leagueChip(league.localizedName, value: league.slug)
-                    }
-                }
-            }
-            .accessibilityIdentifier("football.home.leagueFilters")
-
-            // 状态筛选 + 日期条固定在头部：下拉刷新时不再被拖动；刷新中在筛选行尾显示小转圈。
-            HStack(alignment: .center, spacing: 8) {
+            // 收起区：上滑列表时整块折叠为 0 高（内容区变大），下拉/回顶时展开钉住，
+            // 因此下拉刷新时筛选与日期条不会被拖动。两档瞬切 + 视觉动画，避免布局高度逐帧抖动。
+            VStack(alignment: .leading, spacing: 12) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        matchFilterChip(.all, count: dayMatches.count)
-                        matchFilterChip(.live, count: dayMatches.filter {
-                            [.live, .halftime, .extraTime, .penalties].contains($0.state)
-                        }.count)
-                        matchFilterChip(.upcoming, count: dayMatches.filter { $0.state == .scheduled }.count)
-                        matchFilterChip(.finished, count: dayMatches.filter { $0.state == .finished }.count)
+                        leagueChip("全部", value: "all")
+                        ForEach(leagues) { league in
+                            leagueChip(league.localizedName, value: league.slug)
+                        }
                     }
                 }
-                .accessibilityIdentifier("football.home.statusFilters")
-                if store.isLoading {
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityIdentifier("football.home.refreshing")
-                }
-            }
+                .accessibilityIdentifier("football.home.leagueFilters")
 
-            HStack(spacing: 6) {
-                ForEach(-2...2, id: \.self) { offset in
-                    if let day = Calendar.current.date(byAdding: .day, value: offset, to: dateStripAnchor) {
-                        dateChip(day: day, offset: offset)
+                HStack(alignment: .center, spacing: 8) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            matchFilterChip(.all, count: dayMatches.count)
+                            matchFilterChip(.live, count: dayMatches.filter {
+                                [.live, .halftime, .extraTime, .penalties].contains($0.state)
+                            }.count)
+                            matchFilterChip(.upcoming, count: dayMatches.filter { $0.state == .scheduled }.count)
+                            matchFilterChip(.finished, count: dayMatches.filter { $0.state == .finished }.count)
+                        }
+                    }
+                    .accessibilityIdentifier("football.home.statusFilters")
+                }
+
+                HStack(spacing: 6) {
+                    ForEach(-2...2, id: \.self) { offset in
+                        if let day = Calendar.current.date(byAdding: .day, value: offset, to: dateStripAnchor) {
+                            dateChip(day: day, offset: offset)
+                        }
+                    }
+                    FootballGlassIconButton(
+                        icon: "calendar",
+                        size: 44,
+                        label: "选择比赛日期",
+                        identifier: "football.home.dateButton",
+                        hint: "打开日历选择其他比赛日期"
+                    ) {
+                        datePickerDraft = selectedDate
+                        isDatePickerPresented = true
                     }
                 }
-                FootballGlassIconButton(
-                    icon: "calendar",
-                    size: 44,
-                    label: "选择比赛日期",
-                    identifier: "football.home.dateButton",
-                    hint: "打开日历选择其他比赛日期"
-                ) {
-                    datePickerDraft = selectedDate
-                    isDatePickerPresented = true
-                }
+                .coordinateSpace(name: "football.dateStrip")
+                .onPreferenceChange(FootballDateChipFrameKey.self) { dateChipFrames = $0 }
+                .simultaneousGesture(dateStripScrubGesture)
+                .accessibilityIdentifier("football.home.dateSelector")
             }
-            .coordinateSpace(name: "football.dateStrip")
-            .onPreferenceChange(FootballDateChipFrameKey.self) { dateChipFrames = $0 }
-            .simultaneousGesture(dateStripScrubGesture)
-            .accessibilityIdentifier("football.home.dateSelector")
+            .opacity(headerCollapsed ? 0 : 1)
+            .frame(height: headerCollapsed ? 0 : nil, alignment: .top)
+            .clipped()
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 12)
+        .animation(.easeInOut(duration: 0.18), value: headerCollapsed)
         .background { LiquidEdgeFade() }
         .compatOnSize { size in
             guard size.height > 0, abs(size.height - headerHeight) > 0.5 else { return }
@@ -543,11 +560,27 @@ struct FootballLiveHomeView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 28)
                 }
+                // 内容顶端偏移标记：驱动固定头两档收起（上滑收起、下拉/回顶展开）。
+                .background(alignment: .top) {
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: FootballHomeScrollOffsetKey.self,
+                            value: geo.frame(in: .named("football.home.scroll")).minY
+                        )
+                    }
+                }
                 // 顶部让出固定头部高度：内容初始位于头部下方，滚动时从下缘渐变带穿过。
                 .padding(.top, headerHeight + 8)
             }
             .accessibilityIdentifier("football.home.scrollView")
             .coordinateSpace(name: "football.home.scroll")
+            .onPreferenceChange(FootballHomeScrollOffsetKey.self) { y in
+                guard let y else { return }
+                homeScrollTop = y
+                // 两档收起带滞回：上滑越过 40pt 收成纯标题；回落到 12pt 内重新展开，避免临界抖动。
+                if y < -40, !headerCollapsed { headerCollapsed = true }
+                else if y > -12, headerCollapsed { headerCollapsed = false }
+            }
             // 横向滑动只做卡片误触屏蔽；日期切换统一由日期条承担（点按 / 按住拖动 / 日历），
             // 避免在比赛卡片上左右滑动时意外切走日期（进行中筛选下尤易误触）。
             .simultaneousGesture(
