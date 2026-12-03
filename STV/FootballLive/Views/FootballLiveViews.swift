@@ -384,17 +384,19 @@ struct FootballLiveHomeView: View {
                         .foregroundStyle(STVTheme.tertiary)
                 }
                 Spacer(minLength: 8)
-                if store.isLoading {
-                    // 刷新指示常驻标题行：头部收起时依然可见，不依赖被遮挡的系统刷新指示器。
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityIdentifier("football.home.refreshing")
-                }
                 FootballGlassIconButton(
                     icon: "slider.horizontal.3",
                     label: "联赛管理",
                     identifier: "football.home.leagueButton"
                 ) { isLeagueManagerPresented = true }
+            }
+            .overlay {
+                // 刷新指示固定在标题行正中心；不刷新时隐藏，头部收起时也可见。
+                if store.isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityIdentifier("football.home.refreshing")
+                }
             }
 
             // 联赛行：常驻固定头（收起时保留）。
