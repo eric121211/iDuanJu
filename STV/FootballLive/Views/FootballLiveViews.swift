@@ -2214,8 +2214,11 @@ struct FootballMatchDetailView: View {
             }
         }
         // 方案A轮次：以参赛队同联赛赛程推导（6h 内存缓存），首页卡片不请求。
-        .task(id: "football-round:\(currentMatch.providerEventID):\(scenePhase == .active)") {
-            guard scenePhase == .active, roundLabel == nil, let slug = currentMatch.leagueSlug else { return }
+        .task(id: "football-round:\(currentMatch.providerEventID):\(scenePhase == .active):\(shouldStopFinishedDetailRefresh)") {
+            guard scenePhase == .active,
+                  !shouldStopFinishedDetailRefresh,
+                  roundLabel == nil,
+                  let slug = currentMatch.leagueSlug else { return }
             roundLabel = await ESPNFootballExtras.roundLabel(
                 leagueSlug: slug, teamID: currentMatch.homeTeam.id, eventID: currentMatch.providerEventID
             )
