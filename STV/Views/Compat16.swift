@@ -98,6 +98,37 @@ extension View {
         }
     }
 
+    /// 连续滚动偏移（iOS 16+），使用独立坐标空间，可与 `compatOnScrolled` 同时叠加。
+    /// 内容视图需额外应用 `compatScrollYContent()`。
+    @ViewBuilder
+    func compatOnScrollYContinuous(action: @escaping (CGFloat) -> Void) -> some View {
+        if #available(iOS 18.0, *) {
+            self.onScrollGeometryChange(for: CGFloat.self) {
+                $0.contentOffset.y + $0.contentInsets.top
+            } action: { _, y in action(y) }
+        } else {
+            self.modifier(CompatScrollYContinuous(action: action))
+        }
+    }
+
+    /// Put on the content inside a ScrollView that uses `compatOnScrollYContinuous`.
+    @ViewBuilder
+    func compatScrollYContent() -> some View {
+        if #available(iOS 18.0, *) {
+            self
+        } else {
+            self.background(alignment: .top) {
+                GeometryReader { g in
+                    Color.clear.preference(
+                        key: CompatScrollYKey.self,
+                        value: g.frame(in: .named(CompatScrollYContinuous.space)).minY
+                    )
+                }
+                .frame(height: 0)
+            }
+        }
+    }
+
     /// iOS 16.4+ `.scrollBounceBehavior(.basedOnSize)` with iOS 16.0-16.3 fallback.
     @ViewBuilder
     func compatScrollBounceBasedOnSize(axes: Axis.Set = [.vertical]) -> some View {
@@ -172,6 +203,27 @@ extension View {
 }
 
 private struct CompatScrollKey: PreferenceKey {
+    static var defaultValue: CGFloat? { nil }
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = value ?? nextValue() }
+}
+
+/// iOS 16–17 continuous scroll offset in its own coordinate space.
+private struct CompatScrollYContinuous: ViewModifier {
+    static let space = "compat.scroll.y"
+    let action: (CGFloat) -> Void
+    @State private var rest: CGFloat?
+    func body(content: Content) -> some View {
+        content
+            .coordinateSpace(name: Self.space)
+            .onPreferenceChange(CompatScrollYKey.self) { y in
+                guard let y else { return }
+                guard let rest else { self.rest = y; return }
+                action(rest - y)
+            }
+    }
+}
+
+private struct CompatScrollYKey: PreferenceKey {
     static var defaultValue: CGFloat? { nil }
     static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = value ?? nextValue() }
 }

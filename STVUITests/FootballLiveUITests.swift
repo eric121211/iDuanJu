@@ -6,7 +6,7 @@ final class FootballLiveUITests: XCTestCase {
         app.launchArguments.append("-football-ui-test-fixture")
         app.launch()
 
-        let footballTab = app.buttons["tab.4"]
+        let footballTab = app.buttons["tab.7"]
         XCTAssertTrue(footballTab.waitForExistence(timeout: 8))
         footballTab.tap()
 
@@ -39,29 +39,30 @@ final class FootballLiveUITests: XCTestCase {
                        "上滑后状态筛选应随列表滚出视口")
         XCTAssertFalse(dateSelector.isHittable,
                        "上滑后日期选择栏应随列表滚出视口")
-        XCTAssertFalse(app.buttons["tab.4"].waitForExistence(timeout: 2),
+        XCTAssertFalse(app.buttons["tab.7"].waitForExistence(timeout: 2),
                        "首页上滑时底部悬浮导航栏应同步隐藏")
         homeScroll.swipeDown()
         XCTAssertTrue(statusFilters.isHittable,
                       "滚回顶部后状态筛选与日期栏重新可见")
-        XCTAssertTrue(app.buttons["tab.4"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.buttons["tab.7"].waitForExistence(timeout: 3),
                       "首页下滑时底部导航栏应恢复")
 
         // Existing root tabs remain present and retain their original indices.
         XCTAssertTrue(app.buttons["tab.0"].exists)
-        XCTAssertTrue(app.buttons["tab.1"].exists)
         XCTAssertTrue(app.buttons["tab.2"].exists)
+        XCTAssertTrue(app.buttons["tab.7"].exists)
         XCTAssertTrue(app.buttons["tab.3"].exists)
-        XCTAssertTrue(app.buttons["tab.4"].exists)
-        XCTAssertLessThan(app.buttons["tab.4"].frame.midX, app.buttons["tab.3"].frame.midX,
-                          "赛事入口应位于我的前面")
+        XCTAssertTrue(app.buttons["tab.6"].exists)
+        XCTAssertTrue(app.buttons["tab.4"].exists, "我的仍保留原 id 4")
+        XCTAssertLessThan(app.buttons["tab.7"].frame.midX, app.buttons["tab.3"].frame.midX,
+                          "赛事入口应位于音乐前面")
 
         // A pushed match detail must hide the custom root tab bar, then restore it on pop.
         firstMatch.tap()
             XCTAssertTrue(app.buttons["football.detail.back"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.staticTexts["football.detail.navigationTitle"].waitForExistence(timeout: 5),
                           "详情页顶部应显示当前联赛标题")
-            XCTAssertFalse(app.buttons["tab.4"].exists,
+            XCTAssertFalse(app.buttons["tab.7"].exists,
                            "比赛详情页不应显示底部根导航栏")
 
             // The compact scoreboard is pinned below the custom detail header after scrolling.
@@ -76,7 +77,7 @@ final class FootballLiveUITests: XCTestCase {
                            "下滑回到顶部后应恢复完整比分卡片并隐藏精简卡片")
 
             app.buttons["football.detail.back"].tap()
-        XCTAssertTrue(app.buttons["tab.4"].waitForExistence(timeout: 5),
+        XCTAssertTrue(app.buttons["tab.7"].waitForExistence(timeout: 5),
                       "返回赛事列表后应恢复底部导航栏")
     }
 }

@@ -755,7 +755,7 @@ struct FootballLiveHomeView: View {
                 guard let day = dateForScrub(at: value.location.x) else { return }
                 let start = Calendar.current.startOfDay(for: day)
                 if start != selectedDate {
-                    withAnimation(.snappy(duration: 0.14)) { selectedDate = start }
+                    withAnimation(.spring(response: 0.14, dampingFraction: 0.85)) { selectedDate = start }
                 }
             }
             .onEnded { _ in
@@ -2481,7 +2481,7 @@ struct FootballMatchDetailView: View {
         guard let index = tabs.firstIndex(of: detailActiveTab) else { return }
         let next = min(max(index + offset, 0), tabs.count - 1)
         guard next != index else { return }
-        withAnimation(.snappy(duration: 0.2)) {
+        withAnimation(.spring(response: 0.2, dampingFraction: 0.85)) {
             selectedDetailTab = tabs[next]
         }
     }
@@ -2491,7 +2491,7 @@ struct FootballMatchDetailView: View {
             HStack(spacing: 24) {
                 ForEach(tabs, id: \.self) { tab in
                     Button {
-                        withAnimation(.snappy(duration: 0.2)) {
+                        withAnimation(.spring(response: 0.2, dampingFraction: 0.85)) {
                             selectedDetailTab = tab
                         }
                     } label: {

@@ -802,7 +802,7 @@ struct PlayerScreen: View {
                 HStack(spacing: 12) {
                     PlayerIconButton(symbol: "chevron.left", label: "返回") { exitPlayer() }
                     footballPlayerContext
-                    Spacer(minLength: 4)
+                    Spacer(minLength: footballMatch == nil ? nil : 4)
                     PlayerIconCluster {
                         PlayerClusterIcon(symbol: "pip.enter", label: "画中画") { co.togglePiP() }
                             .disabled(!co.pipPossible).opacity(co.pipPossible ? 1 : 0.5)

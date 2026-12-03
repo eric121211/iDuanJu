@@ -643,15 +643,17 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
 
     @discardableResult
     func handlePiPRestoreUI(matchesController: Bool = true) -> Bool {
-        // Ignore stale callbacks from a controller that no longer owns this session.
-        // A rejected restore must not leave the active coordinator stuck in restoring state.
-        guard matchesController else { return false }
         restoringPiP = true
         pipActive = false
         // A module may restore its own navigation route. Other players leave this nil and
         // retain the original observer-based restoration behavior unchanged.
-        if let onPiPRestoreUI { return onPiPRestoreUI() }
-        return observer != nil
+        if let onPiPRestoreUI {
+            // Ignore stale callbacks from a controller that no longer owns this session.
+            // A rejected restore must not leave the active coordinator stuck in restoring state.
+            guard matchesController else { return false }
+            return onPiPRestoreUI()
+        }
+        return matchesController && observer != nil
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
