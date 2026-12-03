@@ -375,20 +375,41 @@ struct FootballLiveHomeView: View {
     private var homeFixedHeader: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
-                Image(systemName: "soccerball")
-                    .font(.system(size: 23, weight: .semibold))
-                    .foregroundStyle(STVTheme.accent)
-                    // 仅用户主动刷新/重试时旋转（步进角度+线性动画链，不用 repeatForever，
-                    // 规避其被状态打断后残留旋转的问题）；后台轮询不点亮图标。
-                    .rotationEffect(.degrees(ballSpinAngle))
-                    .animation(.linear(duration: 0.225), value: ballSpinAngle)
-                    .task(id: store.isUserLoading) {
-                        guard store.isUserLoading else { return }
-                        while !Task.isCancelled, store.isUserLoading {
-                            ballSpinAngle += 90
-                            try? await Task.sleep(nanoseconds: 225_000_000)
-                        }
+                // 足球图标兼作手动刷新入口：列表内容不足一屏时下拉刷新不可用（滚动容器已禁回弹），
+                // 点击图标始终可以强制刷新；仅用户主动刷新/重试期间旋转。
+                Button {
+                    // 刷新进行中忽略重复点击（不用 .disabled，避免图标被置灰）。
+                    guard !store.isUserLoading else { return }
+                    Task {
+                        await store.load(
+                            leagueSlugs: selectedSlugs, date: queryDate,
+                            forceRefresh: true, userInitiated: true
+                        )
                     }
+                } label: {
+                    Image(systemName: "soccerball")
+                        .font(.system(size: 23, weight: .semibold))
+                        .foregroundStyle(STVTheme.accent)
+                        .rotationEffect(.degrees(ballSpinAngle))
+                        .animation(.linear(duration: 0.225), value: ballSpinAngle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("刷新赛事")
+                .accessibilityIdentifier("football.home.refreshButton")
+                .task(id: store.isUserLoading) {
+                    guard store.isUserLoading else {
+                        // 结束旋转时补完当前整圈：直接停会留在 90/180/270，
+                        // 让图标一直歪着显示。
+                        if ballSpinAngle.truncatingRemainder(dividingBy: 360) != 0 {
+                            ballSpinAngle = (ballSpinAngle / 360).rounded(.up) * 360
+                        }
+                        return
+                    }
+                    while !Task.isCancelled, store.isUserLoading {
+                        ballSpinAngle += 90
+                        try? await Task.sleep(nanoseconds: 225_000_000)
+                    }
+                }
                 VStack(alignment: .leading, spacing: 1) {
                     Text("赛事中心")
                         .font(.system(size: 25, weight: .bold, design: .rounded))
@@ -594,6 +615,8 @@ struct FootballLiveHomeView: View {
             }
             .accessibilityIdentifier("football.home.scrollView")
             .coordinateSpace(name: "football.home.scroll")
+            // 内容不足一屏时禁止上滑回弹（iOS 27 真机上短内容会一直弹）。
+            // 代价是该情形下下拉刷新不可用，刷新入口由标题行的足球图标承担。
             .compatScrollBounceBasedOnSize()
             .onPreferenceChange(FootballHomeRowFrameKey.self) { swipeExclusionRows = $0 }
             // 横向滑动：滑切日期（排除联赛/分类/日期条三行）+ 卡片误触屏蔽。
@@ -2004,6 +2027,7 @@ struct FootballMatchDetailView: View {
             }
             .accessibilityIdentifier("football.detail.scrollView")
             // 内容不足一屏时禁止上滑回弹（iOS 27 真机上短内容会一直弹，比分卡跟着抖）。
+            // 代价是该情形下下拉刷新不可用，刷新入口由 Tab 条右侧的常驻按钮承担。
             .compatScrollBounceBasedOnSize()
             // 比分卡缩放完全由滚动位置驱动：上滑连续收缩、下滑连续展开，视觉跟手无独立动画竞争。
             // （恢复 feature/live-match-score-card 的原始实现：阈值 0.6，收起锁存，仅顶部下拉展开。）
@@ -2666,10 +2690,28 @@ struct FootballMatchDetailView: View {
                     .accessibilityAddTraits(tab == active ? .isSelected : [])
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.leading, 16)
+            // 尾部留出右侧常驻刷新按钮的位置，避免最后一个 Tab 滚到按钮下方。
+            .padding(.trailing, 50)
             .frame(height: detailTabBarHeight)
         }
         .accessibilityIdentifier("football.detailTabs")
+        .overlay(alignment: .trailing) {
+            // 内容不足一屏时下拉刷新不可用（滚动容器已禁回弹），保留一个常驻刷新入口。
+            Button {
+                Task { await refreshCurrentTab() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(STVTheme.secondary)
+                    .frame(width: 30, height: 30)
+                    .background(STVTheme.bg.opacity(0.9), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, 12)
+            .accessibilityLabel("刷新当前页")
+            .accessibilityIdentifier("football.detail.refreshButton")
+        }
     }
 
     private func emptyDetailCard(_ title: String, subtitle: String) -> some View {
@@ -4083,9 +4125,6 @@ private final class FootballPiPSessionOwner {
     }
 }
 
-/// 详情页吸顶头内的 16:9 直播播放器：复用全局播放内核，支持暂停、静音、全屏与关闭。
-/// 全屏使用同一个播放内核，退出全屏/返回后继续在详情页内播放，不会重新加载。
-@MainActor
 /// 内嵌直播播放器的加载/错误状态层（复用短剧播放器语义：readyIndex=未就绪，errors=失败文案）。
 /// 加载层不拦截触摸（仍可呼出播控）；错误层接管触摸，仅重试可点。
 private struct FootballPlayerStatusOverlay: View {
@@ -4140,6 +4179,9 @@ private struct FootballPlayerStatusOverlay: View {
     }
 }
 
+/// 详情页吸顶头内的 16:9 直播播放器：复用全局播放内核，支持暂停、静音、全屏与关闭。
+/// 全屏使用同一个播放内核，退出全屏/返回后继续在详情页内播放，不会重新加载。
+@MainActor
 private struct FootballInlineLivePlayer: View {
     let match: FootballLiveMatch
     let source: FootballLivePluginBridge.Source
