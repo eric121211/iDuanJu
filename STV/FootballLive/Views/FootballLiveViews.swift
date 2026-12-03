@@ -1801,6 +1801,8 @@ struct FootballMatchDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var pluginStore = PluginStore.shared
     @State private var liveProviderSources: [FootballLivePluginBridge.Source] = []
+    /// 线路列表最近一次成功刷新时间：线路区显示"更新于 HH:mm"，与失败/重试提示形成刷新闭环。
+    @State private var lastSourcesUpdatedAt: Date?
     @State private var liveSourceLoading = false
     @State private var liveSourceRequestID: UUID?
     /// 当前线路加载任务；刷新、切换页面或离场时显式取消，避免旧 Provider 请求继续占用资源。
@@ -2072,11 +2074,32 @@ struct FootballMatchDetailView: View {
 
             if !effectiveLiveSources.isEmpty {
                 liveProviderGroups
-                if let liveSourceError {
-                    Text(liveSourceError)
+                if !liveSourceLoading, let lastUpdated = lastSourcesUpdatedAt {
+                    Text("线路更新于 \(lastUpdated.formatted(date: .omitted, time: .shortened))")
                         .font(.caption2)
                         .foregroundStyle(STVTheme.tertiary)
+                        .padding(.bottom, 6)
+                }
+                if let liveSourceError {
+                    Button {
+                        Task { await loadLiveSources(force: true, manual: true) }
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(liveSourceError)
+                                .font(.caption2)
+                                .foregroundStyle(STVTheme.tertiary)
+                                .multilineTextAlignment(.leading)
+                            Text("重试")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(STVTheme.accent)
+                        }
                         .padding(.bottom, 15)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("football.liveSource.retry")
                 }
             } else if liveSourceAvailability == .postMatchExpired {
                 liveEmptyState(
@@ -2230,6 +2253,15 @@ struct FootballMatchDetailView: View {
                                 Text(isActive ? "正在内嵌播放" : "点击直接播放")
                                     .font(.system(size: 11, weight: isActive ? .semibold : .regular))
                                     .foregroundStyle(isActive ? STVTheme.accent : STVTheme.tertiary)
+                                if !isActive,
+                                   let status = FootballLiveLineStatusStore.shared.status(
+                                       eventID: currentMatch.providerEventID,
+                                       lineID: line.name.isEmpty ? line.id : line.name
+                                   ) {
+                                    Text(status.rawValue)
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(status == .failed ? Color.red.opacity(0.85) : STVTheme.tertiary)
+                                }
                             }
                         }
                         Spacer(minLength: 6)
@@ -2264,6 +2296,12 @@ struct FootballMatchDetailView: View {
         guard !didSwipeDetailTab,
               ![.finished, .cancelled, .postponed].contains(currentMatch.state) else { return }
         guard !line.episodes.isEmpty else { return }
+        // 线路状态 v1：点击即标记解析中，后续由播放器回调回填可用/播放中/异常。
+        FootballLiveLineStatusStore.shared.set(
+            .resolving,
+            eventID: currentMatch.providerEventID,
+            lineID: line.name.isEmpty ? line.id : line.name
+        )
         PlayLinePrefs.set(line.id, for: source.series)
         Catalog.primeDetail(source.detail, for: source.series)
         withAnimation(DS.select) {
@@ -2565,21 +2603,43 @@ struct FootballMatchDetailView: View {
             }
         }
 
-        let result = await FootballLiveProviderHub.fetchSources(for: currentMatch, forceRefresh: force || manual) { source in
-            guard liveSourceRequestID == requestID else { return }
-            if let index = liveProviderSources.firstIndex(where: { $0.pluginID == source.pluginID }) {
-                liveProviderSources[index] = source
-            } else {
-                liveProviderSources.append(source)
+        let result = try? await FootballLivePluginBridge.withTimeout(30) {
+            await FootballLiveProviderHub.fetchSources(for: currentMatch, forceRefresh: force || manual) { source in
+                guard liveSourceRequestID == requestID else { return }
+                if let index = liveProviderSources.firstIndex(where: { $0.pluginID == source.pluginID }) {
+                    liveProviderSources[index] = source
+                } else {
+                    liveProviderSources.append(source)
+                }
+                Catalog.primeDetail(source.detail, for: source.series)
+                lastSourcesUpdatedAt = Date()
             }
-            Catalog.primeDetail(source.detail, for: source.series)
         }
         guard !Task.isCancelled, liveSourceRequestID == requestID else { return }
-        liveProviderSources = result.sources
-        for source in result.sources {
-            Catalog.primeDetail(source.detail, for: source.series)
+        if let result {
+            // 全部 Provider 失败时保留已命中的线路（含流式命中的），不把旧线路清空。
+            if !result.sources.isEmpty {
+                liveProviderSources = result.sources
+                for source in result.sources {
+                    Catalog.primeDetail(source.detail, for: source.series)
+                }
+                lastSourcesUpdatedAt = Date()
+            }
+            if !result.sources.isEmpty {
+                liveSourceError = result.errors.isEmpty ? nil : result.errors.joined(separator: "；")
+            } else if !result.errors.isEmpty {
+                liveSourceError = liveProviderSources.isEmpty
+                    ? result.errors.joined(separator: "；")
+                    : "线路刷新失败，已保留当前线路：\(result.errors.joined(separator: "；"))"
+            } else if liveProviderSources.isEmpty {
+                liveSourceError = "该比赛暂无可播放的直播线路，稍后可重试"
+            }
+        } else {
+            // 总体超时：保留已流式命中的线路继续可播，仅提示可重试。
+            liveSourceError = liveProviderSources.isEmpty
+                ? "线路加载超时，请重试"
+                : "线路加载超时，已保留当前线路，可点击重试"
         }
-        liveSourceError = result.errors.isEmpty ? nil : result.errors.joined(separator: "；")
     }
 
     private func cancelLiveSourceRequest() {
@@ -4039,6 +4099,25 @@ private struct FootballInlineLivePlayer: View {
                 controlsVisible = true
             } else {
                 scheduleControlsHide()
+            }
+        }
+        // 线路状态 v1 回填：起播成功 → 播放中；出现播放失败 → 异常（与自愈阶梯并存，失败后自愈成功会再次置播放中）。
+        .compatOnChange(of: coordinator.readyIndex) { ready in
+            if ready != nil {
+                FootballLiveLineStatusStore.shared.set(
+                    .playing,
+                    eventID: match.providerEventID,
+                    lineID: line.name.isEmpty ? line.id : line.name
+                )
+            }
+        }
+        .compatOnChange(of: coordinator.errors) { errors in
+            if errors.values.contains(where: { !$0.isEmpty }) {
+                FootballLiveLineStatusStore.shared.set(
+                    .failed,
+                    eventID: match.providerEventID,
+                    lineID: line.name.isEmpty ? line.id : line.name
+                )
             }
         }
         .onDisappear {
