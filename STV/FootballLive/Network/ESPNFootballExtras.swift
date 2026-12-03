@@ -218,7 +218,8 @@ enum ESPNFootballExtras {
 
     /// 方案A轮次：该队同联赛赛程按开球时间排序后，本场所在位置即轮次（每轮一队一场）。
     static func roundLabel(leagueSlug: String, teamID: String, eventID: String) async -> String? {
-        guard let matches = try? await teamSchedule(leagueSlug: leagueSlug, teamID: teamID) else { return nil }
+        // 轮次只按入口联赛计算，不能把欧冠/杯赛场次混入联赛轮次序号。
+        guard let matches = try? await legacyTeamSchedule(leagueSlug: leagueSlug, teamID: teamID) else { return nil }
         return roundLabel(from: matches, eventID: eventID)
     }
 
@@ -383,7 +384,10 @@ enum ESPNFootballExtrasMapper {
             let eventCompetitionName = [event.season?.name, competition.name]
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .first { !$0.isEmpty }
-            let competitionName = eventCompetitionName ?? fallbackLeagueName
+            let competitionName = FootballLeagueOption.localizedName(
+                for: event.season?.slug,
+                fallback: eventCompetitionName ?? fallbackLeagueName
+            )
             let competitionID = event.season?.id ?? event.season?.slug ?? competition.id ?? leagueSlug
             return FootballLiveMatch(
                 id: "espn:\(eventID)", providerID: "espn", providerEventID: eventID,
@@ -392,6 +396,7 @@ enum ESPNFootballExtrasMapper {
                     id: competitionID, name: competitionName,
                     abbreviation: nil, logoURL: nil, seasonYear: event.season?.year
                 ),
+                competitionDisplayName: eventCompetitionName == nil ? nil : competitionName,
                 kickoffAt: FootballLiveDateParser.parse(event.date),
                 homeTeam: makeTeam(homeTeamDTO), awayTeam: makeTeam(awayTeamDTO),
                 homeScore: homeScore, awayScore: awayScore,
