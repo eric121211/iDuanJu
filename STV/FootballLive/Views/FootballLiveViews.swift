@@ -2182,15 +2182,15 @@ struct FootballMatchDetailView: View {
                 inlineSource = restored.source
             }
         }
-        // 线路被刷新后若当前内嵌线路已不存在（或比赛已完赛），关闭播放器，避免残留无效播放。
+        // 线路刷新后若当前内嵌线路确实已不存在，则关闭播放器；
+        // 比赛完赛时不因线路列表变化而中断正在播放的直播。
         .compatOnChange(of: liveLineSignature) { _ in
-            guard let line = inlineLine, let source = inlineSource else { return }
+            guard currentMatch.state != .finished,
+                  let line = inlineLine,
+                  let source = inlineSource else { return }
             if !liveLineSignature.contains("\(source.pluginID)#\(line.id)") {
                 closeInlinePlayer()
             }
-        }
-        .compatOnChange(of: currentMatch.state) { state in
-            if state == .finished { closeInlinePlayer() }
         }
         .task(id: "\(currentMatch.id):\(currentMatch.displayState().rawValue):\(scenePhase == .active)") {
             async let initialDetail: Void = loadDetail(force: false)
