@@ -16,6 +16,74 @@ final class FootballLiveStoreTests: XCTestCase {
         )
     }
 
+    func testIncompleteScoreboardBatchPreservesLastKnownScoreAndClock() {
+        var current = makeMatch("fixture", state: .live)
+        current.homeScore = 2
+        current.awayScore = 1
+        current.periodNumber = 2
+        current.period = .secondHalf
+        current.elapsedSeconds = 2_700
+        current.displayClock = "45′"
+        current.rawStatus = "In Progress"
+
+        var incoming = makeMatch("fixture", state: .live)
+        incoming.homeScore = nil
+        incoming.awayScore = nil
+        incoming.periodNumber = nil
+        incoming.period = .unknown
+        incoming.elapsedSeconds = nil
+        incoming.displayClock = nil
+        incoming.rawStatus = nil
+
+        let merged = current.mergingScoreboardUpdate(incoming)
+
+        XCTAssertEqual(merged.homeScore, 2)
+        XCTAssertEqual(merged.awayScore, 1)
+        XCTAssertEqual(merged.periodNumber, 2)
+        XCTAssertEqual(merged.period, .secondHalf)
+        XCTAssertEqual(merged.elapsedSeconds, 2_700)
+        XCTAssertEqual(merged.displayClock, "45′")
+        XCTAssertEqual(merged.rawStatus, "In Progress")
+    }
+
+    func testUnknownSingleSnapshotCannotEraseKnownScoreboardState() {
+        var current = makeMatch("fixture", state: .live)
+        current.homeScore = 3
+        current.awayScore = 2
+        current.periodNumber = 2
+        current.period = .secondHalf
+        current.elapsedSeconds = 3_000
+        current.displayClock = "50′"
+        current.rawStatus = "In Progress"
+
+        let snapshot = FootballLiveMatchSnapshot(
+            providerEventID: "fixture",
+            kickoffAt: nil,
+            homeScore: nil,
+            awayScore: nil,
+            state: .unknown,
+            periodNumber: nil,
+            period: .unknown,
+            elapsedSeconds: nil,
+            displayClock: nil,
+            venueName: nil,
+            venueCity: nil,
+            rawStatus: nil,
+            receivedAt: Date()
+        )
+
+        let merged = current.applying(snapshot)
+
+        XCTAssertEqual(merged.state, .live)
+        XCTAssertEqual(merged.homeScore, 3)
+        XCTAssertEqual(merged.awayScore, 2)
+        XCTAssertEqual(merged.periodNumber, 2)
+        XCTAssertEqual(merged.period, .secondHalf)
+        XCTAssertEqual(merged.elapsedSeconds, 3_000)
+        XCTAssertEqual(merged.displayClock, "50′")
+        XCTAssertEqual(merged.rawStatus, "In Progress")
+    }
+
     @MainActor
     func testOlderFullScoreboardCannotOverwriteNewerSingleFixtureRefresh() {
         var stale = makeMatch("fixture", state: .scheduled)
