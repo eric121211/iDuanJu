@@ -182,7 +182,8 @@ enum ESPNFootballExtras {
 // MARK: - Mapper
 
 enum ESPNFootballExtrasMapper {
-    static func mapStandings(_ payload: ESPNFootballExtras.WebStandings) -> [ESPNFootballExtras.FootballStandingRow] {
+    // 参数为 fileprivate DTO，方法访问级别必须同步收紧为 fileprivate。
+    fileprivate static func mapStandings(_ payload: ESPNFootballExtras.WebStandings) -> [ESPNFootballExtras.FootballStandingRow] {
         let entries = (payload.children ?? []).compactMap { $0.standings?.entries }.flatMap { $0 }
         return entries.enumerated().compactMap { offset, entry in
             guard let id = entry.team?.id, !id.isEmpty else { return nil }
@@ -207,7 +208,7 @@ enum ESPNFootballExtrasMapper {
         }
     }
 
-    static func mapSchedule(_ payload: ESPNFootballExtras.TeamSchedule, leagueSlug: String) -> [FootballLiveMatch] {
+    fileprivate static func mapSchedule(_ payload: ESPNFootballExtras.TeamSchedule, leagueSlug: String) -> [FootballLiveMatch] {
         let receivedAt = Date()
         return (payload.events ?? []).compactMap { event in
             guard let eventID = event.id,
