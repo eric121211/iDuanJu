@@ -1979,8 +1979,10 @@ struct FootballMatchDetailView: View {
     @State private var selectedDetailTab: FootballDetailTab = .overview
     /// 0 = 比分卡完全展开，1 = 完全收缩为紧凑条；视觉随滚动连续变化，布局高度两档切换。
     @State private var headerProgress: CGFloat = 0
-    /// 比分卡布局两档状态：上滑过阈值收起并锁存（回弹不会抖动），仅在顶部继续下拉才展开。
+    /// 比分卡布局两档状态：长内容滚动或播放器打开时收缩；仅在顶部主动下拉才展开。
     @State private var headerLayoutCollapsed = false
+    /// 最近一次详情滚动偏移；短内容没有可滚动距离时，用于确认下拉手势发生在顶部。
+    @State private var detailScrollOffsetY: CGFloat = 0
     /// 点击线路后在吸顶头下方内嵌播放的线路；非空即展开 16:9 播放器。
     @State private var inlineLine: HGPlayLine?
     /// 当前内嵌线路所属的 Provider；与线路一起决定播放内核与选中态。
@@ -2010,6 +2012,8 @@ struct FootballMatchDetailView: View {
         let restored = FootballPiPSessionOwner.shared.selection(for: match.id)
         _inlineLine = State(initialValue: restored?.line)
         _inlineSource = State(initialValue: restored?.source)
+        _headerProgress = State(initialValue: restored?.line == nil ? 0 : 1)
+        _headerLayoutCollapsed = State(initialValue: restored?.line != nil)
     }
 
     private var currentMatch: FootballLiveMatch { store.match(id: match.id) ?? match }
@@ -2027,7 +2031,7 @@ struct FootballMatchDetailView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         Color.clear
-                            .frame(height: 0)
+                            .frame(height: 1)
                             .id("football.detail.contentTop")
                         matchDataPanel
                             .padding(.bottom, 28)
@@ -2038,6 +2042,7 @@ struct FootballMatchDetailView: View {
                 // 滚动进度直接跟手；阈值状态只负责锁定两档布局，不给每帧滚动叠加动画。
                 .compatOnScrollYContinuous { y in
                     guard y.isFinite else { return }
+                    detailScrollOffsetY = y
                     let p = min(max(y / 110, 0), 1)
                     if abs(p - headerProgress) > 0.001 { headerProgress = p }
                     if !headerLayoutCollapsed, p > 0.6 {
@@ -2065,13 +2070,18 @@ struct FootballMatchDetailView: View {
                                 }
                                 return
                             }
-                            // 短内容没有足够滚动距离时，允许明确的上滑手势收缩比分卡。
-                            // 长内容通常已由滚动阈值完成收缩；此分支只是短内容的兜底。
+                            // 短内容没有滚动距离时，ScrollView 不一定产生负向偏移；
+                            // 仅当比分卡已收缩、播放器已关闭且滚动位置在顶部，主动下拉才恢复。
+                            // 长内容在列表中段下拉仍交给 ScrollView，不会误展开比分卡。
                             if inlineLine == nil,
-                               vertical < -90,
-                               abs(vertical) > abs(horizontal) * 2.0 {
-                                headerProgress = 1
-                                headerLayoutCollapsed = true
+                               headerLayoutCollapsed,
+                               detailScrollOffsetY <= 2,
+                               vertical > 65,
+                               vertical > abs(horizontal) * 2.0 {
+                                withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
+                                    headerProgress = 0
+                                    headerLayoutCollapsed = false
+                                }
                             }
                         }
                 )
@@ -2512,7 +2522,7 @@ struct FootballMatchDetailView: View {
 
     private func closeInlinePlayer() {
         guard inlineLine != nil || inlineSource != nil else { return }
-        withAnimation(DS.select) {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
             inlineLine = nil
             inlineSource = nil
         }
