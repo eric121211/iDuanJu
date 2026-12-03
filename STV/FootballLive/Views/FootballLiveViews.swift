@@ -167,8 +167,8 @@ private struct FootballLivePulseDot: View {
         Circle()
             .fill(Color.red)
             .frame(width: size, height: size)
+            // 固定布局尺寸，只闪烁透明度，避免缩放造成红点视觉位置左右漂移。
             .opacity(isPulsing ? 0.38 : 1)
-            .scaleEffect(isPulsing ? 0.82 : 1.12)
             .animation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true), value: isPulsing)
             .onAppear { isPulsing = true }
             .accessibilityHidden(true)
