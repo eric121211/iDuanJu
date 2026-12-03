@@ -200,10 +200,16 @@ enum ESPNFootballDetailMapper {
         var teamMap: [String: FootballLiveTeamDetail] = [:]
         for item in dto.boxscore?.teams ?? [] {
             guard let teamID = item.team?.id else { continue }
-            let stats = (item.statistics ?? []).compactMap { stat -> FootballLiveStatistic? in
+            var stats = (item.statistics ?? []).compactMap { stat -> FootballLiveStatistic? in
                 guard let name = stat.displayName ?? stat.name ?? stat.label,
                       let value = stat.displayValue else { return nil }
                 return FootballLiveStatistic(name: name, abbreviation: stat.abbreviation, displayValue: value)
+            }
+            // ESPN 无射偏字段：由总射门 − 射正合成（未射正口径），供统计页「射偏」白名单展示。
+            let total = stats.first { FootballTeamNameMap.normalize($0.name) == "totalshots" }?.displayValue.flatMap { Int($0) }
+            let onTarget = stats.first { FootballTeamNameMap.normalize($0.name) == "shotsontarget" }?.displayValue.flatMap { Int($0) }
+            if let total, let onTarget, total >= onTarget {
+                stats.append(FootballLiveStatistic(name: "shotsOffTarget", abbreviation: nil, displayValue: String(total - onTarget)))
             }
             teamMap[teamID] = FootballLiveTeamDetail(teamID: teamID, statistics: stats)
         }

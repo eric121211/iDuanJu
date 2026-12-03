@@ -1123,7 +1123,7 @@ struct HomeView: View {
         let autoExpand = !q.isEmpty || channelFilter != "全部"
         let anyCollapsed = activeBuckets.contains { !expandedChannelBuckets.contains($0.rawValue) }
         let enabledFeatureCount = [
-            gate.showChannelsTab, gate.showMangaTab, gate.showNovelTab,
+            gate.showChannelsTab, gate.showMangaTab, gate.showFootballLiveTab, gate.showNovelTab,
             gate.showMusicTab, gate.showTVBoxTab, gate.enableCMS,
         ].filter { $0 }.count
         let multiSubBuiltins = visibleItems.filter { $0.subs.count > 1 && matches($0) }
@@ -1510,7 +1510,7 @@ struct HomeView: View {
                                     Text("功能频道与导航开关")
                                         .font(.system(size: 15, weight: .bold))
                                         .foregroundStyle(STVTheme.text)
-                                    Text("\(enabledFeatureCount)/6")
+                                    Text("\(enabledFeatureCount)/7")
                                         .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                                         .foregroundStyle(STVTheme.secondary)
                                         .padding(.horizontal, 7).padding(.vertical, 2)
@@ -1532,6 +1532,7 @@ struct HomeView: View {
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], spacing: 8) {
                                     homeFeatureChip("频道", on: gate.showChannelsTab) { gate.setShowChannelsTab(!gate.showChannelsTab) }
                                     homeFeatureChip("漫画", on: gate.showMangaTab) { gate.setShowMangaTab(!gate.showMangaTab) }
+                                    homeFeatureChip("赛事", on: gate.showFootballLiveTab) { gate.setShowFootballLiveTab(!gate.showFootballLiveTab) }
                                     homeFeatureChip("底部小说", on: gate.showNovelTab) { gate.setShowNovelTab(!gate.showNovelTab) }
                                     homeFeatureChip("底部音乐", on: gate.showMusicTab) { gate.setShowMusicTab(!gate.showMusicTab) }
                                     homeFeatureChip("底部 TVBox", on: gate.showTVBoxTab) { gate.setShowTVBoxTab(!gate.showTVBoxTab) }

@@ -391,6 +391,48 @@ struct FootballLiveHomeView: View {
                 }
             }
             .accessibilityIdentifier("football.home.leagueFilters")
+
+            // 状态筛选 + 日期条固定在头部：下拉刷新时不再被拖动；刷新中在筛选行尾显示小转圈。
+            HStack(alignment: .center, spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        matchFilterChip(.all, count: dayMatches.count)
+                        matchFilterChip(.live, count: dayMatches.filter {
+                            [.live, .halftime, .extraTime, .penalties].contains($0.state)
+                        }.count)
+                        matchFilterChip(.upcoming, count: dayMatches.filter { $0.state == .scheduled }.count)
+                        matchFilterChip(.finished, count: dayMatches.filter { $0.state == .finished }.count)
+                    }
+                }
+                .accessibilityIdentifier("football.home.statusFilters")
+                if store.isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityIdentifier("football.home.refreshing")
+                }
+            }
+
+            HStack(spacing: 6) {
+                ForEach(-2...2, id: \.self) { offset in
+                    if let day = Calendar.current.date(byAdding: .day, value: offset, to: dateStripAnchor) {
+                        dateChip(day: day, offset: offset)
+                    }
+                }
+                FootballGlassIconButton(
+                    icon: "calendar",
+                    size: 44,
+                    label: "选择比赛日期",
+                    identifier: "football.home.dateButton",
+                    hint: "打开日历选择其他比赛日期"
+                ) {
+                    datePickerDraft = selectedDate
+                    isDatePickerPresented = true
+                }
+            }
+            .coordinateSpace(name: "football.dateStrip")
+            .onPreferenceChange(FootballDateChipFrameKey.self) { dateChipFrames = $0 }
+            .simultaneousGesture(dateStripScrubGesture)
+            .accessibilityIdentifier("football.home.dateSelector")
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -405,50 +447,11 @@ struct FootballLiveHomeView: View {
     }
 
     var body: some View {
-        // 与短剧首页同构：标题与联赛分类固定悬浮于顶部，内容从其下方穿过；
-        // 进行中筛选与日期栏随列表滚动，到顶时在头部下缘渐变带中融合。
+        // 与短剧首页同构：标题、联赛分类、状态筛选与日期栏固定悬浮于顶部（下拉刷新时不再被拖动），
+        // 内容区只承载赛事列表，从头部下缘渐变带中穿过。
         ZStack(alignment: .top) {
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                matchFilterChip(.all, count: dayMatches.count)
-                                matchFilterChip(.live, count: dayMatches.filter {
-                                    [.live, .halftime, .extraTime, .penalties].contains($0.state)
-                                }.count)
-                                matchFilterChip(.upcoming, count: dayMatches.filter { $0.state == .scheduled }.count)
-                                matchFilterChip(.finished, count: dayMatches.filter { $0.state == .finished }.count)
-                            }
-                        }
-                        .accessibilityIdentifier("football.home.statusFilters")
-
-                        HStack(spacing: 6) {
-                            ForEach(-2...2, id: \.self) { offset in
-                                if let day = Calendar.current.date(byAdding: .day, value: offset, to: dateStripAnchor) {
-                                    dateChip(day: day, offset: offset)
-                                }
-                            }
-                            FootballGlassIconButton(
-                                icon: "calendar",
-                                size: 44,
-                                label: "选择比赛日期",
-                                identifier: "football.home.dateButton",
-                                hint: "打开日历选择其他比赛日期"
-                            ) {
-                                datePickerDraft = selectedDate
-                                isDatePickerPresented = true
-                            }
-                        }
-                        .coordinateSpace(name: "football.dateStrip")
-                        .onPreferenceChange(FootballDateChipFrameKey.self) { dateChipFrames = $0 }
-                        .simultaneousGesture(dateStripScrubGesture)
-                        .accessibilityIdentifier("football.home.dateSelector")
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 10)
-
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .firstTextBaseline) {
                             Text("赛事列表").font(.system(size: 18, weight: .bold)).foregroundStyle(STVTheme.text)
@@ -3311,13 +3314,18 @@ struct FootballMatchDetailView: View {
     private static let retainedStatGroups: [(label: String, keys: Set<String>)] = [
         ("射正", ["shotsontarget"]),
         ("射偏", ["shotsofftarget", "shotsoffgoal"]),
+        ("总射门", ["totalshots"]),
         ("角球", ["corners", "woncorners"]),
         ("控球率", ["ballpossession", "possession", "possessionpct", "possessionpercentage"]),
         ("进攻", ["attacks"]),
         ("危险进攻", ["dangerousattacks"]),
+        ("犯规", ["foulscommitted"]),
+        ("越位", ["offsides"]),
         ("黄牌", ["yellowcards"]),
         ("红牌", ["redcards"]),
-        ("点球", ["penalties", "penaltykicks"])
+        ("点球", ["penaltykickshots", "penaltykickgoals", "penalties", "penaltykicks"]),
+        ("传球成功率", ["passpct"]),
+        ("扑救", ["saves"])
     ]
 
     private func statisticsSection(_ teams: [FootballLiveTeamDetail]) -> some View {
