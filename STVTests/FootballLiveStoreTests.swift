@@ -178,6 +178,45 @@ final class FootballLiveStoreTests: XCTestCase {
         XCTAssertEqual(FootballLiveScheduler.refreshInterval(for: [upcoming], now: now), 180)
     }
 
+    @MainActor
+    func testPollingDelayIsCappedToNextKickoff() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func scheduledIn(_ seconds: TimeInterval) -> FootballLiveMatch {
+            var value = makeMatch("scheduled", state: .scheduled)
+            value.kickoffAt = now.addingTimeInterval(seconds)
+            return value
+        }
+        // 开球还远：沿用基础间隔（未开始最长 180s），不提前拉快轮询。
+        XCTAssertEqual(
+            FootballLiveScheduler.delayCappedToNextKickoff(
+                in: [scheduledIn(2 * 60 * 60)], baseDelay: 180, now: now
+            ), 180
+        )
+        // 开球在 70s 后：休眠截断为开球 +10s，开球后立即纠正“未开始”卡片。
+        XCTAssertEqual(
+            FootballLiveScheduler.delayCappedToNextKickoff(
+                in: [scheduledIn(70)], baseDelay: 180, now: now
+            ), 80
+        )
+        // 开球就在眼前：至少再睡 10s，醒来时 ESPN 通常已给出直播状态。
+        XCTAssertEqual(
+            FootballLiveScheduler.delayCappedToNextKickoff(
+                in: [scheduledIn(3)], baseDelay: 180, now: now
+            ), 10
+        )
+        // 基础间隔更短时取更短者；无未开球赛程时原样返回。
+        XCTAssertEqual(
+            FootballLiveScheduler.delayCappedToNextKickoff(
+                in: [scheduledIn(70)], baseDelay: 30, now: now
+            ), 30
+        )
+        XCTAssertEqual(
+            FootballLiveScheduler.delayCappedToNextKickoff(
+                in: [makeMatch("live")], baseDelay: 20, now: now
+            ), 20
+        )
+    }
+
     func testPartialLeagueFailureDoesNotFailWholeScoreboard() async throws {
         struct PartialStub: FootballLiveScoreboardProviding {
             func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {

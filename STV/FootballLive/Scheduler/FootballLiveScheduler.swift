@@ -56,7 +56,11 @@ final class FootballLiveScheduler {
                 // 直播/未开始的赛程继续轮询以刷新比分与状态。
                 guard Self.needsPolling(store.matches) else { break }
                 // 上一次刷新失败时快速重试，避免首页长时间停留在旧的“未开始”快照。
-                let delay = store.isStale ? 30 : Self.refreshInterval(for: store.matches)
+                let base = store.isStale ? 30 : Self.refreshInterval(for: store.matches)
+                // 未开始时段轮询间隔最长 180s，而开球常发生在休眠途中；
+                // 把休眠截止到最近一场开球后约 10s，比分卡即可在开球后尽快切到直播态，
+                // 不必等完这轮最长 3 分钟的休眠才纠正状态与比分。
+                let delay = Self.delayCappedToNextKickoff(in: store.matches, baseDelay: base)
                 do {
                     try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 } catch { break }
@@ -96,5 +100,22 @@ final class FootballLiveScheduler {
         return matches.contains {
             [.live, .halftime, .extraTime, .penalties, .scheduled, .suspended, .unknown].contains($0.state)
         }
+    }
+
+    /// 把本轮休眠截止到最近一场未开球比赛的开球时刻 +10s。
+    /// 全部未开始时基础间隔最长 180s，开球恰好落在休眠途中时，比分卡会滞后到下一轮才纠正；
+    /// 截断后开球后 ~10s 内必有一次刷新把卡片切到直播态并带出比分。
+    static func delayCappedToNextKickoff(
+        in matches: [FootballLiveMatch],
+        baseDelay: TimeInterval,
+        now: Date = Date()
+    ) -> TimeInterval {
+        let nextKickoff = matches.compactMap { match -> TimeInterval? in
+            guard match.state == .scheduled, let kickoff = match.kickoffAt, kickoff > now else { return nil }
+            return kickoff.timeIntervalSince(now)
+        }.min()
+        guard let nextKickoff else { return baseDelay }
+        // 开球前 10s 以内时至少再睡 10s，保证醒来时 ESPN 已开出状态而非恰好踩在开球秒。
+        return min(baseDelay, max(10, nextKickoff + 10))
     }
 }
