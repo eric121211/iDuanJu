@@ -88,7 +88,7 @@ final class ESPNFootballService: Sendable {
         }
     }
 
-    func fetchMatchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetail {
+    func fetchMatchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetailPayload {
         guard ESPNFootballProvider.isValidLeagueSlug(leagueSlug),
               ESPNFootballProvider.isValidEventID(eventID) else {
             throw ESPNFootballProviderError.invalidEventID
@@ -97,5 +97,17 @@ final class ESPNFootballService: Sendable {
             throw ESPNFootballProviderError.invalidResponse
         }
         return try await detailProvider.fetchMatchDetail(leagueSlug: leagueSlug, eventID: eventID)
+    }
+
+    /// 单场刷新：只请求这一场的轻量接口，不经过整联赛 scoreboard。
+    func fetchMatchSnapshot(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchSnapshot {
+        guard ESPNFootballProvider.isValidLeagueSlug(leagueSlug),
+              ESPNFootballProvider.isValidEventID(eventID) else {
+            throw ESPNFootballProviderError.invalidEventID
+        }
+        guard let snapshotProvider = provider as? FootballLiveMatchSnapshotProviding else {
+            throw ESPNFootballProviderError.invalidResponse
+        }
+        return try await snapshotProvider.fetchMatchSnapshot(leagueSlug: leagueSlug, eventID: eventID)
     }
 }

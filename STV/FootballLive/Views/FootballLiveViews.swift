@@ -632,6 +632,9 @@ struct FootballLiveHomeView: View {
             )
             .refreshable {
                 await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true, userInitiated: true)
+                // 整批结果可能对个别已开球场次滞后，手动刷新时用真单场接口立即纠正，
+                // 避免“下拉刷新不起作用、只有重启 App 才恢复”的感知。
+                await store.refreshKickedOffButScheduled()
             }
 
             homeFixedHeader
@@ -1404,8 +1407,11 @@ private struct FootballMatchScoreHero: View {
     private var onSurfaceTertiary: Color { isLightSurface ? .secondary.opacity(0.85) : .white.opacity(0.68) }
     private var onSurfaceFaint: Color { isLightSurface ? .secondary.opacity(0.75) : .white.opacity(0.62) }
 
+    /// 展示态：开球已过但接口仍是“未开始”时按进行中展示，与首页分组/计数保持同一判定。
+    private var displayState: FootballLiveMatchState { match.displayState() }
+
     private var isLive: Bool {
-        [.live, .halftime, .extraTime, .penalties].contains(match.state)
+        [.live, .halftime, .extraTime, .penalties].contains(displayState)
     }
 
     private func redCardCount(for team: FootballLiveTeam) -> Int {
@@ -1435,7 +1441,7 @@ private struct FootballMatchScoreHero: View {
     }
 
     private var topStatus: String {
-        switch match.state {
+        switch displayState {
         case .live: "直播中"
         case .halftime: "中场"
         case .extraTime: "加时"
@@ -1445,7 +1451,7 @@ private struct FootballMatchScoreHero: View {
     }
 
     private var statusName: String {
-        switch match.state {
+        switch displayState {
         case .scheduled: "未开始"
         case .live: "进行中"
         case .halftime: "中场休息"
@@ -1520,7 +1526,7 @@ private struct FootballMatchScoreHero: View {
             HStack(alignment: .center, spacing: 8) {
                 team(match.homeTeam)
                 VStack(spacing: 8) {
-                    if match.state == .scheduled {
+                    if displayState == .scheduled {
                         Text("VS")
                             .font(.system(size: 25, weight: .bold, design: .rounded))
                             .foregroundStyle(onSurfaceSecondary)
@@ -2009,7 +2015,7 @@ struct FootballMatchDetailView: View {
     private var currentMatch: FootballLiveMatch { store.match(id: match.id) ?? match }
     private var detail: FootballLiveMatchDetail? { store.matchDetails[currentMatch.providerEventID] }
     private var isLiveMatch: Bool {
-        [.live, .halftime, .extraTime, .penalties].contains(currentMatch.state)
+        [.live, .halftime, .extraTime, .penalties].contains(currentMatch.displayState())
     }
 
     var body: some View {
@@ -2142,12 +2148,12 @@ struct FootballMatchDetailView: View {
         .compatOnChange(of: currentMatch.state) { state in
             if state == .finished { closeInlinePlayer() }
         }
-        .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(scenePhase == .active)") {
+        .task(id: "\(currentMatch.id):\(currentMatch.displayState().rawValue):\(scenePhase == .active)") {
             async let initialDetail: Void = loadDetail(force: false)
             async let initialMatch: Void = refreshCurrentMatch()
             _ = await (initialDetail, initialMatch)
             while !Task.isCancelled, scenePhase == .active,
-                  let interval = FootballLiveScheduler.detailRefreshInterval(for: currentMatch.state) {
+                  let interval = FootballLiveScheduler.detailRefreshInterval(for: currentMatch.displayState()) {
                 do {
                     try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
                 } catch {
@@ -2981,14 +2987,14 @@ struct FootballMatchDetailView: View {
     /// 紧凑比分条中央的比分与比赛时间；轮次/赛季跟随状态行显示。
     private var compactScore: some View {
         VStack(spacing: 2) {
-            Text(currentMatch.state == .scheduled
+            Text(currentMatch.displayState() == .scheduled
                  ? "VS"
                  : "\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
                 .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
                 .foregroundStyle(STVTheme.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
-            let secondary = [currentMatch.displayClock ?? statusName(currentMatch.state), roundLabel ?? currentMatch.seasonLabel]
+            let secondary = [currentMatch.displayClock ?? statusName(currentMatch.displayState()), roundLabel ?? currentMatch.seasonLabel]
                 .compactMap { $0 }
                 .joined(separator: " · ")
             Text(secondary)
@@ -3988,19 +3994,14 @@ struct FootballMatchDetailView: View {
     }
 
     /// 下拉刷新时一并刷新当前这一场：比分、状态、比赛时间都会同步到顶部比分卡。
-    /// 首页调度器刚刷新过整份比分时直接复用 store 数据，一次请求同时服务两个页面。
+    /// 是否复用首页刚刷新的整批结果由 store.refreshMatch 统一判断，避免两处各写一套规则。
     private func refreshCurrentMatch(force: Bool = false) async {
         guard let slug = currentMatch.leagueSlug else { return }
-        if !force,
-           store.match(id: currentMatch.id) != nil,
-           let receivedAt = store.lastReceivedAt,
-           Date().timeIntervalSince(receivedAt) < FootballLiveScheduler.sharedScoreboardFreshness {
-            return
-        }
         await store.refreshMatch(
             leagueSlug: slug,
             eventID: currentMatch.providerEventID,
-            date: currentMatch.kickoffAt
+            date: currentMatch.kickoffAt,
+            force: force
         )
     }
 }

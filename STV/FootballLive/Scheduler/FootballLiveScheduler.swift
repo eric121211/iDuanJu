@@ -90,12 +90,13 @@ final class FootballLiveScheduler {
     static let sharedScoreboardFreshness: TimeInterval = 30
 
     static func refreshInterval(for matches: [FootballLiveMatch], now: Date = Date()) -> TimeInterval {
-        if matches.contains(where: { [.extraTime, .penalties].contains($0.state) }) { return 10 }
-        if matches.contains(where: { $0.state == .live }) { return 20 }
-        if matches.contains(where: { $0.state == .halftime }) { return 45 }
-        // 已过开球时间但仍标记为未开始的比赛，缩短轮询间隔以便尽快纠正状态。
-        if matches.contains(where: { $0.state == .scheduled && ($0.kickoffAt.map { $0 < now } ?? false) }) { return 60 }
-        if matches.contains(where: { $0.state == .scheduled }) { return 180 }
+        // 轮询节奏按展示态判定：接口停在“未开始”但开球时间已过的比赛按进行中频率刷新，
+        // 避免被固定 180s 间隔拖住，比分卡迟迟切不到直播态。
+        let states = matches.map { $0.displayState(now: now) }
+        if states.contains(where: { [.extraTime, .penalties].contains($0) }) { return 10 }
+        if states.contains(.live) { return 20 }
+        if states.contains(.halftime) { return 45 }
+        if states.contains(.scheduled) { return 180 }
         return 600
     }
 
@@ -130,12 +131,21 @@ final class FootballLiveScheduler {
         baseDelay: TimeInterval,
         now: Date = Date()
     ) -> TimeInterval {
-        let nextKickoff = matches.compactMap { match -> TimeInterval? in
-            guard match.state == .scheduled, let kickoff = match.kickoffAt, kickoff > now else { return nil }
-            return kickoff.timeIntervalSince(now)
-        }.min()
-        guard let nextKickoff else { return baseDelay }
-        // 开球前 10s 以内时至少再睡 10s，保证醒来时 ESPN 已开出状态而非恰好踩在开球秒。
-        return min(baseDelay, max(10, nextKickoff + 10))
+        var cap = baseDelay
+        for match in matches where match.state == .scheduled {
+            guard let kickoff = match.kickoffAt else { continue }
+            if kickoff > now {
+                // 开球前 10s 以内时至少再睡 10s，保证醒来时 ESPN 已开出状态而非恰好踩在开球秒。
+                cap = min(cap, max(10, kickoff.timeIntervalSince(now) + 10))
+            } else {
+                // 刚过开球、展示态尚未切到进行中的窗口（开球后 2 分钟）：
+                // 在切换点醒来一次，配合单场接口把“未开始”卡片尽快纠正。
+                let untilDisplayLive = kickoff.addingTimeInterval(120).timeIntervalSince(now) + 5
+                if untilDisplayLive > 0 {
+                    cap = min(cap, max(10, untilDisplayLive))
+                }
+            }
+        }
+        return cap
     }
 }

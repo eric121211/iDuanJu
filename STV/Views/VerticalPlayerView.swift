@@ -391,13 +391,13 @@ struct PlayerScreen: View {
             await footballStore.loadDetail(leagueSlug: slug, eventID: eventID)
             var secondsSinceDetailRefresh = 0
             while !Task.isCancelled, scenePhase == .active {
-                let latestState = footballStore.match(id: initial.id)?.state ?? initial.state
+                let latestState = footballStore.match(id: initial.id)?.displayState() ?? initial.displayState()
                 if [.finished, .postponed, .cancelled].contains(latestState) { break }
                 do { try await Task.sleep(nanoseconds: 20_000_000_000) } catch { break }
                 guard !Task.isCancelled, scenePhase == .active else { break }
                 await footballStore.refreshMatch(leagueSlug: slug, eventID: eventID, date: date)
                 secondsSinceDetailRefresh += 20
-                let refreshedState = footballStore.match(id: initial.id)?.state ?? latestState
+                let refreshedState = footballStore.match(id: initial.id)?.displayState() ?? latestState
                 if let interval = FootballLiveScheduler.detailRefreshInterval(for: refreshedState), secondsSinceDetailRefresh >= Int(interval) {
                     await footballStore.loadDetail(leagueSlug: slug, eventID: eventID, forceRefresh: true)
                     secondsSinceDetailRefresh = 0

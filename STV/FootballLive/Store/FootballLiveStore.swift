@@ -156,36 +156,8 @@ final class FootballLiveStore: ObservableObject {
                 let fetched = try await service.fetchScoreboards(leagueSlugs: slugs, date: date)
                 try Task.checkCancellation()
                 guard let self, self.generation == requestGeneration, self.activeCacheKey == key else { return }
-                // A single-match refresh may have completed after this full request started.
-                // Keep those newer fixture values instead of rolling the home cards back.
-                let freshnessMerged = Self.preservingNewerFixtureUpdates(
-                    fetched,
-                    current: self.matches,
-                    revisionsAtRequestStart: matchRevisionsAtRequestStart,
-                    revisionsNow: self.matchUpdateRevisions
-                )
-                let merged = Self.recordingFinishObservation(
-                    freshnessMerged,
-                    previous: self.matches,
-                    known: self.finishObservations
-                )
-                self.matches = merged.sorted {
-                    switch ($0.kickoffAt, $1.kickoffAt) {
-                    case let (a?, b?): return a < b
-                    case (_?, nil): return true
-                    case (nil, _?): return false
-                    default: return $0.id < $1.id
-                    }
-                }
-                for match in merged {
-                    switch match.state {
-                    case .finished: self.finishObservations[match.id] = match.finishedAt
-                    case .unknown: break
-                    default: self.finishObservations[match.id] = nil
-                    }
-                }
-                let mergedIDs = Set(merged.map(\.id))
-                self.matchUpdateRevisions = self.matchUpdateRevisions.filter { mergedIDs.contains($0.key) }
+                // 整批与单场刷新共用同一个写入入口，避免两套合并逻辑产生状态分歧。
+                self.apply(fetched, source: .batch, revisionsAtRequestStart: matchRevisionsAtRequestStart)
                 let now = Date()
                 self.lastReceivedAt = now; self.isStale = false; self.isLoading = false; self.refreshTask = nil
                 self.storeMemorySnapshot(self.matches, key: key, savedAt: now)
@@ -270,11 +242,15 @@ final class FootballLiveStore: ObservableObject {
                     }
                 }
                 try Task.checkCancellation()
-                let detail = try await service.fetchMatchDetail(leagueSlug: leagueSlug, eventID: eventID)
+                let payload = try await service.fetchMatchDetail(leagueSlug: leagueSlug, eventID: eventID)
                 try Task.checkCancellation()
                 guard let self else { return }
-                self.matchDetails[eventID] = detail; self.detailErrors[eventID] = nil
-                await cache.writeDetail(detail, ttl: detailFreshnessInterval, now: detail.receivedAt)
+                self.matchDetails[eventID] = payload.detail; self.detailErrors[eventID] = nil
+                // 详情页拿到的比分/状态必须回写首页 store，否则首页卡片会长期停在旧状态。
+                if let snapshot = payload.snapshot {
+                    self.applySnapshot(snapshot)
+                }
+                await cache.writeDetail(payload.detail, ttl: detailFreshnessInterval, now: payload.detail.receivedAt)
             } catch is CancellationError {
                 // Explicit cancellation or module shutdown.
             } catch {
@@ -300,22 +276,16 @@ final class FootballLiveStore: ObservableObject {
             await running.value
             return
         }
-        // 首页调度器正在整批刷新时，等待并复用同一份 scoreboard 结果：
-        // 一次请求即可同时更新首页比分卡和详情页比分头，不再重复请求。
+        // 首页调度器刚刷新过整批：若这场比赛确实已被更新，直接复用，避免重复请求。
+        // 但整批结果里这场仍停在“开球了却未开始”的滞后状态时，必须继续走单场接口纠正。
+        if !force, canReuseRecentBatch(for: eventID) { return }
         if let running = refreshTask {
-            let queryKey = activeCacheKey
             await running.value
-            if !force,
-               activeCacheKey == queryKey,
-               let receivedAt = lastReceivedAt,
-               Date().timeIntervalSince(receivedAt) < FootballLiveScheduler.sharedScoreboardFreshness,
-               matches.contains(where: { $0.providerEventID == eventID }) {
-                return
-            }
+            if !force, canReuseRecentBatch(for: eventID) { return }
         }
         let task = Task<Void, Never> { [weak self] in
             guard let self else { return }
-            await self.performRefreshMatch(leagueSlug: leagueSlug, eventID: eventID, date: date)
+            await self.performRefreshMatch(leagueSlug: leagueSlug, eventID: eventID)
         }
         matchRefreshTasks[key] = task
         await task.value
@@ -339,31 +309,21 @@ final class FootballLiveStore: ObservableObject {
         }
     }
 
-    private func performRefreshMatch(leagueSlug: String, eventID: String, date: Date?) async {
-        // A player refresh belongs to the query that was active when it started.
-        // If the user changes league/date while ESPN is responding, discard the stale response.
-        let requestGeneration = generation
-        let requestCacheKey = activeCacheKey
+    private func performRefreshMatch(leagueSlug: String, eventID: String) async {
         do {
-            // 与首页 queryDate 使用同一编码：本地日历日 → UTC 零点，保证日期查询覆盖该场。
-            let queryDate = date.map { Self.localQueryDate(containing: $0) }
-            let fetched = try await service.fetchScoreboards(leagueSlugs: [leagueSlug], date: queryDate)
-            guard generation == requestGeneration, activeCacheKey == requestCacheKey else { return }
-            guard let incoming = fetched.first(where: { $0.providerEventID == eventID }) else { return }
-            let previous = match(id: incoming.id).map { [$0] } ?? []
-            let updated = Self.recordingFinishObservation([incoming], previous: previous, known: finishObservations).first ?? incoming
-            // 单场刷新只更新当前查询中的比赛，避免把其他日期的赛事写进活动快照。
-            guard let index = matches.firstIndex(where: { $0.id == updated.id }) else { return }
-            matchUpdateRevisions[updated.id, default: 0] &+= 1
-            matches[index] = updated
-            if updated.state == .finished, let finishedAt = updated.finishedAt { finishObservations[updated.id] = finishedAt }
+            // 真正的单场接口：只拉这一场的轻量载荷（实测 ~7KB），不再整联赛 scoreboard 假装单场刷新。
+            let snapshot = try await service.fetchMatchSnapshot(leagueSlug: leagueSlug, eventID: eventID)
+            guard !Task.isCancelled else { return }
+            // 只更新当前查询里正在展示的比赛，避免把其他日期/联赛的数据写进活动快照。
+            // 旧响应保护在 applySnapshot 内统一处理，不在这里丢弃合法的详情页刷新。
+            guard applySnapshot(snapshot) else { return }
 
             // Keep every subscriber (home cards, match detail and player) on the same freshness
             // boundary after a single-fixture refresh. Persist the merged snapshot for the active query.
             let now = Date()
             lastReceivedAt = now
             isStale = false
-            if let requestCacheKey {
+            if let requestCacheKey = activeCacheKey {
                 storeMemorySnapshot(matches, key: requestCacheKey, savedAt: now)
                 await cache.write(
                     matches: matches,
@@ -380,6 +340,119 @@ final class FootballLiveStore: ObservableObject {
         }
     }
 
+    /// 单场快照写入入口：单场接口与详情页 header 都走这里，保证两条通道的合并规则一致。
+    /// 返回是否真正写入（比赛不在当前查询或响应已被判定陈旧时为 false）。
+    @discardableResult
+    private func applySnapshot(_ snapshot: FootballLiveMatchSnapshot) -> Bool {
+        guard let current = matches.first(where: { $0.providerEventID == snapshot.providerEventID }) else { return false }
+        return apply([current.applying(snapshot)], source: .single)
+    }
+
+    private enum UpdateSource {
+        /// 整联赛 scoreboard：完整替换当前查询结果，但保留请求开始后写入的单场更新。
+        case batch
+        /// 单场接口 / 详情页 header：只 upsert 这一场，并提升其版本号。
+        case single
+    }
+
+    /// 统一写入口：整批刷新与单场刷新都通过这里落库。
+    /// - `batch`: 以整批结果替换当前查询，按请求开始时的版本快照保留更新的单场写入，
+    ///   并挡掉状态/时钟回退的旧响应。
+    /// - `single`: 只更新传入的场次，不触碰其他比赛与当前查询。
+    /// 返回是否至少写入了一场（整批为 true）。
+    @discardableResult
+    private func apply(
+        _ incoming: [FootballLiveMatch],
+        source: UpdateSource,
+        revisionsAtRequestStart: [String: UInt64] = [:]
+    ) -> Bool {
+        switch source {
+        case .batch:
+            let preserved = Self.preservingNewerFixtureUpdates(
+                incoming,
+                current: matches,
+                revisionsAtRequestStart: revisionsAtRequestStart,
+                revisionsNow: matchUpdateRevisions
+            )
+            // 被判定为陈旧的响应保留现有数据，而不是把这场比赛从列表里删掉。
+            let accepted = preserved.map { candidate -> FootballLiveMatch in
+                guard let current = match(id: candidate.id),
+                      Self.isStale(
+                          state: candidate.state,
+                          elapsedSeconds: candidate.elapsedSeconds,
+                          receivedAt: candidate.receivedAt,
+                          against: current
+                      ) else { return candidate }
+                return current
+            }
+            let merged = Self.recordingFinishObservation(accepted, previous: matches, known: finishObservations)
+            matches = merged.sorted(by: Self.isOrderedBefore)
+            for updated in merged { recordFinishObservation(updated) }
+            let mergedIDs = Set(merged.map(\.id))
+            matchUpdateRevisions = matchUpdateRevisions.filter { mergedIDs.contains($0.key) }
+            return true
+        case .single:
+            var written: [FootballLiveMatch] = []
+            for candidate in incoming {
+                guard let current = match(id: candidate.id),
+                      !Self.isStale(
+                          state: candidate.state,
+                          elapsedSeconds: candidate.elapsedSeconds,
+                          receivedAt: candidate.receivedAt,
+                          against: current
+                      ),
+                      let index = matches.firstIndex(where: { $0.id == candidate.id }) else { continue }
+                let updated = Self.recordingFinishObservation([candidate], previous: [current], known: finishObservations).first ?? candidate
+                matches[index] = updated
+                matchUpdateRevisions[updated.id, default: 0] &+= 1
+                written.append(updated)
+            }
+            for updated in written { recordFinishObservation(updated) }
+            return !written.isEmpty
+        }
+    }
+
+    private func recordFinishObservation(_ match: FootballLiveMatch) {
+        switch match.state {
+        case .finished: finishObservations[match.id] = match.finishedAt
+        case .unknown: break
+        default: finishObservations[match.id] = nil
+        }
+    }
+
+    private static func isOrderedBefore(_ lhs: FootballLiveMatch, _ rhs: FootballLiveMatch) -> Bool {
+        switch (lhs.kickoffAt, rhs.kickoffAt) {
+        case let (a?, b?): return a < b
+        case (_?, nil): return true
+        case (nil, _?): return false
+        default: return lhs.id < rhs.id
+        }
+    }
+
+    /// 旧响应保护：早发出、晚返回的响应不得把比分/状态写回旧值。
+    /// 整批 scoreboard 与单场接口共用同一判定，防止详情页刚写入的新比分被滞后响应覆盖。
+    private static func isStale(
+        state incomingState: FootballLiveMatchState,
+        elapsedSeconds incomingClock: Int?,
+        receivedAt: Date,
+        against current: FootballLiveMatch
+    ) -> Bool {
+        // 已完场的比赛不允许回退到任何未结束状态。
+        if current.state == .finished, incomingState != .finished { return true }
+        // 进行中的比赛不允许被“未开始”回退（ESPN CDN 常见滞后批次）。
+        if current.isLiveLike, incomingState == .scheduled { return true }
+        // 同一进行状态下累计比赛时钟明显回退，说明是旧响应；允许 60s 的抖动。
+        // 跨状态（如进入加时、点球）时钟可能重置，不做回退判定，避免误挡正常推进。
+        if incomingState == current.state,
+           current.isLiveLike,
+           let currentClock = current.elapsedSeconds,
+           let incomingClock = incomingClock,
+           incomingClock + 60 < currentClock { return true }
+        // 状态没有推进且观测时间更早：后到的旧响应不能覆盖已写入的数据。
+        if incomingState == current.state, receivedAt < current.receivedAt { return true }
+        return false
+    }
+
     func cancelPendingRefresh() {
         generation &+= 1; refreshTask?.cancel(); refreshTask = nil; isLoading = false
     }
@@ -392,6 +465,15 @@ final class FootballLiveStore: ObservableObject {
     }
 
     func match(id: String) -> FootballLiveMatch? { matches.first { $0.id == id } }
+
+    /// 最近一次整批刷新是否已能代表这场比赛的当前状态。
+    /// 若这场仍处于“开球时间已过、接口却还是未开始”的滞后状态，则不能复用，必须单场补查。
+    private func canReuseRecentBatch(for eventID: String) -> Bool {
+        guard let receivedAt = lastReceivedAt,
+              Date().timeIntervalSince(receivedAt) < FootballLiveScheduler.sharedScoreboardFreshness,
+              let current = matches.first(where: { $0.providerEventID == eventID }) else { return false }
+        return current.displayState() == current.state
+    }
 
     /// 判断某个日期能否直接用内存快照展示而不发起请求。
     /// 直播中的比分与进行时间必须继续刷新；含未开始比赛的日期在有效期内直接复用。

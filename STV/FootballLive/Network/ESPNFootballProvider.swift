@@ -8,7 +8,7 @@ enum ESPNFootballProviderError: Error {
     case httpStatus(Int)
 }
 
-final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveMatchDetailProviding, @unchecked Sendable {
+final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveMatchDetailProviding, FootballLiveMatchSnapshotProviding, @unchecked Sendable {
     static let providerID = "espn"
     private let session: URLSession
     private let hosts: [URL]
@@ -295,14 +295,36 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
         return days
     }
 
-    func fetchMatchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetail {
+    func fetchMatchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetailPayload {
         guard Self.isValidLeagueSlug(leagueSlug) else { throw ESPNFootballProviderError.invalidLeagueSlug }
         guard Self.isValidEventID(eventID), !hosts.isEmpty else { throw ESPNFootballProviderError.invalidEventID }
         let data = try await fetchData { host in
             try Self.makeDetailRequest(host: host, leagueSlug: leagueSlug, eventID: eventID)
         }
+        // 观测时间取响应到达时刻：写入合并用它判断新旧，请求发起时刻会被先发后到的响应误导。
+        let receivedAt = Date()
         let payload = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: data)
-        return ESPNFootballDetailMapper.map(payload, eventID: eventID)
+        return FootballLiveMatchDetailPayload(
+            detail: ESPNFootballDetailMapper.map(payload, eventID: eventID, receivedAt: receivedAt),
+            snapshot: ESPNFootballDetailMapper.snapshot(from: payload, receivedAt: receivedAt)
+        )
+    }
+
+    /// 真正的单场刷新：`/scoreboard/{eventID}` 只返回这一场（实测约 7KB），
+    /// 用它替代“拉整个联赛 scoreboard 再筛一场”，也避免 dates= 查询命中 CDN 旧响应。
+    func fetchMatchSnapshot(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchSnapshot {
+        guard Self.isValidLeagueSlug(leagueSlug) else { throw ESPNFootballProviderError.invalidLeagueSlug }
+        guard Self.isValidEventID(eventID), !hosts.isEmpty else { throw ESPNFootballProviderError.invalidEventID }
+        let data = try await fetchData { host in
+            try Self.makeSnapshotRequest(host: host, leagueSlug: leagueSlug, eventID: eventID)
+        }
+        // 观测时间取响应到达时刻，保证乱序返回时以“谁先观测到”判定新旧。
+        let receivedAt = Date()
+        let event = try JSONDecoder().decode(ESPNFootballScoreboardDTO.Event.self, from: data)
+        guard let snapshot = ESPNFootballMapper.snapshot(from: event, receivedAt: receivedAt) else {
+            throw ESPNFootballProviderError.invalidResponse
+        }
+        return snapshot
     }
 
     /// One-shot, user-triggered probe. It does not alter normal scoreboard requests or cached data.
@@ -489,6 +511,18 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
         }
         components.path = "/apis/site/v2/sports/soccer/\(leagueSlug)/summary"
         components.queryItems = [URLQueryItem(name: "event", value: eventID)]
+        return try makeGETRequest(components: components)
+    }
+
+    static func makeSnapshotRequest(host: URL, leagueSlug: String, eventID: String) throws -> URLRequest {
+        guard host.scheme?.lowercased() == "https", host.host != nil else {
+            throw ESPNFootballProviderError.invalidHost
+        }
+        guard isValidLeagueSlug(leagueSlug), isValidEventID(eventID),
+              var components = URLComponents(url: host, resolvingAgainstBaseURL: false) else {
+            throw ESPNFootballProviderError.invalidEventID
+        }
+        components.path = "/apis/site/v2/sports/soccer/\(leagueSlug)/scoreboard/\(eventID)"
         return try makeGETRequest(components: components)
     }
 

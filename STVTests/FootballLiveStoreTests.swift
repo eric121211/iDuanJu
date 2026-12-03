@@ -171,7 +171,8 @@ final class FootballLiveStoreTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         var overdue = makeMatch("overdue", state: .scheduled)
         overdue.kickoffAt = now.addingTimeInterval(-15 * 60)
-        XCTAssertEqual(FootballLiveScheduler.refreshInterval(for: [overdue], now: now), 60)
+        // 开球已过、接口仍停在“未开始”：按展示态以进行中的频率轮询。
+        XCTAssertEqual(FootballLiveScheduler.refreshInterval(for: [overdue], now: now), 20)
 
         var upcoming = makeMatch("upcoming", state: .scheduled)
         upcoming.kickoffAt = now.addingTimeInterval(2 * 60 * 60)
@@ -203,6 +204,18 @@ final class FootballLiveStoreTests: XCTestCase {
             FootballLiveScheduler.delayCappedToNextKickoff(
                 in: [scheduledIn(3)], baseDelay: 180, now: now
             ), 10
+        )
+        // 刚过开球、展示态仍未切换：在开球 +2 分钟（切换点）醒来一次（+5s 余量）。
+        XCTAssertEqual(
+            FootballLiveScheduler.delayCappedToNextKickoff(
+                in: [scheduledIn(-10)], baseDelay: 180, now: now
+            ), 115
+        )
+        // 已过展示态切换点：不再额外截断，沿用基础间隔。
+        XCTAssertEqual(
+            FootballLiveScheduler.delayCappedToNextKickoff(
+                in: [scheduledIn(-5 * 60)], baseDelay: 20, now: now
+            ), 20
         )
         // 基础间隔更短时取更短者；无未开球赛程时原样返回。
         XCTAssertEqual(
@@ -305,11 +318,10 @@ final class FootballLiveStoreTests: XCTestCase {
     }
 
     func testSingleMatchRefreshIsDiscardedAfterActiveLeagueChanges() async throws {
-        actor ControlledProvider: FootballLiveScoreboardProviding {
+        actor ControlledProvider: FootballLiveScoreboardProviding, FootballLiveMatchSnapshotProviding {
             let initial: FootballLiveMatch
             let replacement: FootballLiveMatch
-            private var englishRequests = 0
-            private var pending: CheckedContinuation<[FootballLiveMatch], Error>?
+            private var pending: CheckedContinuation<FootballLiveMatchSnapshot, Error>?
             private var startedWaiters: [CheckedContinuation<Void, Never>] = []
 
             init(initial: FootballLiveMatch, replacement: FootballLiveMatch) {
@@ -318,10 +330,11 @@ final class FootballLiveStoreTests: XCTestCase {
             }
 
             func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
-                if leagueSlug == "esp.1" { return [replacement] }
-                englishRequests += 1
-                if englishRequests == 1 { return [initial] }
-                return try await withCheckedThrowingContinuation { continuation in
+                leagueSlug == "esp.1" ? [replacement] : [initial]
+            }
+
+            func fetchMatchSnapshot(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchSnapshot {
+                try await withCheckedThrowingContinuation { continuation in
                     pending = continuation
                     let waiters = startedWaiters
                     startedWaiters.removeAll()
@@ -335,8 +348,26 @@ final class FootballLiveStoreTests: XCTestCase {
             }
 
             func releaseStaleResponse() {
-                pending?.resume(returning: [initial])
+                pending?.resume(returning: Self.snapshot(from: initial))
                 pending = nil
+            }
+
+            private static func snapshot(from match: FootballLiveMatch) -> FootballLiveMatchSnapshot {
+                FootballLiveMatchSnapshot(
+                    providerEventID: match.providerEventID,
+                    kickoffAt: match.kickoffAt,
+                    homeScore: match.homeScore,
+                    awayScore: match.awayScore,
+                    state: match.state,
+                    periodNumber: match.periodNumber,
+                    period: match.period,
+                    elapsedSeconds: match.elapsedSeconds,
+                    displayClock: match.displayClock,
+                    venueName: match.venueName,
+                    venueCity: match.venueCity,
+                    rawStatus: match.rawStatus,
+                    receivedAt: match.receivedAt.addingTimeInterval(1)
+                )
             }
         }
 
@@ -356,7 +387,7 @@ final class FootballLiveStoreTests: XCTestCase {
 
         await store.load(leagueSlugs: ["eng.1"])
         let refresh = Task {
-            await store.refreshMatch(leagueSlug: "eng.1", eventID: "401879227")
+            await store.refreshMatch(leagueSlug: "eng.1", eventID: "401879227", force: true)
         }
         await provider.waitForRefreshToStart()
 
@@ -396,13 +427,16 @@ final class FootballLiveStoreTests: XCTestCase {
         struct Stub: FootballLiveScoreboardProviding, FootballLiveMatchDetailProviding {
             let counter: Counter
             func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] { [] }
-            func fetchMatchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetail {
+            func fetchMatchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetailPayload {
                 await counter.increment()
-                return FootballLiveMatchDetail(
-                    id: "espn:\(eventID)", providerID: "espn", providerEventID: eventID,
-                    summary: nil, venueName: nil, attendance: nil,
-                    teamStatistics: [], players: [], events: [],
-                    receivedAt: Date(timeIntervalSinceNow: -901)
+                return FootballLiveMatchDetailPayload(
+                    detail: FootballLiveMatchDetail(
+                        id: "espn:\(eventID)", providerID: "espn", providerEventID: eventID,
+                        summary: nil, venueName: nil, attendance: nil,
+                        teamStatistics: [], players: [], events: [],
+                        receivedAt: Date(timeIntervalSinceNow: -901)
+                    ),
+                    snapshot: nil
                 )
             }
         }
@@ -429,13 +463,16 @@ final class FootballLiveStoreTests: XCTestCase {
         struct Stub: FootballLiveScoreboardProviding, FootballLiveMatchDetailProviding {
             let counter = Counter()
             func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] { [] }
-            func fetchMatchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetail {
+            func fetchMatchDetail(leagueSlug: String, eventID: String) async throws -> FootballLiveMatchDetailPayload {
                 await counter.increment()
                 try await Task.sleep(nanoseconds: 30_000_000)
-                return FootballLiveMatchDetail(
-                    id: "espn:\(eventID)", providerID: "espn", providerEventID: eventID,
-                    summary: nil, venueName: nil, attendance: nil,
-                    teamStatistics: [], players: [], events: [], receivedAt: Date()
+                return FootballLiveMatchDetailPayload(
+                    detail: FootballLiveMatchDetail(
+                        id: "espn:\(eventID)", providerID: "espn", providerEventID: eventID,
+                        summary: nil, venueName: nil, attendance: nil,
+                        teamStatistics: [], players: [], events: [], receivedAt: Date()
+                    ),
+                    snapshot: nil
                 )
             }
         }

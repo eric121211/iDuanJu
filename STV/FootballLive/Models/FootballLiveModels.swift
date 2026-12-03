@@ -113,6 +113,47 @@ extension FootballLiveMatch {
         guard elapsed >= 120, elapsed <= 4 * 3600 else { return state }
         return .live
     }
+
+    /// 事实口径的“已开始未结束”（含中场、加时、点球）。展示判定请用 `displayState()`。
+    var isLiveLike: Bool {
+        [.live, .halftime, .extraTime, .penalties].contains(state)
+    }
+
+    /// 用单场快照覆盖会变化的字段，球队、联赛等静态信息保持原样。
+    func applying(_ snapshot: FootballLiveMatchSnapshot) -> FootballLiveMatch {
+        var updated = self
+        if let kickoff = snapshot.kickoffAt { updated.kickoffAt = kickoff }
+        updated.homeScore = snapshot.homeScore
+        updated.awayScore = snapshot.awayScore
+        updated.state = snapshot.state
+        updated.periodNumber = snapshot.periodNumber
+        updated.period = snapshot.period
+        updated.elapsedSeconds = snapshot.elapsedSeconds
+        updated.displayClock = snapshot.displayClock
+        updated.venueName = snapshot.venueName ?? updated.venueName
+        updated.venueCity = snapshot.venueCity ?? updated.venueCity
+        updated.rawStatus = snapshot.rawStatus
+        updated.receivedAt = snapshot.receivedAt
+        return updated
+    }
+}
+
+/// 单场快照：来自 `/scoreboard/{eventID}`（实测约 7KB）或详情 summary 的 header 节点。
+/// 只携带会变化的事实，写入时与 store 里已有的比赛合并，避免整联赛 scoreboard 的额外请求。
+struct FootballLiveMatchSnapshot: Sendable {
+    var providerEventID: String
+    var kickoffAt: Date?
+    var homeScore: Int?
+    var awayScore: Int?
+    var state: FootballLiveMatchState
+    var periodNumber: Int?
+    var period: FootballLivePeriod
+    var elapsedSeconds: Int?
+    var displayClock: String?
+    var venueName: String?
+    var venueCity: String?
+    var rawStatus: String?
+    var receivedAt: Date
 }
 
 enum FootballLiveDateParser {

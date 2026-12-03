@@ -33,7 +33,13 @@ struct ESPNFootballDetailDTO: Decodable {
     }
 
     struct Header: Decodable { var id: String?; var competitions: [Competition]? }
-    struct Competition: Decodable { var venue: Venue?; var attendance: FlexibleInt? }
+    struct Competition: Decodable {
+        var date: String?
+        var venue: Venue?
+        var attendance: FlexibleInt?
+        var status: ESPNFootballScoreboardDTO.Status?
+        var competitors: [ESPNFootballScoreboardDTO.Competitor]?
+    }
     struct Venue: Decodable { var fullName: String? }
     struct Boxscore: Decodable { var teams: [TeamStatistics]?; var players: [PlayerGroup]? }
     struct TeamStatistics: Decodable { var team: Team?; var statistics: [Statistic]? }
@@ -192,6 +198,42 @@ struct ESPNFootballDetailDTO: Decodable {
 }
 
 enum ESPNFootballDetailMapper {
+    /// 详情 summary 的 header 已含状态与比分：随详情一起回写 store，
+    /// 详情页的状态/比分因此只有一条真实来源，不再依赖另一路 scoreboard。
+    static func snapshot(from dto: ESPNFootballDetailDTO, receivedAt: Date = Date()) -> FootballLiveMatchSnapshot? {
+        guard let header = dto.header,
+              let eventID = header.id,
+              let competition = header.competitions?.first,
+              let competitors = competition.competitors,
+              let home = competitors.first(where: { $0.homeAway == "home" }),
+              let away = competitors.first(where: { $0.homeAway == "away" }) else { return nil }
+        let statusType = competition.status?.type
+        let periodNumber = competition.status?.period
+        let state = ESPNFootballMapper.matchState(
+            rawState: statusType?.state,
+            name: statusType?.name,
+            description: statusType?.description,
+            period: periodNumber,
+            completed: statusType?.completed
+        )
+        return FootballLiveMatchSnapshot(
+            providerEventID: eventID,
+            kickoffAt: FootballLiveDateParser.parse(competition.date),
+            homeScore: home.score?.value,
+            awayScore: away.score?.value,
+            state: state,
+            periodNumber: periodNumber,
+            period: ESPNFootballMapper.matchPeriod(state: state, number: periodNumber),
+            elapsedSeconds: competition.status?.clock.map { Int($0) },
+            displayClock: competition.status?.displayClock,
+            venueName: competition.venue?.fullName,
+            venueCity: nil,
+            rawStatus: statusType?.name ?? statusType?.state,
+            receivedAt: receivedAt
+        )
+    }
+
+
     static func map(_ dto: ESPNFootballDetailDTO, eventID: String, receivedAt: Date = Date()) -> FootballLiveMatchDetail {
         let competition = dto.header?.competitions?.first
         let venue = dto.gameInfo?.venue?.fullName ?? competition?.venue?.fullName

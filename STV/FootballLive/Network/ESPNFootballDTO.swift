@@ -200,6 +200,38 @@ enum ESPNFootballMapper {
         }
     }
 
+    /// 单场快照：`/scoreboard/{eventID}` 返回的就是一个 Event 对象，字段与整批 scoreboard 一致。
+    static func snapshot(from event: ESPNFootballScoreboardDTO.Event, receivedAt: Date = Date()) -> FootballLiveMatchSnapshot? {
+        guard let competition = event.competitions?.first,
+              let competitors = competition.competitors,
+              let home = competitors.first(where: { $0.homeAway == "home" }),
+              let away = competitors.first(where: { $0.homeAway == "away" }) else { return nil }
+        let statusType = competition.status?.type
+        let periodNumber = competition.status?.period
+        let state = matchState(
+            rawState: statusType?.state,
+            name: statusType?.name,
+            description: statusType?.description,
+            period: periodNumber,
+            completed: statusType?.completed
+        )
+        return FootballLiveMatchSnapshot(
+            providerEventID: event.id,
+            kickoffAt: FootballLiveDateParser.parse(event.date ?? competition.date),
+            homeScore: home.score?.value,
+            awayScore: away.score?.value,
+            state: state,
+            periodNumber: periodNumber,
+            period: matchPeriod(state: state, number: periodNumber),
+            elapsedSeconds: competition.status?.clock.map { Int($0) },
+            displayClock: competition.status?.displayClock,
+            venueName: competition.venue?.fullName,
+            venueCity: competition.venue?.address?.city,
+            rawStatus: statusType?.name ?? statusType?.state,
+            receivedAt: receivedAt
+        )
+    }
+
     /// 从 season.slug（如 "2026-27-english-premier-league"）提取跨年赛季标签 "2026-27"。
     private static func seasonLabel(from slug: String?) -> String? {
         guard let slug, let match = slug.range(of: #"^\d{4}-\d{2}"#, options: .regularExpression) else { return nil }
@@ -233,7 +265,7 @@ enum ESPNFootballMapper {
         )
     }
 
-    private static func matchState(rawState: String?, name: String?, description: String?, period: Int?, completed: Bool? = nil) -> FootballLiveMatchState {
+    static func matchState(rawState: String?, name: String?, description: String?, period: Int?, completed: Bool? = nil) -> FootballLiveMatchState {
         let text = "\(name ?? "") \(description ?? "")".lowercased()
         if text.contains("postpon") { return .postponed }
         if text.contains("cancel") { return .cancelled }
@@ -253,7 +285,7 @@ enum ESPNFootballMapper {
         }
     }
 
-    private static func matchPeriod(state: FootballLiveMatchState, number: Int?) -> FootballLivePeriod {
+    static func matchPeriod(state: FootballLiveMatchState, number: Int?) -> FootballLivePeriod {
         switch state {
         case .halftime: return .halftime
         case .penalties: return .penalties
