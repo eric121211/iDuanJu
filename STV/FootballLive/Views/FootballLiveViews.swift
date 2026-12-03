@@ -226,16 +226,6 @@ private struct FootballDateChipFrameKey: PreferenceKey {
     }
 }
 
-/// 吸顶筛选头顶边的屏幕坐标（global minY）：仅在未贴顶时首采一次，与状态栏高度相减得到贴顶滚动阈值。
-/// 默认值必须与消费端「未采样」哨兵一致（0）：此前遗留的 1000 会在首帧被当作有效采样锁死，
-/// 阈值被抬高到约 953pt，遮罩条件永远达不到。
-private struct FootballStickyHeaderTopKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
 
 @MainActor
 struct FootballLiveHomeView: View {
@@ -251,14 +241,8 @@ struct FootballLiveHomeView: View {
     /// 日期条固定的五天窗口基准；按住拖动选择时不随选中日期跳动。
     @State private var dateStripAnchor = Calendar.current.startOfDay(for: Date())
     @State private var dateChipFrames: [Int: CGRect] = [:]
-    /// 筛选头未贴顶时的首次顶边采样：与状态栏高度相减得到贴顶滚动阈值；nil = 尚未采样。
-    @State private var stickyHeaderTopSample: CGFloat?
-    /// 贴顶滚动阈值：滚动距离达到该值即视为筛选头贴顶。
-    @State private var homeHeaderThreshold: CGFloat = 0
-    /// 筛选头是否已真正贴顶：贴顶后才铺底色并向上延伸覆盖状态栏；未贴顶保持透明，与页面环境光融合。
-    @State private var homeHeaderMasked = false
-    /// 状态栏顶部高度（安全区顶），用于贴顶判定与遮罩向上延伸量，避免硬编码阈值。
-    @State private var statusBarTop: CGFloat = 0
+    /// 固定头部的实测高度：滚动内容以其为顶部内边距，让列表从头部下方穿过（同短剧首页）。
+    @State private var headerHeight: CGFloat = 118
     @State private var didScrubDateStrip = false
     /// 滑动赛事列表时暂时屏蔽比赛卡片点击，避免松手误进详情页。
     @State private var isSwipingList = false
@@ -301,12 +285,6 @@ struct FootballLiveHomeView: View {
         // 缺少开球时间的比赛只归入“今天”，避免切到任意日期都重复出现。
         guard !Calendar.current.isDateInToday(selectedDate) else { return matches }
         return matches.filter { $0.kickoffAt != nil }
-    }
-
-    /// 采样与状态栏高度齐备后重算贴顶阈值；任一更新都走这里，保证阈值始终来自同一组实测值。
-    private func recomputeHomeHeaderThreshold() {
-        guard let sample = stickyHeaderTopSample, statusBarTop > 0 else { return }
-        homeHeaderThreshold = max(40, sample - statusBarTop)
     }
 
     private var visibleMatches: [FootballLiveMatch] {
@@ -375,53 +353,99 @@ struct FootballLiveHomeView: View {
         .allowsHitTesting(!isSwipingList)
     }
 
-    var body: some View {
-        // The title and league selector scroll away naturally; match-state and date
-        // controls remain pinned while the match list scrolls beneath them.
-        ScrollView {
-            LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .center, spacing: 10) {
-                        Image(systemName: "soccerball")
-                            .font(.system(size: 23, weight: .semibold))
-                            .foregroundStyle(STVTheme.accent)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("赛事中心")
-                                .font(.system(size: 25, weight: .bold, design: .rounded))
-                                .foregroundStyle(STVTheme.text)
-                                .accessibilityIdentifier("football.home.title")
-                            Text("MATCH CENTER")
-                                .font(.system(size: 10, weight: .semibold))
-                                .tracking(1.6)
-                                .foregroundStyle(STVTheme.tertiary)
-                        }
-                        Spacer(minLength: 8)
-                        FootballGlassIconButton(
-                            icon: "slider.horizontal.3",
-                            label: "联赛管理",
-                            identifier: "football.home.leagueButton"
-                        ) { isLeagueManagerPresented = true }
+    /// 固定悬浮头部：赛事中心标题 + 联赛分类；底缘以 LiquidEdgeFade 渐隐，
+    /// 状态筛选/日期栏滚到顶时在渐变带里与头部融为一体（同短剧首页头部）。
+    private var homeFixedHeader: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: "soccerball")
+                    .font(.system(size: 23, weight: .semibold))
+                    .foregroundStyle(STVTheme.accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("赛事中心")
+                        .font(.system(size: 25, weight: .bold, design: .rounded))
+                        .foregroundStyle(STVTheme.text)
+                        .accessibilityIdentifier("football.home.title")
+                    Text("MATCH CENTER")
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(1.6)
+                        .foregroundStyle(STVTheme.tertiary)
+                }
+                Spacer(minLength: 8)
+                FootballGlassIconButton(
+                    icon: "slider.horizontal.3",
+                    label: "联赛管理",
+                    identifier: "football.home.leagueButton"
+                ) { isLeagueManagerPresented = true }
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    leagueChip("全部", value: "all")
+                    ForEach(leagues) { league in
+                        leagueChip(league.localizedName, value: league.slug)
                     }
+                }
+            }
+            .accessibilityIdentifier("football.home.leagueFilters")
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .background { LiquidEdgeFade() }
+        .compatOnSize { size in
+            guard size.height > 0, abs(size.height - headerHeight) > 0.5 else { return }
+            headerHeight = size.height
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("football.home.header")
+    }
 
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            leagueChip("全部", value: "all")
-                            ForEach(leagues) { league in
-                                leagueChip(league.localizedName, value: league.slug)
+    var body: some View {
+        // 与短剧首页同构：标题与联赛分类固定悬浮于顶部，内容从其下方穿过；
+        // 进行中筛选与日期栏随列表滚动，到顶时在头部下缘渐变带中融合。
+        ZStack(alignment: .top) {
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                matchFilterChip(.all, count: dayMatches.count)
+                                matchFilterChip(.live, count: dayMatches.filter {
+                                    [.live, .halftime, .extraTime, .penalties].contains($0.state)
+                                }.count)
+                                matchFilterChip(.upcoming, count: dayMatches.filter { $0.state == .scheduled }.count)
+                                matchFilterChip(.finished, count: dayMatches.filter { $0.state == .finished }.count)
                             }
                         }
-                    }
-                    .accessibilityIdentifier("football.home.leagueFilters")
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 12)
-                .background(Color.clear)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("football.home.header")
+                        .accessibilityIdentifier("football.home.statusFilters")
 
-                Section {
+                        HStack(spacing: 6) {
+                            ForEach(-2...2, id: \.self) { offset in
+                                if let day = Calendar.current.date(byAdding: .day, value: offset, to: dateStripAnchor) {
+                                    dateChip(day: day, offset: offset)
+                                }
+                            }
+                            FootballGlassIconButton(
+                                icon: "calendar",
+                                size: 44,
+                                label: "选择比赛日期",
+                                identifier: "football.home.dateButton",
+                                hint: "打开日历选择其他比赛日期"
+                            ) {
+                                datePickerDraft = selectedDate
+                                isDatePickerPresented = true
+                            }
+                        }
+                        .coordinateSpace(name: "football.dateStrip")
+                        .onPreferenceChange(FootballDateChipFrameKey.self) { dateChipFrames = $0 }
+                        .simultaneousGesture(dateStripScrubGesture)
+                        .accessibilityIdentifier("football.home.dateSelector")
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 10)
+
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .firstTextBaseline) {
                             Text("赛事列表").font(.system(size: 18, weight: .bold)).foregroundStyle(STVTheme.text)
@@ -492,135 +516,30 @@ struct FootballLiveHomeView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 28)
-                } header: {
-                    VStack(spacing: 0) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    matchFilterChip(.all, count: dayMatches.count)
-                                    matchFilterChip(.live, count: dayMatches.filter {
-                                        [.live, .halftime, .extraTime, .penalties].contains($0.state)
-                                    }.count)
-                                    matchFilterChip(.upcoming, count: dayMatches.filter { $0.state == .scheduled }.count)
-                                    matchFilterChip(.finished, count: dayMatches.filter { $0.state == .finished }.count)
-                                }
-                            }
-                            .accessibilityIdentifier("football.home.statusFilters")
+                }
+                // 顶部让出固定头部高度：内容初始位于头部下方，滚动时从下缘渐变带穿过。
+                .padding(.top, headerHeight + 8)
+            }
+            .accessibilityIdentifier("football.home.scrollView")
+            .coordinateSpace(name: "football.home.scroll")
+            // 横向滑动切日期：与纵向滚动同时识别，手势结束再判定（横向位移足够大且明显大于纵向）。
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12)
+                    .onChanged { value in
+                        if abs(value.translation.width) > 16,
+                           abs(value.translation.width) > abs(value.translation.height) * 1.2 {
+                            noteListHorizontalIntent()
+                        }
+                    }
+                    .onEnded { value in
+                        finishListPan(horizontal: value.translation.width, vertical: value.translation.height)
+                    }
+            )
+            .refreshable {
+                await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
+            }
 
-                            HStack(spacing: 6) {
-                                ForEach(-2...2, id: \.self) { offset in
-                                    if let day = Calendar.current.date(byAdding: .day, value: offset, to: dateStripAnchor) {
-                                        dateChip(day: day, offset: offset)
-                                    }
-                                }
-                                FootballGlassIconButton(
-                                    icon: "calendar",
-                                    size: 44,
-                                    label: "选择比赛日期",
-                                    identifier: "football.home.dateButton",
-                                    hint: "打开日历选择其他比赛日期"
-                                ) {
-                                    datePickerDraft = selectedDate
-                                    isDatePickerPresented = true
-                                }
-                            }
-                            .coordinateSpace(name: "football.dateStrip")
-                            .onPreferenceChange(FootballDateChipFrameKey.self) { dateChipFrames = $0 }
-                            .simultaneousGesture(dateStripScrubGesture)
-                            .accessibilityIdentifier("football.home.dateSelector")
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 10)
-                        .padding(.bottom, 10)
-                        .background(Color.clear)
-                    }
-                    .background {
-                        // 未贴顶时保持透明，让顶部暖色环境光与「赛事中心」标题连成一体，不出现色块边界；
-                        // 贴顶后铺与页面同源的暖色底，并按实测状态栏高度向上延伸，盖住状态栏下的穿透。
-                        if homeHeaderMasked {
-                            ZStack {
-                                STVTheme.bg
-                                FootballWarmTopGlow()
-                            }
-                            .ignoresSafeArea(edges: .top)
-                            .padding(.top, statusBarTop)
-                            .offset(y: -statusBarTop)
-                            .overlay(alignment: .bottom) {
-                                // 底缘快速渐隐，柔化遮罩与下方内容的交界；叠在实色之上，不会透卡。
-                                LinearGradient(
-                                    colors: [STVTheme.bg.opacity(0), STVTheme.bg],
-                                    startPoint: .top, endPoint: .bottom
-                                )
-                                .frame(height: 14)
-                            }
-                            .transition(.opacity)
-                        } else {
-                            Color.clear
-                        }
-                    }
-                    .background {
-                        // 测量筛选头顶边（屏幕坐标），区分"已开始滚动"和"真正贴顶"。
-                        GeometryReader { proxy in
-                            Color.clear.preference(
-                                key: FootballStickyHeaderTopKey.self,
-                                value: proxy.frame(in: .global).minY
-                            )
-                        }
-                    }
-                    .animation(.easeInOut(duration: 0.16), value: homeHeaderMasked)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("football.home.stickyHeader")
-                }
-            }
-        }
-        // iOS 16–17 兼容路径依赖内容侧标记上报滚动距离（iOS 18+ 走原生 onScrollGeometryChange）；
-        // 此前首页缺失该标记，导致老系统上滚动信号不来、吸顶遮罩永不出现。
-        .compatScrollYContent()
-        .accessibilityIdentifier("football.home.scrollView")
-        .coordinateSpace(name: "football.home.scroll")
-        // 横向滑动切日期：与纵向滚动同时识别，手势结束再判定（横向位移足够大且明显大于纵向）。
-        // 不再用底层 UIScrollView 手势桥：探测挂载时机不可控，SwiftUI 手势行为完全可预期。
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 12)
-                .onChanged { value in
-                    if abs(value.translation.width) > 16,
-                       abs(value.translation.width) > abs(value.translation.height) * 1.2 {
-                        noteListHorizontalIntent()
-                    }
-                }
-                .onEnded { value in
-                    finishListPan(horizontal: value.translation.width, vertical: value.translation.height)
-                }
-        )
-        // 贴顶判定改用滚动距离：筛选头未贴顶时的首次顶边采样减去状态栏高度。
-        // pinned header 的 preference 在吸顶后不再可靠更新，不能用实时值判定贴顶。
-        .compatOnScrollYContinuous { y in
-            guard homeHeaderThreshold > 0, y.isFinite else { return }
-            let masked = y >= homeHeaderThreshold
-            if masked != homeHeaderMasked { homeHeaderMasked = masked }
-        }
-        .onPreferenceChange(FootballStickyHeaderTopKey.self) { value in
-            guard value.isFinite, value > 0, stickyHeaderTopSample == nil else { return }
-            // 只采未贴顶时的首个有效值（默认值 0 会被上面的 >0 过滤，不会被误锁）。
-            stickyHeaderTopSample = value
-            recomputeHomeHeaderThreshold()
-        }
-        .background {
-            // 实测状态栏顶部高度：贴顶判定与遮罩延伸量都以它为准。
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear {
-                        statusBarTop = geo.safeAreaInsets.top
-                        recomputeHomeHeaderThreshold()
-                    }
-                    .compatOnChange(of: geo.safeAreaInsets.top) { value in
-                        statusBarTop = value
-                        recomputeHomeHeaderThreshold()
-                    }
-            }
-        }
-        .refreshable {
-            await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true)
+            homeFixedHeader
         }
         // 与 App 首页完全同源的暖橙环境光（含状态栏安全区）。
         .dsAmbient(cool: false)
