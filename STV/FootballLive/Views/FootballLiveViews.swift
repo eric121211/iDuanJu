@@ -3072,7 +3072,7 @@ struct FootballMatchDetailView: View {
             }
 
             ForEach(Array(eventDetailLines(event).enumerated()), id: \.offset) { line in
-                Text(line)
+                Text(line.element)
                     .font(.caption2)
                     .foregroundStyle(STVTheme.secondary)
                     .multilineTextAlignment(textAlignment)
@@ -3239,10 +3239,10 @@ struct FootballMatchDetailView: View {
             seenNames.insert(stat.name).inserted ? stat.name : nil
         }
         let statNames = Self.retainedStatGroups.compactMap { group -> String? in
-            candidates.first { stat in
+            candidates.first(where: { stat in
                 group.keys.contains(FootballTeamNameMap.normalize(stat)) ||
                 FootballStatNames.chinese(stat) == group.label
-            }?.name
+            })
         }
 
         return VStack(alignment: .leading, spacing: 12) {
