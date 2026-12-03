@@ -47,6 +47,7 @@ struct SourcesView: View {
                         DSToggleRow("底部导航显示「小说」", isOn: Binding(get: { gate.showNovelTab }, set: { gate.setShowNovelTab($0) }), icon: "text.book.closed", subtitle: "在底部导航栏（平板侧栏）显示独立小说入口，与音乐平级")
                         DSToggleRow("底部导航显示「音乐」", isOn: Binding(get: { gate.showMusicTab }, set: { gate.setShowMusicTab($0) }), icon: "music.note", subtitle: "在底部导航栏（平板侧栏）显示独立音乐入口")
                         DSToggleRow("底部导航显示「TVBox」", isOn: Binding(get: { gate.showTVBoxTab }, set: { gate.setShowTVBoxTab($0) }), icon: "tv", subtitle: "默认关闭；开启后在底部导航栏（平板侧栏）显示 TVBox 入口")
+                        DSToggleRow("底部导航显示「赛事」", isOn: Binding(get: { gate.showFootballLiveTab }, set: { gate.setShowFootballLiveTab($0) }), icon: "sportscourt", subtitle: "在底部导航栏（平板侧栏）显示独立赛事直播入口")
                         DSToggleRow("启用苹果 CMS 采集站", isOn: Binding(get: { gate.enableCMS }, set: { gate.setEnableCMS($0) }), icon: "server.rack", subtitle: "默认关闭；开启后可在「插件」中管理采集站并在首页与搜索中显示")
                     }
                     DSSection(gate.enableCMS ? "插件与采集站" : "插件", separatorInset: 58) {

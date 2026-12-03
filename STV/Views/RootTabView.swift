@@ -26,7 +26,7 @@ struct RootTabView: View {
     @State private var outgoingTab: Int = -1
     @State private var tabDirection: CGFloat = 0
     @State private var mountedTabs: Set<Int>
-    @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
+    @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
     @State private var musicDragProgress: CGFloat = 0
     @Namespace private var musicPlayerNS
 
@@ -35,8 +35,9 @@ struct RootTabView: View {
     static let profileTabId = 4
     static let searchTabId = 5
     static let novelTabId = 6
+    static let footballTabId = 7
 
-    static func visibleItems(showTVBox: Bool = false, showMusic: Bool, showNovel: Bool = true) -> [TabItem] {
+    static func visibleItems(showTVBox: Bool = false, showFootballLive: Bool = true, showMusic: Bool, showNovel: Bool = true) -> [TabItem] {
         var list: [TabItem] = [
             TabItem(id: 0, title: "首页", symbol: "house.fill"),
         ]
@@ -44,6 +45,9 @@ struct RootTabView: View {
             list.append(TabItem(id: tvboxTabId, title: "TVBox", symbol: "tv.fill"))
         }
         list.append(TabItem(id: 2, title: "找剧", symbol: "square.grid.2x2.fill"))
+        if showFootballLive {
+            list.append(TabItem(id: footballTabId, title: "赛事", symbol: "sportscourt.fill"))
+        }
         if showMusic {
             list.append(TabItem(id: musicTabId, title: "音乐", symbol: "music.note"))
         }
@@ -61,7 +65,7 @@ struct RootTabView: View {
             initial = Self.musicTabId
         } else if env["STV_HOME_TAB"] == "novel" || env["STV_HOME_SRC"] == "novel" {
             initial = Self.novelTabId
-        } else if let raw = env["STV_TAB"], let idx = Int(raw), (0...Self.novelTabId).contains(idx) {
+        } else if let raw = env["STV_TAB"], let idx = Int(raw), (0...Self.footballTabId).contains(idx) {
             initial = idx
         } else {
             initial = 0
@@ -73,7 +77,7 @@ struct RootTabView: View {
     var body: some View {
         GeometryReader { geo in
             let metrics = LayoutMetrics(width: geo.size.width, height: geo.size.height)
-            let navItems = Self.visibleItems(showTVBox: gate.showTVBoxTab, showMusic: gate.showMusicTab, showNovel: gate.showNovelTab)
+            let navItems = Self.visibleItems(showTVBox: gate.showTVBoxTab, showFootballLive: gate.showFootballLiveTab, showMusic: gate.showMusicTab, showNovel: gate.showNovelTab)
             let showNav = paths[tab].isEmpty
             let showRail = showNav && metrics.useRail
             let showBottomBar = showNav && !metrics.useRail
@@ -94,6 +98,9 @@ struct RootTabView: View {
                             tabSlot(Self.tvboxTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { TVBoxHubView() }
                         }
                         tabSlot(2, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { CategoryView() }
+                        if gate.showFootballLiveTab {
+                            tabSlot(Self.footballTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { FootballLiveModuleView() }
+                        }
                         if gate.showMusicTab {
                             tabSlot(Self.musicTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { MusicHomeView(isRootTab: true) }
                         }
@@ -152,6 +159,9 @@ struct RootTabView: View {
                     }
                     .compatOnChange(of: gate.showTVBoxTab) { on in
                         if !on && tab == Self.tvboxTabId { tab = 0 }
+                    }
+                    .compatOnChange(of: gate.showFootballLiveTab) { on in
+                        if !on && tab == Self.footballTabId { tab = 0 }
                     }
                     .compatOnChange(of: colorScheme) { _ in
                         StatusBarGate.shared.refreshAppearance()
@@ -253,6 +263,7 @@ private struct Stack<V: View>: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: reserveBottomBar ? GlassTabBar.clearance : 0) }
                 .routes()
         }.environment(\.zoomNS, ns)
+        .environment(\.appNavigationPath, path)
     }
 }
 

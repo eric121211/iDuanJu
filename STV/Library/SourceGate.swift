@@ -88,6 +88,7 @@ final class SourceGate: ObservableObject {
         showNovelTab = (d.object(forKey: Self.showNovelKey) as? Bool) ?? true
         showMusicTab = (d.object(forKey: Self.showMusicKey) as? Bool) ?? true
         showTVBoxTab = (d.object(forKey: Self.showTVBoxKey) as? Bool) ?? false
+        showFootballLiveTab = (d.object(forKey: Self.showFootballLiveKey) as? Bool) ?? true
         enableCMS = (d.object(forKey: Self.enableCMSKey) as? Bool) ?? false
         #if DEBUG
         if ProcessInfo.processInfo.environment["STV_TAB"] == "1" { showTVBoxTab = true }
@@ -181,6 +182,7 @@ final class SourceGate: ObservableObject {
         showNovelTab = (d.object(forKey: Self.showNovelKey) as? Bool) ?? true
         showMusicTab = (d.object(forKey: Self.showMusicKey) as? Bool) ?? true
         showTVBoxTab = (d.object(forKey: Self.showTVBoxKey) as? Bool) ?? false
+        showFootballLiveTab = (d.object(forKey: Self.showFootballLiveKey) as? Bool) ?? true
         enableCMS = (d.object(forKey: Self.enableCMSKey) as? Bool) ?? false
         revision += 1
     }

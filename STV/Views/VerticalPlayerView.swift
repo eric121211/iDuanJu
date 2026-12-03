@@ -7,23 +7,46 @@ import UIKit
 struct VerticalPlayerView: View {
     let series: HGSeries
     let startIndex: Int?
+    let footballMatch: FootballLiveMatch?
+    let footballDetail: FootballLiveMatchDetail?
     @State private var switched: HGSeries?
+
+    init(
+        series: HGSeries,
+        startIndex: Int?,
+        footballMatch: FootballLiveMatch? = nil,
+        footballDetail: FootballLiveMatchDetail? = nil
+    ) {
+        self.series = series
+        self.startIndex = startIndex
+        self.footballMatch = footballMatch
+        self.footballDetail = footballDetail
+    }
 
     var body: some View {
         let s = switched ?? series
-        PlayerScreen(series: s, startIndex: switched == nil ? startIndex : nil) { next in switched = next }
-            .id(s.id)
+        PlayerScreen(
+            series: s,
+            startIndex: switched == nil ? startIndex : nil,
+            footballMatchData: switched == nil ? footballMatch : nil,
+            footballMatchDetail: switched == nil ? footballDetail : nil
+        ) { next in switched = next }
+        .id(s.id)
     }
 }
 
 struct PlayerScreen: View {
     let series: HGSeries
     let startIndex: Int?
+    let footballMatchData: FootballLiveMatch?
+    let footballMatchDetail: FootballLiveMatchDetail?
     private let suppliedDetail: HGSeriesDetail?
     var onSwitchSeries: (HGSeries) -> Void = { _ in }
     @StateObject private var co: PlaybackCoordinator
     @State private var seasons: [HGSeries] = []
     @ObservedObject private var danmaku = DanmakuSettings.shared
+    @ObservedObject private var footballStore = FootballLiveStore.shared
+    @Environment(\.scenePhase) private var scenePhase
     /// 画面铺满 (aspectFill) vs 完整自适应 (aspect) — hongguo-open-player fitMode.
     @AppStorage("stv.player.fill") private var fillScreen = false
     /// Technical info strip (⋯ → 技术信息).
@@ -70,8 +93,80 @@ struct PlayerScreen: View {
         layoutMetrics.isPad && layoutMetrics.isLandscape && layoutMetrics.width >= 840 && aspect < 1.0 && !co.pipActive && !co.episodes.isEmpty
     }
 
-    init(series: HGSeries, startIndex: Int?, detail: HGSeriesDetail? = nil, resolve: ((Int) async throws -> PlaybackCoordinator.Source)? = nil, onSwitchSeries: @escaping (HGSeries) -> Void = { _ in }) {
+    /// Football streams reuse the native player, but retain match context in its glass HUD.
+    private var footballMatch: LiveMatchInfo? { series.liveMatch }
+    /// Keep the match-specific chrome isolated from dramas, TVBox and other live channels.
+    private var isFootballLive: Bool { footballMatch != nil && co.isLive && suppliedDetail == nil }
+
+    private var footballIsCurrentlyLive: Bool {
+        guard let snapshot = footballMatchData else { return footballMatch?.status == "live" }
+        let state = footballStore.match(id: snapshot.id)?.state ?? snapshot.state
+        return [.live, .extraTime, .penalties, .suspended].contains(state)
+    }
+
+    private var footballClock: String? {
+        guard let snapshot = footballMatchData else { return footballMatch?.elapsedTime }
+        return footballStore.match(id: snapshot.id)?.displayClock ?? snapshot.displayClock
+    }
+
+    private var footballScoreline: String {
+        if let snapshot = footballMatchData {
+            let latest = footballStore.match(id: snapshot.id) ?? snapshot
+            let score = latest.homeScore.map(String.init).flatMap { home in latest.awayScore.map { "\(home) : \($0)" } } ?? "VS"
+            return "\(latest.homeTeam.name)  \(score)  \(latest.awayTeam.name)"
+        }
+        guard let match = footballMatch else { return series.title }
+        let score = match.homeScore.map(String.init).flatMap { home in match.awayScore.map { "\(home) : \($0)" } } ?? "VS"
+        return "\(match.home.name)  \(score)  \(match.away.name)"
+    }
+
+    @ViewBuilder
+    private var footballPlayerContext: some View {
+        if let match = footballMatch {
+            VStack(alignment: .center, spacing: 2) {
+                Text(match.league ?? "赛事直播")
+                    .font(.system(size: 9, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(.white.opacity(0.62))
+                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(footballScoreline)
+                        .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.62)
+                    if footballIsCurrentlyLive {
+                        Text("LIVE")
+                            .font(.system(size: 8, weight: .heavy, design: .rounded))
+                            .tracking(0.4)
+                            .foregroundStyle(Color.green)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color.green.opacity(0.16), in: Capsule())
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                if let clock = footballClock, !clock.isEmpty, footballIsCurrentlyLive {
+                    Text(clock.hasSuffix("'") ? clock : "\(clock)'")
+                        .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Color.green.opacity(0.95))
+                } else if let status = match.statusText, !status.isEmpty {
+                    Text(status)
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.58))
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: 180, alignment: .center)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("player.football.scoreboard")
+        }
+    }
+
+    init(series: HGSeries, startIndex: Int?, detail: HGSeriesDetail? = nil, footballMatchData: FootballLiveMatch? = nil, footballMatchDetail: FootballLiveMatchDetail? = nil, resolve: ((Int) async throws -> PlaybackCoordinator.Source)? = nil, onSwitchSeries: @escaping (HGSeries) -> Void = { _ in }) {
         self.series = series; self.startIndex = startIndex; self.onSwitchSeries = onSwitchSeries
+        self.footballMatchData = footballMatchData
+        self.footballMatchDetail = footballMatchDetail
         suppliedDetail = detail
         _co = StateObject(wrappedValue: PlaybackCoordinator(series: series, resolve: resolve))
     }
@@ -196,7 +291,7 @@ struct PlayerScreen: View {
                     } else {
                         if locked {
                             if controlsVisible { lockOnly(full, ins: ins).transition(.opacity) }
-                        } else if co.isLive, controlsVisible, !centerSuppressed, co.current != nil, co.readyIndex == co.current, !scrubbing, panel == nil {
+                        } else if co.isLive, !isFootballLive, controlsVisible, !centerSuppressed, co.current != nil, co.readyIndex == co.current, !scrubbing, panel == nil {
                             PlayerCenterControls(co: co, onInteract: flashChrome, spacing: landscape ? 72 : 44)
                                 .position(x: landscape ? full.width / 2 : rect.midX, y: landscape ? full.height / 2 : rect.midY)
                                 .transition(.opacity)
@@ -284,9 +379,34 @@ struct PlayerScreen: View {
             if co.current == nil { await load() }
         }
         .task { await screenshotHooks() }
+        .task(id: "football-player:\(footballMatchData?.id ?? "none"):\(scenePhase == .active)") {
+            guard let initial = footballMatchData, let slug = initial.leagueSlug, scenePhase == .active else { return }
+            let eventID = initial.providerEventID
+            let date: Date? = {
+                guard let kickoff = initial.kickoffAt else { return nil }
+                let parts = Calendar.current.dateComponents([.year, .month, .day], from: kickoff)
+                var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(secondsFromGMT: 0)!
+                return utc.date(from: parts)
+            }()
+            await footballStore.loadDetail(leagueSlug: slug, eventID: eventID)
+            var secondsSinceDetailRefresh = 0
+            while !Task.isCancelled, scenePhase == .active {
+                let latestState = footballStore.match(id: initial.id)?.state ?? initial.state
+                if [.finished, .postponed, .cancelled].contains(latestState) { break }
+                do { try await Task.sleep(nanoseconds: 20_000_000_000) } catch { break }
+                guard !Task.isCancelled, scenePhase == .active else { break }
+                await footballStore.refreshMatch(leagueSlug: slug, eventID: eventID, date: date)
+                secondsSinceDetailRefresh += 20
+                let refreshedState = footballStore.match(id: initial.id)?.state ?? latestState
+                if let interval = FootballLiveScheduler.detailRefreshInterval(for: refreshedState), secondsSinceDetailRefresh >= Int(interval) {
+                    await footballStore.loadDetail(leagueSlug: slug, eventID: eventID, forceRefresh: true)
+                    secondsSinceDetailRefresh = 0
+                }
+            }
+        }
         .task(id: lastInteraction) {
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            guard !noAutoHide, !co.paused || locked else { return }
+            guard !noAutoHide, !co.paused || locked || isFootballLive else { return }
             withAnimation(.easeOut(duration: 0.2)) { showChrome = false }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
@@ -681,7 +801,8 @@ struct PlayerScreen: View {
             LiquidGlassGroup(spacing: 12) {
                 HStack(spacing: 12) {
                     PlayerIconButton(symbol: "chevron.left", label: "返回") { exitPlayer() }
-                    Spacer()
+                    footballPlayerContext
+                    Spacer(minLength: 4)
                     PlayerIconCluster {
                         PlayerClusterIcon(symbol: "pip.enter", label: "画中画") { co.togglePiP() }
                             .disabled(!co.pipPossible).opacity(co.pipPossible ? 1 : 0.5)
@@ -856,8 +977,9 @@ struct PlayerScreen: View {
                         .opacity(dim).modifier(ChromeFade(on: chrome))
                     if let i = co.current, co.episodes.indices.contains(i) {
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(mainTitle(i))
+                            Text(co.isLive && footballMatch != nil ? footballScoreline : mainTitle(i))
                                 .font(.system(size: 16, weight: .bold)).lineLimit(1)
+                                .minimumScaleFactor(co.isLive && footballMatch != nil ? 0.78 : 1.0)
                                 .accessibilityIdentifier("player.title")
                                 .accessibilityValue("第\(co.episodes[i].ep)集")
                             Group {
@@ -1455,8 +1577,18 @@ struct PlayerScreen: View {
             guard !d.episodes.isEmpty else { throw ProviderError.upstream(d.isLive ? "这个直播源没有频道" : "暂无可播放分集") }
             if d.isLive {
                 co.detail = d
-                let last = LiveHooks.lastChannel(series)?.index(in: d.episodes)
-                co.select(min(max(0, startIndex.map { LiveHooks.place($0, picked, in: d.episodes) } ?? last ?? 0), d.episodes.count - 1))
+                if series.liveMatch != nil {
+                    // Football plugin channels use the same player/live pipeline, while honoring
+                    // the line selected on the dedicated event detail page.
+                    co.adoptPreferredLine()
+                    let channels = co.episodes
+                    guard !channels.isEmpty else { throw ProviderError.upstream("这个赛事线路没有可用频道") }
+                    co.select(min(max(0, startIndex ?? 0), channels.count - 1))
+                } else {
+                    // Preserve the existing TVBox and other native live-source selection behavior.
+                    let last = LiveHooks.lastChannel(series)?.index(in: d.episodes)
+                    co.select(min(max(0, startIndex.map { LiveHooks.place($0, picked, in: d.episodes) } ?? last ?? 0), d.episodes.count - 1))
+                }
                 flashChrome()
                 return
             }

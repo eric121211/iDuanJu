@@ -76,10 +76,23 @@ struct BoardSpec: Hashable, Identifiable {
     }
 }
 
+private struct AppNavigationPathKey: EnvironmentKey {
+    static let defaultValue = Binding.constant(NavigationPath())
+}
+
+extension EnvironmentValues {
+    var appNavigationPath: Binding<NavigationPath> {
+        get { self[AppNavigationPathKey.self] }
+        set { self[AppNavigationPathKey.self] = newValue }
+    }
+}
+
 enum Route: Hashable {
     case series(HGSeries)
     case board(BoardSpec)
     case play(HGSeries, Int?)
+    /// 赛事直播播放：沿用共享播放器路由并携带比赛上下文。
+    case footballPlay(HGSeries, Int?, FootballLiveMatch, FootballLiveMatchDetail?)
     case actor(HGCelebrity)
     case search
     case searchFromSource(DramaSource)
@@ -132,6 +145,8 @@ extension View {
             case .series(let s): DramaDetailView(series: s)
             case .board(let b): BoardListView(board: b)
             case .play(let s, let i): VerticalPlayerView(series: s, startIndex: i)
+            case .footballPlay(let s, let i, let match, let detail):
+                VerticalPlayerView(series: s, startIndex: i, footballMatch: match, footballDetail: detail)
             case .actor(let a): ActorView(actor: a)
             case .search: SearchView(pushed: true)
             case .searchFromSource(let source): SearchView(pushed: true, initialSource: source)
@@ -311,6 +326,11 @@ enum Catalog {
         // live lists are cached (and refreshed) by the TVBox engine; their groups depend on what the user unlocked
         if s.source.tvboxLiveUID == nil { details[s.id] = d }
         return d
+    }
+
+    /// 详情页已经拿到直播线路时写入缓存，点线路进播放器时不再重复请求插件。
+    @MainActor static func primeDetail(_ d: HGSeriesDetail, for s: HGSeries) {
+        details[s.id] = d
     }
 
     /// 红果 second pass: cast / tags / rating from the official site, merged into the cached detail.

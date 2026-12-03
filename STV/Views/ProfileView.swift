@@ -106,6 +106,11 @@ struct ProfileView: View {
                 await Task.detached { try? FileManager.default.removeItem(at: EpisodePlaybackLoader.cacheDir) }.value
                 message = "播放缓存已清空"
             }
+            maintenance("清空赛事缓存", "sportscourt") {
+                FootballLiveCache().removeAll()
+                FootballLogoStore.shared.removeAll()
+                message = "赛事缓存已清空"
+            }
         }
     }
 

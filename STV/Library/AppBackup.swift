@@ -117,6 +117,7 @@ enum AppBackup {
             var showNovelTab: Bool? = nil
             var showMusicTab: Bool? = nil
             var showTVBoxTab: Bool? = nil
+            var showFootballLiveTab: Bool? = nil
             var enableCMS: Bool? = nil
             var adultChannels: Bool? = nil
             var adultManga: Bool? = nil
@@ -1282,6 +1283,7 @@ enum AppBackup {
             showNovelTab: gate.showNovelTab,
             showMusicTab: gate.showMusicTab,
             showTVBoxTab: gate.showTVBoxTab,
+            showFootballLiveTab: gate.showFootballLiveTab,
             enableCMS: gate.enableCMS,
             adultChannels: gate.adultChannels,
             adultManga: gate.adultManga
@@ -1738,6 +1740,7 @@ enum AppBackup {
             if let v = hp.showNovelTab { d.set(v, forKey: "stv.home.showNovel") }
             if let v = hp.showMusicTab { d.set(v, forKey: "stv.home.showMusic") }
             if let v = hp.showTVBoxTab { d.set(v, forKey: "stv.home.showTVBox") }
+            if let v = hp.showFootballLiveTab { d.set(v, forKey: "stv.home.showFootballLive") }
             if let v = hp.enableCMS { d.set(v, forKey: "stv.sources.enableCMS") }
             if hp.adultChannels == true { d.set(true, forKey: "stv.sources.adultChannels") }
             if hp.adultManga == true { d.set(true, forKey: "stv.sources.adultManga") }

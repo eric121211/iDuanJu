@@ -36,6 +36,14 @@ final class OrientationGate: NSObject, UIApplicationDelegate {
         Self.isPad ? .all : Self.mask
     }
 
+    /// Release the sensor-rotation lock while a player screen is visible. Legacy alias used by the
+    /// football embedded flow; identical semantics to `unlock()`.
+    @MainActor static func allowDeviceRotation() {
+        rotationGeneration += 1
+        mask = isPad ? .all : .allButUpsideDown
+        refresh()
+    }
+
     @MainActor static func unlock() {
         rotationGeneration += 1
         mask = isPad ? .all : .allButUpsideDown
