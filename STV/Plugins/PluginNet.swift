@@ -165,6 +165,41 @@ enum PluginFixtures {
     nonisolated(unsafe) static var responder: ((URLRequest) -> Reply?)?
 }
 
+/// Cancellation for one QuickJS call. It owns only that call's active URLSessionTask.
+final class PluginCallCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    private var activeTask: URLSessionTask?
+
+    var isCancelled: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return cancelled
+    }
+
+    func install(_ task: URLSessionTask) -> Bool {
+        lock.lock()
+        guard !cancelled else { lock.unlock(); return false }
+        activeTask = task
+        lock.unlock()
+        return true
+    }
+
+    func clear(_ task: URLSessionTask) {
+        lock.lock()
+        if activeTask === task { activeTask = nil }
+        lock.unlock()
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        let task = activeTask
+        activeTask = nil
+        lock.unlock()
+        task?.cancel()
+    }
+}
+
 /// The only network path a plugin has. Every request (and every redirect hop) must hit an allow-listed
 /// domain that does not resolve to loopback/private ranges. Cookies come from the plugin's own jar only.
 final class PluginNet: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
@@ -227,7 +262,8 @@ final class PluginNet: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
                                                 "content-length", "transfer-encoding", "te", "upgrade", "proxy-connection", "keep-alive"]
 
     /// Synchronous on purpose: runs on the plugin's own thread while the script waits.
-    func perform(_ req0: URLRequest, follow: Bool = true, timeout: TimeInterval = 20) throws -> Response {
+    func perform(_ req0: URLRequest, follow: Bool = true, timeout: TimeInterval = 20, cancellation: PluginCallCancellation? = nil) throws -> Response {
+        if cancellation?.isCancelled == true { throw CancellationError() }
         guard let url = req0.url else { throw PluginError.runtime(code: "E_PERMISSION", message: "地址无效") }
         // Prevent a response started under an old plugin version from repopulating
         // the learned-domain cache after update, uninstall or Clear Data.
@@ -261,9 +297,16 @@ final class PluginNet: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
             sem.signal()
         }
         lock.lock(); redirectInfo[task.taskIdentifier] = (follow, nil, 0); lock.unlock()
+        if let cancellation, !cancellation.install(task) {
+            lock.lock(); redirectInfo.removeValue(forKey: task.taskIdentifier); lock.unlock()
+            task.cancel()
+            throw CancellationError()
+        }
         task.resume()
         sem.wait()
+        cancellation?.clear(task)
         lock.lock(); let info = redirectInfo.removeValue(forKey: task.taskIdentifier); lock.unlock()
+        if cancellation?.isCancelled == true { throw CancellationError() }
         if let blocked = info?.blocked {
             log("✕ 跳转被拦截 \(url.host ?? "") → \(blocked)")
             throw PluginError.runtime(code: "E_PERMISSION", message: "跳转到未授权地址：\(blocked)")
