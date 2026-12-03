@@ -870,7 +870,11 @@ struct JSVideoProvider: SiteProvider {
         if rec.manifest.type == .live {
             do {
                 o = try await FootballLiveJSProvider.resolve(s, episode: ep, pluginID: pluginID)
-            } catch PluginError.runtime(let code, _) where code == "E_UNSUPPORTED" {
+            } catch let error as PluginError {
+                guard case .runtime(let code, _) = error, code == "E_UNSUPPORTED" else { throw error }
+                // 仅当插件可用时才判定为"旧 vid 被拒"。插件停用（PluginStore 同样抛 E_UNSUPPORTED）、
+                // 未安装等环境性错误不升级，原样抛给线路失败阶梯处理。
+                guard rec.enabled else { throw error }
                 // 旧 vid 被插件拒绝：插件当前索引已不接受旧的比赛匹配（如双源匹配漂移），
                 // 原地用旧 vid 重试没有意义。强制重新匹配赛事派生新线路后重试一次（足球专属，带冷却）。
                 o = try await FootballLivePluginBridge.escalatedResolve(s, episode: ep, pluginID: pluginID)
