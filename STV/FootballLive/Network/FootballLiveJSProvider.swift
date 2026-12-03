@@ -1,0 +1,147 @@
+import Foundation
+
+/// Dedicated protocol adapter for PluginType.live. It deliberately does not use the normal
+/// video-plugin detail/play contract. PluginRuntime is reused only for the existing QuickJS
+/// sandbox, network allow-list, cookies, storage and signature/integrity enforcement.
+enum FootballLiveJSProvider {
+    static let protocolVersion = 1
+
+    static func status(pluginID: String) async throws -> [String: Any] {
+        try await PluginRuntime.call(pluginID, "getStatus", ["protocol": protocolVersion]) as? [String: Any] ?? [:]
+    }
+
+    static func detail(_ series: HGSeries, pluginID: String) async throws -> HGSeriesDetail {
+        guard let match = series.liveMatch else {
+            throw ProviderError.invalid("赛事直播 Provider 缺少 ESPN 比赛上下文")
+        }
+        let espnMatch = matchPayload(match)
+        let matchDate = match.matchDate ?? ""
+        let matchesValue = try await PluginRuntime.call(pluginID, "getMatches", [
+            "protocol": protocolVersion,
+            "date": matchDate,
+            "league": match.league ?? "",
+            "status": match.status
+        ])
+        let sourceMatches: [[String: Any]]
+        if let array = matchesValue as? [[String: Any]] {
+            sourceMatches = array
+        } else if let object = matchesValue as? [String: Any] {
+            sourceMatches = (object["matches"] as? [[String: Any]]) ?? (object["items"] as? [[String: Any]]) ?? []
+        } else {
+            sourceMatches = []
+        }
+        guard !sourceMatches.isEmpty else {
+            throw ProviderError.upstream("直播源没有返回可匹配的赛事")
+        }
+
+        let matchResult = try await PluginRuntime.call(pluginID, "matchEvent", [
+            "protocol": protocolVersion,
+            "espnMatch": espnMatch,
+            "matches": sourceMatches
+        ])
+        let matched = matchResult as? [String: Any] ?? [:]
+        let eventID = PluginOut.s(matched["eventId"] ?? matched["id"], max: 160)
+        let isMatched = matched["matched"] as? Bool ?? !eventID.isEmpty
+        guard isMatched, !eventID.isEmpty else {
+            throw ProviderError.upstream("直播源未匹配到这场 ESPN 比赛")
+        }
+
+        let channelResult = try await PluginRuntime.call(pluginID, "getChannels", [
+            "protocol": protocolVersion,
+            "eventId": eventID,
+            "espnMatch": espnMatch
+        ])
+        let channelObject = channelResult as? [String: Any] ?? [:]
+        let rawLines = (channelObject["lines"] as? [[String: Any]]) ?? []
+        let lines: [HGPlayLine] = rawLines.prefix(30).enumerated().compactMap { lineIndex, rawLine in
+            let lineID = PluginOut.s(rawLine["id"], max: 120).nonEmptyOr("line-\(lineIndex + 1)")
+            let lineName = PluginOut.s(rawLine["name"], max: 60).nonEmptyOr("线路\(lineIndex + 1)")
+            let rawChannels = (rawLine["channels"] as? [[String: Any]]) ?? (rawLine["episodes"] as? [[String: Any]]) ?? []
+            let channels = rawChannels.prefix(3000).enumerated().compactMap { channelIndex, rawChannel -> HGEpisode? in
+                let channelID = PluginOut.s(rawChannel["id"] ?? rawChannel["channelId"], max: 1200)
+                guard !channelID.isEmpty else { return nil }
+                let title = PluginOut.s(rawChannel["name"] ?? rawChannel["title"], max: 100).nonEmptyOr("频道\(channelIndex + 1)")
+                // event ID is carried with the episode so the shared player can resolve it later.
+                return HGEpisode(ep: channelIndex + 1, vid: eventID + "|" + channelID, duration: 0, title: title, page: lineID)
+            }
+            guard !channels.isEmpty else { return nil }
+            return HGPlayLine(id: lineID, name: lineName, episodes: channels)
+        }
+        guard !lines.isEmpty else { throw ProviderError.upstream("直播源没有返回可播放频道") }
+        let channels = lines.first?.episodes ?? []
+        let title = PluginOut.s(channelObject["title"], max: 200).nonEmptyOr(series.title)
+        return HGSeriesDetail(
+            source: series.source,
+            seriesId: series.seriesId,
+            title: title,
+            cover: series.cover,
+            desc: PluginOut.s(channelObject["description"], max: 2000),
+            author: nil,
+            actors: [],
+            onlineTime: 0,
+            totalEps: channels.count,
+            episodes: channels,
+            tags: [],
+            episodeLabel: "直播频道",
+            lines: lines,
+            isLive: true
+        )
+    }
+
+    static func resolve(_ series: HGSeries, episode: HGEpisode, pluginID: String) async throws -> [String: Any] {
+        let components = episode.vid.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+        guard components.count == 2, !components[0].isEmpty, !components[1].isEmpty else {
+            throw ProviderError.invalid("直播频道标识无效")
+        }
+        let match = series.liveMatch.map(matchPayload) ?? [:]
+        // JS 脚本本身有 10s 执行超时，但插件内部网络请求外层没有总超时：挂死时播放会永远转圈。
+        // 20s 后抛错，交给线路失败的统一自愈（重解析→换画质→换线路→错误卡）。
+        let value = try await Self.withTimeout(20) {
+            try await PluginRuntime.call(pluginID, "resolve", [
+                "protocol": protocolVersion,
+                "eventId": String(components[0]),
+                "lineId": episode.page ?? "",
+                "channelId": String(components[1]),
+                "espnMatch": match
+            ])
+        }
+        return value as? [String: Any] ?? [:]
+    }
+
+    private static func withTimeout<T>(_ seconds: TimeInterval, _ op: @escaping () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await op() }
+            group.addTask {
+                try await Task.sleep(for: .seconds(seconds))
+                throw ProviderError.upstream("直播地址解析超时（\(Int(seconds)) 秒），请重试或换线路")
+            }
+            guard let first = try await group.next() else {
+                throw ProviderError.upstream("直播地址解析失败")
+            }
+            group.cancelAll()
+            return first
+        }
+    }
+
+    private static func matchPayload(_ match: LiveMatchInfo) -> [String: Any] {
+        var home: [String: Any] = ["name": match.home.name]
+        if let logo = match.home.logo { home["logo"] = logo }
+        if let id = match.home.sourceID { home["sourceId"] = id }
+        if let abbr = match.home.abbreviation { home["abbreviation"] = abbr }
+        var away: [String: Any] = ["name": match.away.name]
+        if let logo = match.away.logo { away["logo"] = logo }
+        if let id = match.away.sourceID { away["sourceId"] = id }
+        if let abbr = match.away.abbreviation { away["abbreviation"] = abbr }
+        var result: [String: Any] = [
+            "home": home, "away": away, "status": match.status,
+            "league": match.league ?? "", "date": match.matchDate ?? "",
+            "kickoff": match.kickoff ?? ""
+        ]
+        if let slug = match.leagueSlug { result["leagueSlug"] = slug }
+        if let eventID = match.eventID { result["eventId"] = eventID }
+        if let score = match.homeScore { result["homeScore"] = score }
+        if let score = match.awayScore { result["awayScore"] = score }
+        if let clock = match.elapsedTime { result["elapsedTime"] = clock }
+        return result
+    }
+}

@@ -46,6 +46,8 @@ final class SourceGate: ObservableObject {
     @Published private(set) var showMusicTab: Bool
     /// Bottom tab / iPad rail TVBox entry. Default OFF (opt-in via 片源管理 or 频道开关).
     @Published private(set) var showTVBoxTab: Bool
+    /// Bottom tab / iPad rail 赛事中心 entry. Default ON.
+    @Published private(set) var showFootballLiveTab: Bool
     /// Built-in MacCMS (苹果 CMS 采集站) adapter visibility. Default OFF (opt-in via 片源管理).
     @Published private(set) var enableCMS: Bool
     /// Bumped after every state mutation so views observing `$revision` always read post-mutation values.
@@ -63,6 +65,7 @@ final class SourceGate: ObservableObject {
     private static let showNovelKey = "stv.home.showNovel"
     private static let showMusicKey = "stv.home.showMusic"
     private static let showTVBoxKey = "stv.home.showTVBox"
+    private static let showFootballLiveKey = "stv.home.showFootballLive"
     private static let enableCMSKey = "stv.sources.enableCMS"
 
     private init() {
@@ -138,6 +141,7 @@ final class SourceGate: ObservableObject {
     func setShowNovelTab(_ on: Bool) { showNovelTab = on; d.set(on, forKey: Self.showNovelKey); revision += 1 }
     func setShowMusicTab(_ on: Bool) { showMusicTab = on; d.set(on, forKey: Self.showMusicKey); revision += 1 }
     func setShowTVBoxTab(_ on: Bool) { showTVBoxTab = on; d.set(on, forKey: Self.showTVBoxKey); revision += 1 }
+    func setShowFootballLiveTab(_ on: Bool) { showFootballLiveTab = on; d.set(on, forKey: Self.showFootballLiveKey); revision += 1 }
     func setEnableCMS(_ on: Bool) { enableCMS = on; d.set(on, forKey: Self.enableCMSKey); revision += 1 }
 
     func set(_ s: DramaSource, on: Bool) {

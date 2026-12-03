@@ -379,7 +379,52 @@ struct JSVideoProvider: SiteProvider {
                         actors: PluginOut.strings(o["actors"]),
                         episodeCount: epCount, playCount: playCount, followCount: followCount,
                         orientation: orient == "portrait" || orient == "landscape" ? orient : nil,
-                        isNew: isNew, tags: tags)
+                        isNew: isNew, tags: tags,
+                        liveMatch: Self.parseLiveMatch(o["liveMatch"], pluginID: pluginID))
+    }
+
+    /// Parse the optional live-event payload shared by initial feeds and live refresh responses.
+    private static func parseLiveMatch(_ value: Any?, pluginID: String) -> LiveMatchInfo? {
+        guard let raw = value as? [String: Any],
+              let homeRaw = raw["home"] as? [String: Any],
+              let awayRaw = raw["away"] as? [String: Any] else { return nil }
+        let homeName = PluginOut.s(homeRaw["name"], max: 80)
+        let awayName = PluginOut.s(awayRaw["name"], max: 80)
+        guard !homeName.isEmpty, !awayName.isEmpty else { return nil }
+        func logo(_ team: [String: Any]) -> String? {
+            let url = PluginOut.url(team["logo"])
+            guard !url.isEmpty else { return nil }
+            return PluginMedia.ref(plugin: pluginID, url: url, headers: PluginOut.headers(team["logoHeaders"]))
+        }
+        let statusRaw = PluginOut.s(raw["status"], max: 20).lowercased()
+        let status = ["scheduled", "live", "finished"].contains(statusRaw) ? statusRaw : "scheduled"
+        let homeScore = raw["homeScore"] as? Int
+        let awayScore = raw["awayScore"] as? Int
+        let hasScore = homeScore.map { $0 >= 0 } == true && awayScore.map { $0 >= 0 } == true
+        return LiveMatchInfo(
+            home: LiveMatchTeam(name: homeName, logo: logo(homeRaw)),
+            away: LiveMatchTeam(name: awayName, logo: logo(awayRaw)),
+            league: PluginOut.s(raw["league"], max: 100).nilIfEmpty,
+            round: PluginOut.s(raw["round"], max: 60).nilIfEmpty,
+            homeScore: hasScore ? homeScore : nil,
+            awayScore: hasScore ? awayScore : nil,
+            status: status,
+            matchDate: PluginOut.s(raw["date"], max: 24).nilIfEmpty,
+            kickoff: PluginOut.s(raw["kickoff"], max: 24).nilIfEmpty,
+            statusText: PluginOut.s(raw["statusText"], max: 30).nilIfEmpty,
+            elapsedTime: PluginOut.s(raw["elapsedTime"], max: 16).nilIfEmpty
+        )
+    }
+
+    /// Optional plugin hook named liveMatch({id}) refreshes only match metadata.
+    /// It never reloads channel lines or touches the playback coordinator.
+    func refreshLiveMatch(_ series: HGSeries) async throws -> LiveMatchInfo? {
+        guard series.liveMatch != nil else { return nil }
+        let response = try await PluginRuntime.call(pluginID, "liveMatch", ["id": series.seriesId])
+        if response is NSNull { return nil }
+        let object = response as? [String: Any]
+        let payload = object?["liveMatch"] ?? response
+        return Self.parseLiveMatch(payload, pluginID: pluginID)
     }
 
     private func page(_ v: Any, _ p: Int) -> HGPage {
@@ -541,11 +586,57 @@ struct JSVideoProvider: SiteProvider {
     }
 
     func detail(_ s: HGSeries) async throws -> HGSeriesDetail {
-        let o = try await PluginRuntime.call(pluginID, "detail", ["id": s.seriesId]) as? [String: Any] ?? [:]
+        if PluginStore.snapshot(pluginID)?.manifest.type == .live {
+            return try await FootballLiveJSProvider.detail(s, pluginID: pluginID)
+        }
+        var arguments: [String: Any] = ["id": s.seriesId]
+        if let match = s.liveMatch {
+            var home: [String: Any] = ["name": match.home.name]
+            if let logo = match.home.logo { home["logo"] = logo }
+            var away: [String: Any] = ["name": match.away.name]
+            if let logo = match.away.logo { away["logo"] = logo }
+            var metadata: [String: Any] = ["home": home, "away": away, "status": match.status]
+            if let value = match.league { metadata["league"] = value }
+            if let value = match.round { metadata["round"] = value }
+            if let value = match.homeScore { metadata["homeScore"] = value }
+            if let value = match.awayScore { metadata["awayScore"] = value }
+            if let value = match.matchDate { metadata["matchDate"] = value }
+            if let value = match.kickoff { metadata["kickoff"] = value }
+            if let value = match.statusText { metadata["statusText"] = value }
+            if let value = match.elapsedTime { metadata["elapsedTime"] = value }
+            arguments["liveMatch"] = metadata
+        }
+        let o = try await PluginRuntime.call(pluginID, "detail", arguments) as? [String: Any] ?? [:]
         let title = PluginOut.s(o["title"], max: 200).nonEmptyOr(s.title)
         let tags = PluginOut.strings(o["tags"])
         guard !ContentFilter.isBlocked([title] + tags) else { throw ProviderError.unsupported("该内容已被过滤") }
         let rawLines = ((o["lines"] as? [[String: Any]]) ?? []).prefix(20)
+
+        // Live-match metadata is the explicit discriminator. Only this content type receives
+        // channel-list semantics; ordinary JS videos keep the legacy multi-line mapping below.
+        if s.liveMatch != nil {
+            let liveCover = PluginOut.url(o["cover"])
+            let liveLines: [HGPlayLine] = rawLines.enumerated().compactMap { lineIndex, line in
+                let lineName = PluginOut.s(line["name"], max: 40).nonEmptyOr("线路\(lineIndex + 1)")
+                let lineID = PluginOut.s(line["id"], max: 120).nonEmptyOr("live-line-\(lineIndex + 1)-\(lineName)")
+                let channels = ((line["episodes"] as? [[String: Any]]) ?? []).prefix(3000).enumerated().compactMap { i, item -> HGEpisode? in
+                    let id = PluginOut.s(item["id"], max: 2000)
+                    guard !id.isEmpty else { return nil }
+                    let name = PluginOut.s(item["name"], max: 80).nonEmptyOr("频道\(i + 1)")
+                    // 直播线路名称由线路选择器展示；不要再写入频道页字段造成播放器重复显示。
+                    return HGEpisode(ep: i + 1, vid: id, duration: 0, title: name, page: nil)
+                }
+                guard !channels.isEmpty else { return nil }
+                return HGPlayLine(id: lineID, name: lineName, episodes: channels)
+            }
+            let channels = liveLines.first?.episodes ?? []
+            return HGSeriesDetail(source: source, seriesId: s.seriesId, title: title,
+                                  cover: liveCover.isEmpty ? s.cover : PluginMedia.ref(plugin: pluginID, url: liveCover, headers: PluginOut.headers(o["coverHeaders"]), transform: PluginOut.transform(o["coverTransform"])),
+                                  desc: PluginOut.s(o["desc"], max: 4000), author: nil,
+                                  actors: [], onlineTime: 0, totalEps: channels.count, episodes: channels, tags: tags,
+                                  episodeLabel: "直播频道", lines: liveLines, isLive: true)
+        }
+
         var playLines: [HGPlayLine] = []
         for (li, line) in rawLines.enumerated() {
             let lineName = PluginOut.s(line["name"], max: 40).nonEmptyOr("线路 \(li + 1)")
@@ -659,8 +750,23 @@ struct JSVideoProvider: SiteProvider {
     }
 
     func resolve(_ s: HGSeries, _ ep: HGEpisode) async throws -> HGResolvedVideo {
-        let o = try await PluginRuntime.call(pluginID, "play", ["line": ep.page ?? "", "episodeId": ep.vid, "id": s.seriesId]) as? [String: Any] ?? [:]
         guard let rec = PluginStore.snapshot(pluginID) else { throw ProviderError.invalid("插件未安装") }
+        let o: [String: Any]
+        if rec.manifest.type == .live {
+            do {
+                o = try await FootballLiveJSProvider.resolve(s, episode: ep, pluginID: pluginID)
+            } catch let error as PluginError {
+                guard case .runtime(let code, _) = error, code == "E_UNSUPPORTED" else { throw error }
+                // 仅当插件可用时才判定为"旧 vid 被拒"。插件停用（PluginStore 同样抛 E_UNSUPPORTED）、
+                // 未安装等环境性错误不升级，原样抛给线路失败阶梯处理。
+                guard rec.enabled else { throw error }
+                // 旧 vid 被插件拒绝：插件当前索引已不接受旧的比赛匹配（如双源匹配漂移），
+                // 原地用旧 vid 重试没有意义。强制重新匹配赛事派生新线路后重试一次（足球专属，带冷却）。
+                o = try await FootballLivePluginBridge.escalatedResolve(s, episode: ep, pluginID: pluginID)
+            }
+        } else {
+            o = try await PluginRuntime.call(pluginID, "play", ["line": ep.page ?? "", "episodeId": ep.vid, "id": s.seriesId]) as? [String: Any] ?? [:]
+        }
         var streams: [HGStream] = []
         for (i, st) in ((o["streams"] as? [[String: Any]]) ?? []).prefix(12).enumerated() {
             let u = PluginOut.url(st["url"])

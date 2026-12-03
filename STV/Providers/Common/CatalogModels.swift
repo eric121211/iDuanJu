@@ -73,6 +73,34 @@ struct DramaSource: RawRepresentable, Hashable, Codable, Identifiable, Sendable 
     }
 }
 
+struct LiveMatchTeam: Hashable, Codable {
+    var name: String
+    var logo: String? = nil
+    /// 稳定赛事源 ID（ESPN team id），供直播 Provider 优先按 ID 匹配，名称只作兜底。
+    var sourceID: String? = nil
+    var abbreviation: String? = nil
+}
+
+struct LiveMatchInfo: Hashable, Codable {
+    var home: LiveMatchTeam
+    var away: LiveMatchTeam
+    /// League and round are independent metadata, not packed into title or tags.
+    var league: String? = nil
+    var round: String? = nil
+    var homeScore: Int? = nil
+    var awayScore: Int? = nil
+    /// scheduled | live | finished
+    var status: String
+    var matchDate: String? = nil
+    var kickoff: String? = nil
+    var statusText: String? = nil
+    /// Match clock supplied by the source, e.g. "23" or "45+2". Displayed only while live.
+    var elapsedTime: String? = nil
+    /// 稳定赛事身份：联赛 slug 和 ESPN event id，供 Provider 精确匹配。
+    var leagueSlug: String? = nil
+    var eventID: String? = nil
+}
+
 struct HGSeries: Identifiable, Hashable, Codable {
     var source: DramaSource = .hongguo
     /// hongguo: numeric seriesId. huangguo: "<sub-source>:<sourceId>" reference.
@@ -91,6 +119,8 @@ struct HGSeries: Identifiable, Hashable, Codable {
     var orientation: String? = nil
     var isNew: Bool = false
     var tags: [String] = []
+    /// Optional live-event metadata. Nil for ordinary video/short-drama items.
+    var liveMatch: LiveMatchInfo? = nil
     /// huangguo detail page URL, if any.
     var page: String? = nil
     var id: String { source.rawValue + ":" + seriesId }
