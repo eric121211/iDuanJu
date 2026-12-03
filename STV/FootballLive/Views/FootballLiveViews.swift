@@ -1929,12 +1929,6 @@ private struct FootballDetailHeaderHeightKey: PreferenceKey {
     }
 }
 
-/// 详情页滚动偏移测量键：内容顶端在滚动坐标系中的 minY（静止为 0，上滑为负）。
-private struct FootballDetailScrollYKey: PreferenceKey {
-    static var defaultValue: CGFloat? { nil }
-    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = value ?? nextValue() }
-}
-
 @MainActor
 struct FootballMatchDetailView: View {
     let match: FootballLiveMatch
@@ -1999,32 +1993,23 @@ struct FootballMatchDetailView: View {
             ScrollView {
                 matchDataPanel
                     .padding(.bottom, 28)
-                    .background(alignment: .top) {
-                        GeometryReader { geo in
-                            Color.clear.preference(
-                                key: FootballDetailScrollYKey.self,
-                                value: geo.frame(in: .named("football.detail.scroll")).minY
-                            )
-                        }
-                    }
+                    .compatScrollYContent()
             }
             .accessibilityIdentifier("football.detail.scrollView")
-            .coordinateSpace(name: "football.detail.scroll")
             // 内容不足一屏时禁止上滑回弹（iOS 27 真机上短内容会一直弹，比分卡跟着抖）。
             .compatScrollBounceBasedOnSize()
             // 比分卡缩放完全由滚动位置驱动：上滑连续收缩、下滑连续展开，视觉跟手无独立动画竞争。
-            // 偏移用 preference 实测（与赛事首页同机制，真机已验证）：
-            // iOS 18 原生 onScrollGeometryChange 在真机不触发，导致比分卡不收缩，弃用。
-            .onPreferenceChange(FootballDetailScrollYKey.self) { minY in
-                guard let minY, minY.isFinite else { return }
-                let y = -minY
+            // （恢复 feature/live-match-score-card 的原始实现：阈值 0.6，收起锁存，仅顶部下拉展开。）
+            .compatOnScrollYContinuous { y in
+                guard y.isFinite else { return }
                 let p = min(max(y / 110, 0), 1)
                 if abs(p - headerProgress) > 0.001 { headerProgress = p }
-                // 布局高度两档滞回：收起阈值 p>0.85（约 94pt）减少轻扫误触；滚回 y<25 自动展开，
-                // 不再锁存——上滑看内容、回顶看完整比分卡的双向交互自然。两阈值间隔大，无临界抖动。
-                if !headerLayoutCollapsed, p > 0.85 {
+                // 布局高度两档滞回：上滑过阈值收起并锁存——短内容 Tab（直播/概览/事件）的
+                // 回弹不会把高度拉回去，彻底消除“布局高度随滚动逐帧变化 ↔ 视口高度变化”的抖动。
+                // 仅在顶部继续下拉（overscroll）才重新展开，交互与系统播放器的下拉关闭一致。
+                if !headerLayoutCollapsed, p > 0.6 {
                     headerLayoutCollapsed = true
-                } else if headerLayoutCollapsed, y < 25 {
+                } else if headerLayoutCollapsed, y < -10 {
                     headerLayoutCollapsed = false
                 }
             }
