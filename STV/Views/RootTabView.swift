@@ -263,7 +263,7 @@ private struct Stack<V: View>: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: reserveBottomBar ? GlassTabBar.clearance : 0) }
                 .routes()
         }.environment(\.zoomNS, ns)
-        .environment(\.appNavigationPath, path)
+        .environment(\.appNavigationPath, $path)
     }
 }
 
