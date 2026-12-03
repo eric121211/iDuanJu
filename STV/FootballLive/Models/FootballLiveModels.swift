@@ -102,6 +102,19 @@ struct FootballLiveMatch: Codable, Hashable, Identifiable, Sendable {
     var seasonLabel: String? = nil
 }
 
+extension FootballLiveMatch {
+    /// 展示态：ESPN 的状态推进有延迟，开球时间已过但接口仍返回“未开始”时按进行中展示，
+    /// 避免出现「23:00 开球、23:32 仍显示未开始」。分组、计时、卡片徽章统一用这个判定，
+    /// 保证同一屏内计数与卡片永远不会互相矛盾。
+    /// 开球超过 4 小时仍无状态推进的不改写（多为延期/取消等数据异常，应显示原始状态）。
+    func displayState(now: Date = Date()) -> FootballLiveMatchState {
+        guard state == .scheduled, let kickoff = kickoffAt else { return state }
+        let elapsed = now.timeIntervalSince(kickoff)
+        guard elapsed >= 120, elapsed <= 4 * 3600 else { return state }
+        return .live
+    }
+}
+
 enum FootballLiveDateParser {
     /// DateFormatter / ISO8601DateFormatter 创建成本高且非线程安全，
     /// 这里复用实例并加锁，避免每场比赛刷新都重新构造。

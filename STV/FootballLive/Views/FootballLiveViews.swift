@@ -296,9 +296,9 @@ struct FootballLiveHomeView: View {
     }
 
     private var visibleMatches: [FootballLiveMatch] {
-        dayMatches.filter { selectedMatchFilter.includes($0.state) }.sorted {
-            let liveA = [.live, .halftime, .extraTime, .penalties].contains($0.state)
-            let liveB = [.live, .halftime, .extraTime, .penalties].contains($1.state)
+        dayMatches.filter { selectedMatchFilter.includes($0.displayState()) }.sorted {
+            let liveA = [.live, .halftime, .extraTime, .penalties].contains($0.displayState())
+            let liveB = [.live, .halftime, .extraTime, .penalties].contains($1.displayState())
             if liveA != liveB { return liveA }
             switch ($0.kickoffAt, $1.kickoffAt) {
             case let (a?, b?): return a < b
@@ -310,20 +310,20 @@ struct FootballLiveHomeView: View {
     }
 
     private var liveMatches: [FootballLiveMatch] {
-        visibleMatches.filter { [.live, .halftime, .extraTime, .penalties].contains($0.state) }
+        visibleMatches.filter { [.live, .halftime, .extraTime, .penalties].contains($0.displayState()) }
     }
 
     private var upcomingMatches: [FootballLiveMatch] {
-        visibleMatches.filter { $0.state == .scheduled }
+        visibleMatches.filter { $0.displayState() == .scheduled }
     }
 
     private var finishedMatches: [FootballLiveMatch] {
-        visibleMatches.filter { $0.state == .finished }
+        visibleMatches.filter { $0.displayState() == .finished }
     }
 
     private var otherMatches: [FootballLiveMatch] {
         visibleMatches.filter {
-            ![.live, .halftime, .extraTime, .penalties, .scheduled, .finished].contains($0.state)
+            ![.live, .halftime, .extraTime, .penalties, .scheduled, .finished].contains($0.displayState())
         }
     }
 
@@ -458,10 +458,10 @@ struct FootballLiveHomeView: View {
                                 HStack(spacing: 8) {
                                     matchFilterChip(.all, count: dayMatches.count)
                                     matchFilterChip(.live, count: dayMatches.filter {
-                                        [.live, .halftime, .extraTime, .penalties].contains($0.state)
+                                        [.live, .halftime, .extraTime, .penalties].contains($0.displayState())
                                     }.count)
-                                    matchFilterChip(.upcoming, count: dayMatches.filter { $0.state == .scheduled }.count)
-                                    matchFilterChip(.finished, count: dayMatches.filter { $0.state == .finished }.count)
+                                    matchFilterChip(.upcoming, count: dayMatches.filter { $0.displayState() == .scheduled }.count)
+                                    matchFilterChip(.finished, count: dayMatches.filter { $0.displayState() == .finished }.count)
                                 }
                             }
                             .accessibilityIdentifier("football.home.statusFilters")
@@ -513,7 +513,7 @@ struct FootballLiveHomeView: View {
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(STVTheme.tertiary)
                             let liveCount = visibleMatches.filter {
-                                [.live, .halftime, .extraTime, .penalties].contains($0.state)
+                                [.live, .halftime, .extraTime, .penalties].contains($0.displayState())
                             }.count
                             if liveCount > 0 {
                                 HStack(spacing: 4) {
@@ -1094,13 +1094,16 @@ private enum FootballMatchListFilter: String, CaseIterable {
 struct FootballMatchCard: View {
     let match: FootballLiveMatch
 
+    /// 展示态：开球已过但接口仍是“未开始”时按进行中展示，与分组/计数保持同一判定。
+    private var displayState: FootballLiveMatchState { match.displayState() }
+
     private var isLive: Bool {
-        [.live, .halftime, .extraTime, .penalties].contains(match.state)
+        [.live, .halftime, .extraTime, .penalties].contains(displayState)
     }
 
     private var statusColor: Color {
         if isLive { return .red }
-        switch match.state {
+        switch displayState {
         case .finished: return STVTheme.secondary
         case .scheduled: return STVTheme.secondary
         case .postponed, .cancelled, .suspended: return .orange
