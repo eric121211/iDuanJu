@@ -113,6 +113,13 @@ extension FootballLiveMatch {
         guard elapsed >= 120, elapsed <= 4 * 3600 else { return state }
         return .live
     }
+
+    /// 比分卡身份：带上展示态与比分，状态/比分一变就换身份，强制重建卡片视图。
+    /// 卡片会随状态在「即将开始 / 正在直播 / 已结束」分组间移动，跨分组复用旧视图时
+    /// 会继续显示移动前的比分与徽章，身份带上这些字段即可避免。
+    var cardIdentity: String {
+        "\(id)|\(displayState().rawValue)|\(homeScore.map(String.init) ?? "-")|\(awayScore.map(String.init) ?? "-")"
+    }
 }
 
 enum FootballLiveDateParser {

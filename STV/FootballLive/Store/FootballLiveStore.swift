@@ -292,7 +292,8 @@ final class FootballLiveStore: ObservableObject {
     }
 
     /// Refresh only one fixture without replacing the match-center's selected league query.
-    func refreshMatch(leagueSlug: String, eventID: String, date: Date? = nil) async {
+    /// `force` 跳过“刚整批刷新过就直接复用”的短路，用于整批结果明显滞后时对单场硬查一次。
+    func refreshMatch(leagueSlug: String, eventID: String, date: Date? = nil, force: Bool = false) async {
         guard ESPNFootballProvider.isValidLeagueSlug(leagueSlug), ESPNFootballProvider.isValidEventID(eventID) else { return }
         let key = "\(leagueSlug)#\(eventID)"
         if let running = matchRefreshTasks[key] {
@@ -304,7 +305,8 @@ final class FootballLiveStore: ObservableObject {
         if let running = refreshTask {
             let queryKey = activeCacheKey
             await running.value
-            if activeCacheKey == queryKey,
+            if !force,
+               activeCacheKey == queryKey,
                let receivedAt = lastReceivedAt,
                Date().timeIntervalSince(receivedAt) < FootballLiveScheduler.sharedScoreboardFreshness,
                matches.contains(where: { $0.providerEventID == eventID }) {
@@ -318,6 +320,23 @@ final class FootballLiveStore: ObservableObject {
         matchRefreshTasks[key] = task
         await task.value
         matchRefreshTasks[key] = nil
+    }
+
+    /// 已过开球时间但仍标记为未开始的赛事，逐场硬查一次。
+    /// 整批 scoreboard 可能整体被 CDN 缓存住：同一份响应里别的场次是新的，这一场却还是赛前状态，
+    /// 只靠整批刷新永远纠正不过来（详情页能正常显示，正是因为它走的是这条单场通道）。
+    func refreshKickedOffButScheduled(limit: Int = 2) async {
+        let now = Date()
+        let pending = matches.filter { match in
+            guard match.state == .scheduled, let kickoff = match.kickoffAt else { return false }
+            let elapsed = now.timeIntervalSince(kickoff)
+            return elapsed >= 120 && elapsed <= 4 * 3600
+        }
+        for match in pending.prefix(limit) {
+            guard let slug = match.leagueSlug else { continue }
+            await refreshMatch(leagueSlug: slug, eventID: match.providerEventID, date: match.kickoffAt, force: true)
+            guard !Task.isCancelled else { return }
+        }
     }
 
     private func performRefreshMatch(leagueSlug: String, eventID: String, date: Date?) async {

@@ -70,6 +70,9 @@ final class FootballLiveScheduler {
                 } catch { break }
                 guard !Task.isCancelled, self?.isVisible == true, self?.isForeground == true else { break }
                 await store.load(leagueSlugs: slugs, date: selectedDate, forceRefresh: true)
+                // 整批结果可能对个别已开球的场次滞后（同一响应里其余场次是新的），
+                // 对这类赛事再走一次单场接口纠正状态，避免长期停在“未开始”。
+                await store.refreshKickedOffButScheduled()
             }
         }
     }

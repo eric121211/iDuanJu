@@ -568,19 +568,19 @@ struct FootballLiveHomeView: View {
                             LazyVStack(spacing: 12) {
                                 if !liveMatches.isEmpty {
                                     matchSectionTitle("正在直播", count: liveMatches.count, live: true)
-                                    ForEach(liveMatches) { match in matchLink(match) }
+                                    ForEach(liveMatches) { match in matchLink(match).id(match.cardIdentity) }
                                 }
                                 if !upcomingMatches.isEmpty {
                                     matchSectionTitle("即将开始", count: upcomingMatches.count)
-                                    ForEach(upcomingMatches) { match in matchLink(match) }
+                                    ForEach(upcomingMatches) { match in matchLink(match).id(match.cardIdentity) }
                                 }
                                 if !finishedMatches.isEmpty {
                                     matchSectionTitle("已结束", count: finishedMatches.count)
-                                    ForEach(finishedMatches) { match in matchLink(match) }
+                                    ForEach(finishedMatches) { match in matchLink(match).id(match.cardIdentity) }
                                 }
                                 if !otherMatches.isEmpty {
                                     matchSectionTitle("其他赛事", count: otherMatches.count)
-                                    ForEach(otherMatches) { match in matchLink(match) }
+                                    ForEach(otherMatches) { match in matchLink(match).id(match.cardIdentity) }
                                 }
                             }
                         }
@@ -1123,7 +1123,7 @@ struct FootballMatchCard: View {
                 teamColumn(match.homeTeam)
 
                 VStack(spacing: 6) {
-                    if match.state == .scheduled {
+                    if displayState == .scheduled {
                         Text("VS")
                             .font(.system(size: 22, weight: .bold, design: .rounded))
                             .foregroundStyle(STVTheme.tertiary)
@@ -1300,7 +1300,7 @@ struct FootballMatchCard: View {
     }
 
     private func scoreStatusText(_ match: FootballLiveMatch) -> String {
-        switch match.state {
+        switch displayState {
         case .live: "直播中"
         case .halftime: "中场休息"
         case .extraTime: "加时赛"
@@ -1311,7 +1311,7 @@ struct FootballMatchCard: View {
     }
 
     private func statusText(_ match: FootballLiveMatch) -> String {
-        switch match.state {
+        switch displayState {
         case .scheduled: "未开始"
         case .live: match.displayClock ?? "进行中"
         case .halftime: "中场"
@@ -1335,7 +1335,7 @@ private struct FootballLiveLineSelectionRoute: Hashable {
 /// 比分下方只显示进行中的比赛时钟；状态统一放在右上角徽标里，
 /// 避免「中场休息」「完场」等在同一张比分卡上重复出现。
 private func footballLiveClockText(_ match: FootballLiveMatch) -> String? {
-    switch match.state {
+    switch match.displayState() {
     case .live, .extraTime, .penalties:
         return match.displayClock
     default:
