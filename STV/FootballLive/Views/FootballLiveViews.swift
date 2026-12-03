@@ -239,9 +239,12 @@ struct FootballLiveHomeView: View {
     @Environment(\.appNavigationPath) private var appNavigationPath
     @State private var selectedLeague = "all"
     @State private var selectedMatchFilter: FootballMatchListFilter = .all
-    /// 固定头两档收起：上滑列表收成纯标题（内容区变大），下拉/回顶展开钉住。
+    /// 固定头收起（连续位移）：上滑时分类+日期行随列表 1:1 上滑（纯 transform 不重排），
+    /// 完全滑出视野后布局高度收 0；下拉/回顶展开，边界处视觉连续无跳变。
     @State private var headerCollapsed = false
     @State private var homeScrollTop: CGFloat?
+    /// 分类+日期行的自然高度：位移钳制与收起阈值都基于它（background 实测，不随收起动画变化）。
+    @State private var collapsibleHeight: CGFloat = 100
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
     @State private var datePickerDraft = Calendar.current.startOfDay(for: Date())
     /// 日期条固定的五天窗口基准；按住拖动选择时不随选中日期跳动。
@@ -360,11 +363,24 @@ struct FootballLiveHomeView: View {
     }
 
     /// 固定悬浮头部：赛事中心标题 + 联赛分类；底缘以 LiquidEdgeFade 渐隐，
-    /// 状态筛选/日期栏滚到顶时在渐变带里与头部融为一体（同短剧首页头部）。
-    /// 赛事首页内容顶端相对滚动视口的偏移：用于固定头两档收起判定。
+    /// 状态筛选/日期栏上滑时随列表连续上滑并在滑出后收起（同比分卡片滚动节奏）。
+    /// 赛事首页内容顶端相对滚动视口的偏移：驱动固定头收起行的连续位移与布局收起。
     private struct FootballHomeScrollOffsetKey: PreferenceKey {
         static var defaultValue: CGFloat? { nil }
         static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = value ?? nextValue() }
+    }
+
+    /// 收起行自然高度测量键：background 实测，不随收起布局动画变化。
+    private struct FootballHomeCollapsibleHeightKey: PreferenceKey {
+        static var defaultValue: CGFloat? { nil }
+        static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = value ?? nextValue() }
+    }
+
+    /// 收起行位移：随滚动 1:1 上滑；下拉（y>0）钳制为 0，刷新回弹不把行拖下来；
+    /// 完全滑出（-自然高度）后由布局收 0 接管，边界视觉连续。
+    private var headerSlideOffset: CGFloat {
+        guard let y = homeScrollTop else { return 0 }
+        return min(0, max(y, -collapsibleHeight))
     }
 
     private var homeFixedHeader: some View {
@@ -408,8 +424,8 @@ struct FootballLiveHomeView: View {
             }
             .accessibilityIdentifier("football.home.leagueFilters")
 
-            // 收起区（比赛分类 + 日期条）：上滑列表时折叠为 0 高，下拉/回顶时展开钉住。
-            // 两档瞬切 + 视觉动画，避免布局高度逐帧抖动。
+            // 收起区（比赛分类 + 日期条）：连续位移——上滑时行随列表 1:1 上移（纯 transform
+            // 无逐帧重排），完全滑出视野后布局高度收 0；下拉回弹钳制为 0，行不被刷新拖下来。
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 8) {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -447,7 +463,19 @@ struct FootballLiveHomeView: View {
                 .simultaneousGesture(dateStripScrubGesture)
                 .accessibilityIdentifier("football.home.dateSelector")
             }
-            .opacity(headerCollapsed ? 0 : 1)
+            .background(alignment: .top) {
+                GeometryReader { geo in
+                    Color.clear.preference(
+                        key: FootballHomeCollapsibleHeightKey.self,
+                        value: geo.size.height
+                    )
+                }
+            }
+            .onPreferenceChange(FootballHomeCollapsibleHeightKey.self) { h in
+                guard let h, h > 0, abs(h - collapsibleHeight) > 0.5 else { return }
+                collapsibleHeight = h
+            }
+            .offset(y: headerSlideOffset)
             .frame(height: headerCollapsed ? 0 : nil, alignment: .top)
             .clipped()
         }
@@ -578,9 +606,10 @@ struct FootballLiveHomeView: View {
             .onPreferenceChange(FootballHomeScrollOffsetKey.self) { y in
                 guard let y else { return }
                 homeScrollTop = y
-                // 两档收起带滞回：上滑越过 40pt 收成纯标题；回落到 12pt 内重新展开，避免临界抖动。
-                if y < -40, !headerCollapsed { headerCollapsed = true }
-                else if y > -12, headerCollapsed { headerCollapsed = false }
+                // 连续位移收起：行滑出视野（y 越过 -自然高度）即收布局高度，滑回视野即恢复；
+                // 边界处位移已把行完全移出/移入，视觉连续，无需滞回。
+                if y <= -collapsibleHeight, !headerCollapsed { headerCollapsed = true }
+                else if y > -collapsibleHeight, headerCollapsed { headerCollapsed = false }
             }
             // 横向滑动只做卡片误触屏蔽；日期切换统一由日期条承担（点按 / 按住拖动 / 日历），
             // 避免在比赛卡片上左右滑动时意外切走日期（进行中筛选下尤易误触）。
@@ -1598,19 +1627,30 @@ private struct FootballMatchScoreHero: View {
     }
 
     /// 联赛当前排名徽章；点击进入完整积分榜页。无排名数据时不显示。
+    /// 排名徽章颜色：前三名区分色（第一名红色、第二名橙色、第三名琥珀金），其余用次级色。
+    private func rankTint(_ rank: Int) -> Color {
+        switch rank {
+        case 1: return .red
+        case 2: return .orange
+        case 3: return Color(red: 0.72, green: 0.53, blue: 0.05)
+        default: return onSurfaceSecondary
+        }
+    }
+
     @ViewBuilder
     private func rankBadge(for team: FootballLiveTeam) -> some View {
         if let rank = (team.id == match.homeTeam.id ? homeRank : awayRank), rank > 0 {
             Button {
                 onOpenStandings?()
             } label: {
+                let tint = rankTint(rank)
                 Text("联赛第\(rank)")
                     .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(onSurfaceSecondary)
+                    .foregroundStyle(tint)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(onSurfaceSecondary.opacity(0.10), in: Capsule())
-                    .overlay(Capsule().strokeBorder(onSurfaceSecondary.opacity(0.35), lineWidth: 0.6))
+                    .background(tint.opacity(0.12), in: Capsule())
+                    .overlay(Capsule().strokeBorder(tint.opacity(0.45), lineWidth: 0.6))
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("football.detail.rankBadge.\(team.id == match.homeTeam.id ? "home" : "away")")

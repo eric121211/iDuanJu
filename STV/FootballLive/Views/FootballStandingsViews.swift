@@ -74,6 +74,16 @@ struct FootballStandingsView: View {
         .padding(.horizontal, 10)
     }
 
+    /// 排名前三区分色：第一名红色、第二名橙色、第三名琥珀金，其余次级色（与详情页排名徽章一致）。
+    private static func rankColor(_ rank: Int) -> Color {
+        switch rank {
+        case 1: return .red
+        case 2: return .orange
+        case 3: return Color(red: 0.72, green: 0.53, blue: 0.05)
+        default: return STVTheme.secondary
+        }
+    }
+
     private func standingRow(_ row: ESPNFootballExtras.FootballStandingRow) -> some View {
         Button {
             appNavigationPath.wrappedValue.append(FootballTeamRef(
@@ -83,7 +93,7 @@ struct FootballStandingsView: View {
             HStack(spacing: 0) {
                 Text("\(row.rank)")
                     .font(.caption.weight(.bold).monospacedDigit())
-                    .foregroundStyle(row.rank <= 4 ? STVTheme.accent : STVTheme.secondary)
+                    .foregroundStyle(Self.rankColor(row.rank))
                     .frame(width: 24, alignment: .center)
                 HStack(spacing: 8) {
                     FootballLogoView(url: row.logoURL, size: 22)
