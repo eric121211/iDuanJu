@@ -3852,6 +3852,8 @@ private struct FootballInlineLivePlayer: View {
     @StateObject private var adjuster = PlayerAdjuster()
     @State private var controlsVisible = true
     @State private var controlsHideTask: Task<Void, Never>?
+    /// 线路切换会通过 .id 重建视图；延迟销毁旧会话，让新会话先完成挂载与启动。
+    @State private var teardownTask: Task<Void, Never>?
     @Environment(\.appNavigationPath) private var appNavigationPath
 
     init(
@@ -4035,7 +4037,15 @@ private struct FootballInlineLivePlayer: View {
                 // PiP 保留播放内核，不销毁引擎。
                 return
             }
-            coordinator.teardown()
+            // .id 切换线路时，SwiftUI 会先让旧视图 disappear；延迟少量时间，
+            // 避免旧会话在新播放器尚未启动前立即释放播放内核/音频会话。
+            teardownTask?.cancel()
+            teardownTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled,
+                      !coordinator.pipActive, !coordinator.restoringPiP else { return }
+                coordinator.teardown()
+            }
         }
     }
 
