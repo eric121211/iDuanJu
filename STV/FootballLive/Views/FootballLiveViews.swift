@@ -397,7 +397,7 @@ struct FootballLiveHomeView: View {
                 ) { isLeagueManagerPresented = true }
             }
 
-            // 联赛行：常驻固定头。
+            // 联赛行：常驻固定头（收起时保留）。
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     leagueChip("全部", value: "all")
@@ -408,24 +408,23 @@ struct FootballLiveHomeView: View {
             }
             .accessibilityIdentifier("football.home.leagueFilters")
 
-            // 比赛分类行：常驻固定头（收起时保留），用户随时可切筛选。
-            HStack(alignment: .center, spacing: 8) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        matchFilterChip(.all, count: dayMatches.count)
-                        matchFilterChip(.live, count: dayMatches.filter {
-                            [.live, .halftime, .extraTime, .penalties].contains($0.state)
-                        }.count)
-                        matchFilterChip(.upcoming, count: dayMatches.filter { $0.state == .scheduled }.count)
-                        matchFilterChip(.finished, count: dayMatches.filter { $0.state == .finished }.count)
-                    }
-                }
-                .accessibilityIdentifier("football.home.statusFilters")
-            }
-
-            // 收起区（日期条）：上滑列表时折叠为 0 高，下拉/回顶时展开钉住。
+            // 收起区（比赛分类 + 日期条）：上滑列表时折叠为 0 高，下拉/回顶时展开钉住。
             // 两档瞬切 + 视觉动画，避免布局高度逐帧抖动。
             VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 8) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            matchFilterChip(.all, count: dayMatches.count)
+                            matchFilterChip(.live, count: dayMatches.filter {
+                                [.live, .halftime, .extraTime, .penalties].contains($0.state)
+                            }.count)
+                            matchFilterChip(.upcoming, count: dayMatches.filter { $0.state == .scheduled }.count)
+                            matchFilterChip(.finished, count: dayMatches.filter { $0.state == .finished }.count)
+                        }
+                    }
+                    .accessibilityIdentifier("football.home.statusFilters")
+                }
+
                 HStack(spacing: 6) {
                     ForEach(-2...2, id: \.self) { offset in
                         if let day = Calendar.current.date(byAdding: .day, value: offset, to: dateStripAnchor) {
