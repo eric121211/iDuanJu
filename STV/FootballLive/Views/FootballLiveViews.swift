@@ -3720,9 +3720,8 @@ struct FootballMatchDetailView: View {
     private func refreshCurrentTab() async {
         switch detailActiveTab {
         case .live:
-            async let matchRefresh: Void = refreshCurrentMatch(force: true)
-            async let sourceRefresh: Void = loadLiveSources(force: true, manual: true)
-            _ = await (matchRefresh, sourceRefresh)
+            // 直播 Tab 的下拉刷新只更新直播线路；ESPN 比分/状态由独立赛事刷新任务维护。
+            await loadLiveSources(force: true, manual: true)
         default:
             async let matchRefresh: Void = refreshCurrentMatch(force: true)
             async let detailRefresh: Void = loadDetail(force: true)
