@@ -78,6 +78,8 @@ struct FootballLiveMatch: Codable, Hashable, Identifiable, Sendable {
     var providerEventID: String
     var leagueSlug: String? = nil
     var competition: FootballLiveCompetition
+    /// 赛程接口提供的赛事专属展示名；nil 时沿用联赛 slug 本地化逻辑。
+    var competitionDisplayName: String? = nil
     var kickoffAt: Date?
     var homeTeam: FootballLiveTeam
     var awayTeam: FootballLiveTeam
