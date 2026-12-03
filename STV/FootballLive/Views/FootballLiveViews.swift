@@ -240,6 +240,8 @@ struct FootballLiveHomeView: View {
     @State private var selectedLeague = "all"
     @State private var selectedMatchFilter: FootballMatchListFilter = .all
     /// 固定头仅保留标题行；联赛/分类/日期行随内容正常滚动，无收起状态。
+    /// 左右滑切日期时排除的手势起点区域（联赛/分类/日期条三行，global→滚动坐标系）。
+    @State private var swipeExclusionRows: [String: CGRect] = [:]
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
     @State private var datePickerDraft = Calendar.current.startOfDay(for: Date())
     /// 日期条固定的五天窗口基准；按住拖动选择时不随选中日期跳动。
@@ -360,6 +362,14 @@ struct FootballLiveHomeView: View {
     /// 固定悬浮头部：仅「赛事中心」标题行。
 
     /// 固定悬浮头部：仅保留「赛事中心」标题行；联赛行、比赛分类、日期条随内容正常滚动。
+    /// 分类行区域测量键：列表左右滑切日期时，排除手势起点落在联赛/分类/日期条三行内的滑动。
+    private struct FootballHomeRowFrameKey: PreferenceKey {
+        static var defaultValue: [String: CGRect] { [:] }
+        static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+            value.merge(nextValue()) { $1 }
+        }
+    }
+
     private var homeFixedHeader: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
@@ -419,6 +429,14 @@ struct FootballLiveHomeView: View {
                             }
                         }
                         .accessibilityIdentifier("football.home.leagueFilters")
+                        .background {
+                            GeometryReader { geo in
+                                Color.clear.preference(
+                                    key: FootballHomeRowFrameKey.self,
+                                    value: ["league": geo.frame(in: .named("football.home.scroll"))]
+                                )
+                            }
+                        }
 
                         // 比赛分类行：随内容滚动。
                         HStack(alignment: .center, spacing: 8) {
@@ -433,6 +451,14 @@ struct FootballLiveHomeView: View {
                                 }
                             }
                             .accessibilityIdentifier("football.home.statusFilters")
+                        }
+                        .background {
+                            GeometryReader { geo in
+                                Color.clear.preference(
+                                    key: FootballHomeRowFrameKey.self,
+                                    value: ["status": geo.frame(in: .named("football.home.scroll"))]
+                                )
+                            }
                         }
 
                         // 日期条：随内容滚动。
@@ -457,6 +483,14 @@ struct FootballLiveHomeView: View {
                         .onPreferenceChange(FootballDateChipFrameKey.self) { dateChipFrames = $0 }
                         .simultaneousGesture(dateStripScrubGesture)
                         .accessibilityIdentifier("football.home.dateSelector")
+                        .background {
+                            GeometryReader { geo in
+                                Color.clear.preference(
+                                    key: FootballHomeRowFrameKey.self,
+                                    value: ["dateStrip": geo.frame(in: .named("football.home.scroll"))]
+                                )
+                            }
+                        }
 
                         HStack(alignment: .firstTextBaseline) {
                             Text("赛事列表").font(.system(size: 18, weight: .bold)).foregroundStyle(STVTheme.text)
@@ -553,8 +587,9 @@ struct FootballLiveHomeView: View {
             }
             .accessibilityIdentifier("football.home.scrollView")
             .coordinateSpace(name: "football.home.scroll")
-            // 横向滑动只做卡片误触屏蔽；日期切换统一由日期条承担（点按 / 按住拖动 / 日历），
-            // 避免在比赛卡片上左右滑动时意外切走日期（进行中筛选下尤易误触）。
+            .compatScrollBounceBasedOnSize()
+            .onPreferenceChange(FootballHomeRowFrameKey.self) { swipeExclusionRows = $0 }
+            // 横向滑动：滑切日期（排除联赛/分类/日期条三行）+ 卡片误触屏蔽。
             .simultaneousGesture(
                 DragGesture(minimumDistance: 12)
                     .onChanged { value in
@@ -565,6 +600,11 @@ struct FootballLiveHomeView: View {
                     }
                     .onEnded { value in
                         finishListPan(horizontal: value.translation.width, vertical: value.translation.height)
+                        swipeToDateIfEligible(
+                            start: value.startLocation,
+                            horizontal: value.translation.width,
+                            vertical: value.translation.height
+                        )
                     }
             )
             .refreshable {
@@ -808,6 +848,21 @@ struct FootballLiveHomeView: View {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 150_000_000)
             isSwipingList = false
+        }
+    }
+
+    /// 列表左右滑切换日期：向左滑 = 后一天，向右滑 = 前一天。
+    /// 手势起点落在联赛分类 / 比赛分类 / 日期条三行内时不切换——这些行有自己的横向滚动
+    /// 与拖动语义（滑联赛 chips / 滑状态 chips / 日期条 scrub），避免误触与双切换。
+    private func swipeToDateIfEligible(start: CGPoint, horizontal: CGFloat, vertical: CGFloat) {
+        guard !didScrubDateStrip,
+              abs(horizontal) > 70,
+              abs(horizontal) > abs(vertical) * 2.0 else { return }
+        for frame in swipeExclusionRows.values where frame.contains(start) { return }
+        DS.tick()
+        let direction = horizontal < 0 ? 1 : -1
+        if let next = Calendar.current.date(byAdding: .day, value: direction, to: selectedDate) {
+            selectDate(next, recenterStrip: false)
         }
     }
 
@@ -1955,6 +2010,8 @@ struct FootballMatchDetailView: View {
             }
             .accessibilityIdentifier("football.detail.scrollView")
             .coordinateSpace(name: "football.detail.scroll")
+            // 内容不足一屏时禁止上滑回弹（iOS 27 真机上短内容会一直弹，比分卡跟着抖）。
+            .compatScrollBounceBasedOnSize()
             // 比分卡缩放完全由滚动位置驱动：上滑连续收缩、下滑连续展开，视觉跟手无独立动画竞争。
             // 偏移用 preference 实测（与赛事首页同机制，真机已验证）：
             // iOS 18 原生 onScrollGeometryChange 在真机不触发，导致比分卡不收缩，弃用。
