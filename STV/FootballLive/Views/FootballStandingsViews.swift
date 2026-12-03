@@ -116,7 +116,7 @@ struct FootballStandingsView: View {
         .buttonStyle(.plain)
     }
 
-    private func statColumns<Content: View>(@ViewBuilder content: (String) -> Content) -> some View {
+    private func statColumns<Content: View>(@ViewBuilder content: @escaping (String) -> Content) -> some View {
         HStack(spacing: 0) {
             ForEach(["赛", "胜", "平", "负", "进", "失", "积分"], id: \.self) { label in
                 content(label)
