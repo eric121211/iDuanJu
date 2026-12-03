@@ -256,8 +256,9 @@ struct FootballTeamView: View {
     /// 首次进入时优先定位正在进行的比赛；否则定位开球时间最接近当前时刻的一场。
     /// matches 已按开球时间升序排列，因此目标上方是历史、下方是未来。
     private var initialScheduleAnchorID: String? {
-        let liveStates: Set<FootballLiveMatchState> = [.live, .halftime, .extraTime, .penalties]
-        if let liveMatch = matches.first(where: { liveStates.contains($0.displayState()) }) {
+        if let liveMatch = matches.first(where: {
+            [.live, .halftime, .extraTime, .penalties].contains($0.displayState())
+        }) {
             return liveMatch.id
         }
         let now = Date()
