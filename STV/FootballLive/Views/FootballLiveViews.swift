@@ -1203,7 +1203,7 @@ struct FootballMatchCard: View {
     private var competitionHeader: some View {
         HStack(spacing: 7) {
             competitionLogo
-            Text(FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name))
+            Text(match.competitionDisplayName ?? FootballLeagueOption.localizedName(for: match.leagueSlug, fallback: match.competition.name))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(STVTheme.secondary)
                 .lineLimit(1)
