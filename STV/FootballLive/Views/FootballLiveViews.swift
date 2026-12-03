@@ -2542,17 +2542,14 @@ struct FootballMatchDetailView: View {
         }
 
         guard let installed = PluginStore.snapshot(FootballLivePluginBridge.pluginID) else {
-            liveProviderSources = []
             liveSourceError = "赛事直播插件尚未安装"
             return
         }
         guard installed.enabled else {
-            liveProviderSources = []
             liveSourceError = "赛事直播插件已在插件中心停用"
             return
         }
         guard FootballLiveProviderCapability.isCompatible(installed) else {
-            liveProviderSources = []
             liveSourceError = "赛事直播插件版本不兼容，请更新插件"
             return
         }
@@ -2578,7 +2575,10 @@ struct FootballMatchDetailView: View {
             Catalog.primeDetail(source.detail, for: source.series)
         }
         guard !Task.isCancelled, liveSourceRequestID == requestID else { return }
-        liveProviderSources = result.sources
+        // 只有本次请求返回有效线路时才替换快照；空结果/失败保留上一次可用线路。
+        if !result.sources.isEmpty {
+            liveProviderSources = result.sources
+        }
         for source in result.sources {
             Catalog.primeDetail(source.detail, for: source.series)
         }
