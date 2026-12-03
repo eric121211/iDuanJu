@@ -227,6 +227,16 @@ private struct FootballDateChipFrameKey: PreferenceKey {
 }
 
 
+/// 首页赛事分组：把「正在直播 / 即将开始 / 已结束 / 其他」表达成数据，
+/// 让每组的视图身份保持稳定，比赛换组时必然重建卡片。
+private struct FootballMatchSection: Identifiable {
+    let id: String
+    let title: String
+    let isLive: Bool
+    let matches: [FootballLiveMatch]
+}
+
+
 @MainActor
 struct FootballLiveHomeView: View {
     /// 日期条星期固定用中文：`weekday(.wide)` 会跟随设备区域设置输出英文。
@@ -325,6 +335,18 @@ struct FootballLiveHomeView: View {
         visibleMatches.filter {
             ![.live, .halftime, .extraTime, .penalties, .scheduled, .finished].contains($0.displayState())
         }
+    }
+
+    /// 分组是数据，不是视图条件：每组的身份是常量 id，比赛换组等于从某个列表移入另一个列表，
+    /// 永远以新数据重建卡片。若把分组写成 `if !xxx.isEmpty { ... }`，条件块一消失一出现，
+    /// SwiftUI 只能按位置复用旧视图，就会出现“已开球仍显示未开始”。
+    private var matchSections: [FootballMatchSection] {
+        [
+            FootballMatchSection(id: "live", title: "正在直播", isLive: true, matches: liveMatches),
+            FootballMatchSection(id: "upcoming", title: "即将开始", isLive: false, matches: upcomingMatches),
+            FootballMatchSection(id: "finished", title: "已结束", isLive: false, matches: finishedMatches),
+            FootballMatchSection(id: "other", title: "其他赛事", isLive: false, matches: otherMatches),
+        ].filter { !$0.matches.isEmpty }
     }
 
     @ViewBuilder
@@ -566,21 +588,9 @@ struct FootballLiveHomeView: View {
                             }
                         } else {
                             LazyVStack(spacing: 12) {
-                                if !liveMatches.isEmpty {
-                                    matchSectionTitle("正在直播", count: liveMatches.count, live: true)
-                                    ForEach(liveMatches) { match in matchLink(match).id(match.cardIdentity) }
-                                }
-                                if !upcomingMatches.isEmpty {
-                                    matchSectionTitle("即将开始", count: upcomingMatches.count)
-                                    ForEach(upcomingMatches) { match in matchLink(match).id(match.cardIdentity) }
-                                }
-                                if !finishedMatches.isEmpty {
-                                    matchSectionTitle("已结束", count: finishedMatches.count)
-                                    ForEach(finishedMatches) { match in matchLink(match).id(match.cardIdentity) }
-                                }
-                                if !otherMatches.isEmpty {
-                                    matchSectionTitle("其他赛事", count: otherMatches.count)
-                                    ForEach(otherMatches) { match in matchLink(match).id(match.cardIdentity) }
+                                ForEach(matchSections) { section in
+                                    matchSectionTitle(section.title, count: section.matches.count, live: section.isLive)
+                                    ForEach(section.matches) { match in matchLink(match) }
                                 }
                             }
                         }
