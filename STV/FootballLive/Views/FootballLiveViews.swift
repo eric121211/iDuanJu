@@ -2043,11 +2043,10 @@ private final class FootballHorizontalSwipeGateView: UIView, UIGestureRecognizer
 
     func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer,
-        shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+        shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        guard gestureRecognizer === horizontalPan,
-              let scrollView = observedScrollView else { return false }
-        // 横向识别器优先判定；若方向为纵向，horizontalPan 会失败，ScrollView 随后正常接管。
+        guard let scrollView = observedScrollView else { return false }
+        // ScrollView 的 pan 等待本识别器先判定；本识别器确认纵向时失败，系统滚动随后接管。
         return otherGestureRecognizer === scrollView.panGestureRecognizer
     }
 
