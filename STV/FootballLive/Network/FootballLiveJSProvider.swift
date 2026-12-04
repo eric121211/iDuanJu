@@ -15,6 +15,8 @@ enum FootballLiveJSProvider {
             throw ProviderError.invalid("赛事直播 Provider 缺少 ESPN 比赛上下文")
         }
         let espnMatch = matchPayload(match)
+        // getStatus is a local plugin entry point; older v1 plugins may omit messages.
+        let pluginStatus = (try? await status(pluginID: pluginID)) ?? [:]
         let matchDate = match.matchDate ?? ""
         let matchesValue = try await PluginRuntime.call(pluginID, "getMatches", [
             "protocol": protocolVersion,
@@ -31,7 +33,7 @@ enum FootballLiveJSProvider {
             sourceMatches = []
         }
         guard !sourceMatches.isEmpty else {
-            throw ProviderError.upstream("直播源没有返回可匹配的赛事")
+            throw ProviderError.upstream(Self.message("no_match", status: pluginStatus, fallback: "暂无直播线路可用"))
         }
 
         let matchResult = try await PluginRuntime.call(pluginID, "matchEvent", [
@@ -43,7 +45,8 @@ enum FootballLiveJSProvider {
         let eventID = PluginOut.s(matched["eventId"] ?? matched["id"], max: 160)
         let isMatched = matched["matched"] as? Bool ?? !eventID.isEmpty
         guard isMatched, !eventID.isEmpty else {
-            throw ProviderError.upstream("源站暂未覆盖这场比赛，暂无直播线路可用")
+            let supplied = PluginOut.s(matched["message"], max: 180)
+            throw ProviderError.upstream(supplied.nonEmptyOr(Self.message("no_match", status: pluginStatus, fallback: "暂无直播线路可用")))
         }
 
         let channelResult = try await PluginRuntime.call(pluginID, "getChannels", [
@@ -67,7 +70,10 @@ enum FootballLiveJSProvider {
             guard !channels.isEmpty else { return nil }
             return HGPlayLine(id: lineID, name: lineName, episodes: channels)
         }
-        guard !lines.isEmpty else { throw ProviderError.upstream("直播源没有返回可播放频道") }
+        guard !lines.isEmpty else {
+            let supplied = PluginOut.s(channelObject["message"], max: 180)
+            throw ProviderError.upstream(supplied.nonEmptyOr(Self.message("no_channels", status: pluginStatus, fallback: "暂无直播线路可用")))
+        }
         let channels = lines.first?.episodes ?? []
         let title = PluginOut.s(channelObject["title"], max: 200).nonEmptyOr(series.title)
         return HGSeriesDetail(
@@ -86,6 +92,12 @@ enum FootballLiveJSProvider {
             lines: lines,
             isLive: true
         )
+    }
+
+    static func message(_ key: String, status: [String: Any], fallback: String) -> String {
+        let messages = status["messages"] as? [String: Any] ?? [:]
+        let value = PluginOut.s(messages[key], max: 180).trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? fallback : value
     }
 
     static func resolve(_ series: HGSeries, episode: HGEpisode, pluginID: String) async throws -> [String: Any] {
