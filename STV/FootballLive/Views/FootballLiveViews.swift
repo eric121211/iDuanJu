@@ -1366,7 +1366,7 @@ private struct FootballMatchScoreHero: View {
     let isFullBleed: Bool
     /// 详情页使用浅色表面：背景、文字和图标都按浅色风格绘制。
     let isLightSurface: Bool
-hero round property    /// 两队当前联赛排名（来自 summary 自带积分榜快照），nil 不显示徽章。
+    /// 两队当前联赛排名（来自 summary 自带积分榜快照），nil 不显示徽章。
     let homeRank: Int?
     let awayRank: Int?
     /// 排名徽章点击 → 完整积分榜页。
@@ -1381,7 +1381,7 @@ hero round property    /// 两队当前联赛排名（来自 summary 自带积�
         leadingInset: CGFloat = 0,
         isFullBleed: Bool = false,
         isLightSurface: Bool = false,
-initializer parameter        homeRank: Int? = nil,
+        homeRank: Int? = nil,
         awayRank: Int? = nil,
         onOpenStandings: (() -> Void)? = nil,
         onOpenTeam: ((FootballLiveTeam) -> Void)? = nil
@@ -1392,7 +1392,7 @@ initializer parameter        homeRank: Int? = nil,
         self.leadingInset = leadingInset
         self.isFullBleed = isFullBleed
         self.isLightSurface = isLightSurface
-initializer assignment        self.homeRank = homeRank
+        self.homeRank = homeRank
         self.awayRank = awayRank
         self.onOpenStandings = onOpenStandings
         self.onOpenTeam = onOpenTeam
@@ -1480,7 +1480,7 @@ initializer assignment        self.homeRank = homeRank
                             .foregroundStyle(onSurfacePrimary)
                             .lineLimit(1)
                             .accessibilityIdentifier("football.detail.navigationTitle")
-round UI                    }
+                    }
                     if leagueName != match.competition.name {
                         Text(match.competition.name)
                             .font(.system(size: 10))
@@ -2002,7 +2002,7 @@ struct FootballMatchDetailView: View {
     /// 一次滑动手势只切换一个 Tab，避免连续触发。
     @State private var didSwipeDetailTab = false
     @State private var detailHeaderExpandedHeight: CGFloat = 220
-round state    @Environment(\.appNavigationPath) private var appNavigationPath
+    @Environment(\.appNavigationPath) private var appNavigationPath
 
     init(match: FootballLiveMatch, store: FootballLiveStore) {
         self.match = match
@@ -2227,7 +2227,7 @@ round state    @Environment(\.appNavigationPath) private var appNavigationPath
                 _ = await (detailRefresh, matchRefresh)
             }
         }
-round fetch task        .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(currentMatch.kickoffAt?.timeIntervalSince1970 ?? -1):\(scenePhase == .active)") {
+        .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(currentMatch.kickoffAt?.timeIntervalSince1970 ?? -1):\(scenePhase == .active)") {
             guard scenePhase == .active else { return }
             await loadLiveSources()
             guard !Task.isCancelled,
@@ -3140,7 +3140,7 @@ round fetch task        .task(id: "\(currentMatch.id):\(currentMatch.state.rawVa
             leadingInset: 38,
             isFullBleed: true,
             isLightSurface: true,
-hero call argument            homeRank: detail?.teamRanks[currentMatch.homeTeam.id],
+            homeRank: detail?.teamRanks[currentMatch.homeTeam.id],
             awayRank: detail?.teamRanks[currentMatch.awayTeam.id],
             onOpenStandings: { openStandings() },
             onOpenTeam: { team in openTeamPage(team) }
