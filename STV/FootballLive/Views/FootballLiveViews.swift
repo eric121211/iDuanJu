@@ -1955,6 +1955,22 @@ private enum FootballDetailTab: String, CaseIterable {
     case commentary = "文字直播"
 }
 
+/// 收缩比分卡时禁用系统下拉刷新，避免恢复大卡的手势显示刷新指示器。
+/// 展开态才挂载 refreshable，确保恢复手势结束后不会补触发一次刷新。
+private struct FootballDetailRefreshModifier: ViewModifier {
+    let isEnabled: Bool
+    let action: () async -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.refreshable(action: action)
+        } else {
+            content
+        }
+    }
+}
+
 /// 详情页比分卡实测高度：供吸顶头布局使用。
 private struct FootballDetailHeaderHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
@@ -1986,8 +2002,6 @@ struct FootballMatchDetailView: View {
     @State private var headerStateBeforePlayer: (progress: CGFloat, isCollapsed: Bool)?
     /// 最近一次详情滚动偏移；短内容没有可滚动距离时，用于确认下拉手势发生在顶部。
     @State private var detailScrollOffsetY: CGFloat = 0
-    /// 收缩比分卡时的下拉优先用于恢复；拦截同一次手势触发的详情刷新请求。
-    @State private var suppressNextDetailRefresh = false
     /// 点击线路后在吸顶头下方内嵌播放的线路；非空即展开 16:9 播放器。
     @State private var inlineLine: HGPlayLine?
     /// 当前内嵌线路所属的 Provider；与线路一起决定播放内核与选中态。
@@ -2059,18 +2073,6 @@ struct FootballMatchDetailView: View {
                         .onChanged { value in
                             let horizontal = value.translation.width
                             let vertical = value.translation.height
-                            // 收缩态顶部下拉先标记为恢复手势，避免系统 refreshable 抢先刷新。
-                            if headerLayoutCollapsed,
-                               detailScrollOffsetY <= 2,
-                               vertical > 18,
-                               vertical > abs(horizontal) * 1.2 {
-                                suppressNextDetailRefresh = true
-                            } else if !headerLayoutCollapsed,
-                                      vertical > 18,
-                                      vertical > abs(horizontal) * 1.2 {
-                                // 展开态的新手势恢复正常下拉刷新。
-                                suppressNextDetailRefresh = false
-                            }
                         }
                         .onEnded { value in
                             let horizontal = value.translation.width
@@ -2118,13 +2120,9 @@ struct FootballMatchDetailView: View {
                         }
                 )
                 .scrollIndicators(.hidden)
-                .refreshable {
-                    if suppressNextDetailRefresh {
-                        suppressNextDetailRefresh = false
-                        return
-                    }
+                .modifier(FootballDetailRefreshModifier(isEnabled: !headerLayoutCollapsed) {
                     await refreshCurrentTab()
-                }
+                })
                 .onChange(of: selectedDetailTab) { _ in
                     // Tab 内容共用同一 ScrollView，切换后回到顶部，但不重置比分卡收缩状态。
                     withAnimation(.easeInOut(duration: 0.22)) {
