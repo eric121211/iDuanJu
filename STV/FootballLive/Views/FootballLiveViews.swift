@@ -1955,6 +1955,22 @@ private enum FootballDetailTab: String, CaseIterable {
     case commentary = "文字直播"
 }
 
+/// 收缩比分卡时不挂载系统下拉刷新，避免恢复大卡手势显示刷新指示器。
+/// 展开态及播放器打开时保留下拉刷新能力。
+private struct FootballDetailRefreshModifier: ViewModifier {
+    let isEnabled: Bool
+    let action: () async -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.refreshable(action: action)
+        } else {
+            content
+        }
+    }
+}
+
 /// 详情页比分卡实测高度：供吸顶头布局使用。
 private struct FootballDetailHeaderHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
@@ -2118,13 +2134,13 @@ struct FootballMatchDetailView: View {
                         }
                 )
                 .scrollIndicators(.hidden)
-                .refreshable {
+                .modifier(FootballDetailRefreshModifier(isEnabled: !headerLayoutCollapsed || inlineLine != nil) {
                     if suppressNextDetailRefresh {
                         suppressNextDetailRefresh = false
                         return
                     }
                     await refreshCurrentTab()
-                }
+                })
                 .onChange(of: selectedDetailTab) { _ in
                     // Tab 内容共用同一 ScrollView，切换后回到顶部，但不重置比分卡收缩状态。
                     withAnimation(.easeInOut(duration: 0.22)) {
