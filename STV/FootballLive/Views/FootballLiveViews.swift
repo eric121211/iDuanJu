@@ -1955,8 +1955,8 @@ private enum FootballDetailTab: String, CaseIterable {
     case commentary = "文字直播"
 }
 
-/// 收缩比分卡时禁用系统下拉刷新，避免恢复大卡的手势显示刷新指示器。
-/// 展开态才挂载 refreshable，确保恢复手势结束后不会补触发一次刷新。
+/// 播放器打开期间允许详情内容下拉刷新；播放器关闭后，
+/// 仅在比分卡展开态启用系统刷新，收缩态下拉只用于恢复大卡，避免显示刷新指示器。
 private struct FootballDetailRefreshModifier: ViewModifier {
     let isEnabled: Bool
     let action: () async -> Void
