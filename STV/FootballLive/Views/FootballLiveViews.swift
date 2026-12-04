@@ -1973,6 +1973,7 @@ private struct FootballDetailRefreshModifier: ViewModifier {
 
 /// 在分页被系统回收后，按该 Tab 自己保存的纵向偏移恢复 ScrollView 位置。
 /// 锚点放在 ScrollView 内容内部，因此优先找到本页纵向 UIScrollView，而不是外层分页容器。
+@MainActor
 private struct FootballDetailScrollOffsetRestorer: UIViewRepresentable {
     let isActive: Bool
     let savedOffset: CGFloat?
@@ -1995,6 +1996,7 @@ private struct FootballDetailScrollOffsetRestorer: UIViewRepresentable {
         )
     }
 
+    @MainActor
     final class Coordinator {
         weak var anchorView: FootballDetailScrollOffsetAnchorView?
         private var wasActive = false
@@ -2046,6 +2048,7 @@ private struct FootballDetailScrollOffsetRestorer: UIViewRepresentable {
     }
 }
 
+@MainActor
 private final class FootballDetailScrollOffsetAnchorView: UIView {
     var onLayout: (() -> Void)?
     override func didMoveToWindow() {
