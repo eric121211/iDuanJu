@@ -3069,9 +3069,17 @@ struct FootballMatchDetailView: View {
         .accessibilityIdentifier("football.scoreHeader.compact")
     }
 
-    /// 紧凑比分条中央的比分与比赛时间；轮次/赛季跟随状态行显示。
+    /// 紧凑比分条：顶部显示小号联赛名，比分与球队名称保持视觉主次。
     private var compactScore: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 1) {
+            Text(FootballLeagueOption.localizedName(
+                for: currentMatch.leagueSlug, fallback: currentMatch.competition.name
+            ))
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(STVTheme.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .frame(width: 92)
             Text(currentMatch.displayState() == .scheduled
                  ? "VS"
                  : "\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
