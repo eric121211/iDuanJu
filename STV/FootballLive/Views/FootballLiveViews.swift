@@ -1979,6 +1979,87 @@ private struct FootballDetailHeaderHeightKey: PreferenceKey {
     }
 }
 
+/// 在 UIKit 滚动视图开始 pan 识别前先仲裁方向：横向手势获胜时，
+/// 让 UIScrollView 的 pan（包括 refreshable 使用的下拉识别）失败；纵向手势则立即让路。
+@MainActor
+private struct FootballHorizontalSwipeGate: UIViewRepresentable {
+    let onSwipe: (CGFloat) -> Void
+
+    func makeUIView(context: Context) -> FootballHorizontalSwipeGateView {
+        let view = FootballHorizontalSwipeGateView()
+        view.onSwipe = onSwipe
+        return view
+    }
+
+    func updateUIView(_ uiView: FootballHorizontalSwipeGateView, context: Context) {
+        uiView.onSwipe = onSwipe
+        uiView.attachToEnclosingScrollView()
+    }
+}
+
+@MainActor
+private final class FootballHorizontalSwipeGateView: UIView, UIGestureRecognizerDelegate {
+    var onSwipe: ((CGFloat) -> Void)?
+    private weak var observedScrollView: UIScrollView?
+    private lazy var horizontalPan: UIPanGestureRecognizer = {
+        let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        recognizer.delegate = self
+        recognizer.maximumNumberOfTouches = 1
+        recognizer.cancelsTouchesInView = false
+        recognizer.delaysTouchesBegan = false
+        return recognizer
+    }()
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        attachToEnclosingScrollView()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        attachToEnclosingScrollView()
+    }
+
+    func attachToEnclosingScrollView() {
+        var ancestor = superview
+        while let view = ancestor, !(view is UIScrollView) {
+            ancestor = view.superview
+        }
+        guard let scrollView = ancestor as? UIScrollView,
+              observedScrollView !== scrollView else { return }
+
+        observedScrollView?.removeGestureRecognizer(horizontalPan)
+        observedScrollView = scrollView
+        scrollView.addGestureRecognizer(horizontalPan)
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
+              let scrollView = observedScrollView else { return false }
+        let velocity = pan.velocity(in: scrollView)
+        // 方向未明确或以纵向为主时失败，让系统滚动和下拉刷新正常接管。
+        return abs(velocity.x) > 30 && abs(velocity.x) > abs(velocity.y) * 1.35
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        guard let scrollView = observedScrollView else { return false }
+        // 只有本识别器确认横向后才会成功；父 ScrollView 的 pan 必须等待它先判定。
+        return otherGestureRecognizer === scrollView.panGestureRecognizer
+    }
+
+    @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
+        guard recognizer.state == .ended, let scrollView = observedScrollView else { return }
+        let translation = recognizer.translation(in: scrollView)
+        let horizontal = translation.x
+        let vertical = translation.y
+        guard abs(horizontal) > 70, abs(horizontal) > abs(vertical) * 2.0 else { return }
+        onSwipe?(horizontal < 0 ? 1 : -1)
+    }
+}
+
 @MainActor
 struct FootballMatchDetailView: View {
     let match: FootballLiveMatch
@@ -2056,6 +2137,19 @@ struct FootballMatchDetailView: View {
                     }
                 }
                 .accessibilityIdentifier("football.detail.scrollView")
+                .background {
+                    FootballHorizontalSwipeGate { direction in
+                        guard !didSwipeDetailTab else { return }
+                        didSwipeDetailTab = true
+                        DS.tick()
+                        shiftDetailTab(direction)
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 220_000_000)
+                            didSwipeDetailTab = false
+                        }
+                    }
+                    .allowsHitTesting(false)
+                }
                 // 滚动进度直接跟手；阈值状态只负责锁定两档布局，不给每帧滚动叠加动画。
                 .compatOnScrollYContinuous { y in
                     guard y.isFinite else { return }
@@ -2073,19 +2167,6 @@ struct FootballMatchDetailView: View {
                         .onEnded { value in
                             let horizontal = value.translation.width
                             let vertical = value.translation.height
-                            // 明确的横向手势只切换 Tab。
-                            if !didSwipeDetailTab,
-                               abs(horizontal) > 70,
-                               abs(horizontal) > abs(vertical) * 2.0 {
-                                didSwipeDetailTab = true
-                                DS.tick()
-                                shiftDetailTab(horizontal < 0 ? 1 : -1)
-                                Task { @MainActor in
-                                    try? await Task.sleep(nanoseconds: 220_000_000)
-                                    didSwipeDetailTab = false
-                                }
-                                return
-                            }
                             // 短内容没有足够滚动距离时，ScrollView 不一定产生正向偏移；
                             // 仅在顶部的明确上滑手势补齐收缩，长内容仍由滚动偏移连续驱动。
                             // 播放器打开期间不响应手势补偿，避免改变播放时的收缩状态。
