@@ -2116,7 +2116,7 @@ struct FootballMatchDetailView: View {
                         }
                 )
                 .scrollIndicators(.hidden)
-                .modifier(FootballDetailRefreshModifier(isEnabled: !headerLayoutCollapsed) {
+                .modifier(FootballDetailRefreshModifier(isEnabled: !headerLayoutCollapsed || inlineLine != nil) {
                     await refreshCurrentTab()
                 })
                 .onChange(of: selectedDetailTab) { _ in
