@@ -68,6 +68,8 @@ object AppBackup {
         val history: Int = 0,
         val bookSources: Int = 0,
         val books: Int = 0,
+        /** 本次真正从云端拉下来的观看进度（远端比本地新或本地没有），电视端「最近一次从云端合并」用它接着看。 */
+        val pulled: List<WatchProgress> = emptyList(),
     ) {
         val toastText: String
             get() {
@@ -119,6 +121,12 @@ object AppBackup {
     // ── Export ──────────────────────────────────────────────────────────────────────────────────────────
 
     suspend fun createBackupData(ctx: Context, preserving: RemoteCarryover? = null): ByteArray {
+        val root = createBackupJson(ctx, preserving)
+        return withContext(Dispatchers.IO) { encodeArchive(root.toString().toByteArray(Charsets.UTF_8)) }
+    }
+
+    /** 未压缩的归档 JSON；WebDAV 同步在上传前还要往里写删除记录（portable.configTombstones）。 */
+    internal suspend fun createBackupJson(ctx: Context, preserving: RemoteCarryover? = null): JSONObject {
         val app = IdjApp.instance
         withContext(Dispatchers.Main.immediate) { app.library.flush() }
         app.tvbox.flushForBackup()
@@ -220,7 +228,7 @@ object AppBackup {
             }
             root.put("novelFiles", novelFiles)
 
-            encodeArchive(root.toString().toByteArray(Charsets.UTF_8))
+            root
         }
     }
 
@@ -581,9 +589,10 @@ object AppBackup {
 
         // Home ordering, folded sources & feature tab switches
         val st = app.settings
+        // 排序、隐藏、别名、置顶为空时也导出空值：三方合并要靠它区分「全部取消」和「对端没导出」
         out.put("homePrefs", JSONObject().apply {
-            if (st.homeOrder.isNotEmpty()) put("homeOrder", JSONArray(st.homeOrder))
-            if (st.homeHidden.isNotEmpty()) put("homeHidden", JSONArray(st.homeHidden.sorted()))
+            put("homeOrder", JSONArray(st.homeOrder))
+            put("homeHidden", JSONArray(st.homeHidden.sorted()))
             if (st.homeFolders.isNotEmpty()) {
                 val fArr = JSONArray()
                 for (f in st.homeFolders) {
@@ -597,14 +606,10 @@ object AppBackup {
                 }
                 put("homeFolders", fArr)
             }
-            if (st.homeAliases.isNotEmpty()) {
-                val aObj = JSONObject()
-                st.homeAliases.forEach { (k, v) -> aObj.put(k, v) }
-                put("homeAliases", aObj)
-            }
-            if (st.pinnedSearchSources.isNotEmpty()) {
-                put("pinnedSearchSources", JSONArray(st.pinnedSearchSources))
-            }
+            val aObj = JSONObject()
+            st.homeAliases.forEach { (k, v) -> aObj.put(k, v) }
+            put("homeAliases", aObj)
+            put("pinnedSearchSources", JSONArray(st.pinnedSearchSources))
             put("showChannelsTab", st.showChannelsTab)
             put("showMangaTab", st.showMangaTab)
             put("showNovelTab", st.showNovelTab)
@@ -621,16 +626,28 @@ object AppBackup {
     // ── Restore (Smart Merge) ───────────────────────────────────────────────────────────────────────────
 
     suspend fun restore(ctx: Context, rawData: ByteArray): RestoreSummary {
+        val parsed = withContext(Dispatchers.IO) { parseArchive(rawData) }
+        return restore(ctx, parsed)
+    }
+
+    /** 解压并校验归档，返回其 JSON。 */
+    internal fun parseArchive(rawData: ByteArray): JSONObject {
         if (!isBackupData(rawData)) throw BackupException("不是有效的 i短剧 备份文件（.idjbackup）")
+        val obj = runCatching { JSONObject(String(decodeArchive(rawData), Charsets.UTF_8)) }.getOrNull()
+            ?: throw BackupException("备份文件已损坏或版本不受支持")
+        if (obj.optString("magic") != MAGIC_STRING) throw BackupException("不是有效的 i短剧 备份文件（.idjbackup）")
+        return obj
+    }
+
+    /** 恢复已解析的归档；WebDAV 同步传入写回了合并结果的 R'。 */
+    internal suspend fun restore(ctx: Context, parsed: JSONObject): RestoreSummary {
         val app = IdjApp.instance
         withContext(Dispatchers.Main.immediate) { app.library.flush() }
         app.tvbox.flushForBackup()
 
+        val pulled = ArrayList<WatchProgress>()
         val root = withContext(Dispatchers.IO) {
-            val jsonBytes = decodeArchive(rawData)
-            val obj = runCatching { JSONObject(String(jsonBytes, Charsets.UTF_8)) }.getOrNull()
-                ?: throw BackupException("备份文件已损坏或版本不受支持")
-            if (obj.optString("magic") != MAGIC_STRING) throw BackupException("不是有效的 i短剧 备份文件（.idjbackup）")
+            val obj = parsed
 
             // 1. Restore Android native SharedPreferences (smart-merged!)
             val androidPrefsB64 = obj.optString("androidPrefsBase64", "")
@@ -716,7 +733,10 @@ object AppBackup {
                             val mergedAliases = curState.aliases + incState.aliases
                             val mergedUnlocked = LinkedHashMap<String, Set<String>>(curState.unlocked)
                             incState.unlocked.forEach { (k, v) -> mergedUnlocked[k] = (mergedUnlocked[k].orEmpty() + v) }
-                            val merged = incState.copy(
+                            // 以本机为底：局域网桥接开关、配对码、测速结果只属于本机；其余配置取云端（同步时已是三方合并结果）
+                            val merged = curState.copy(
+                                allowLan = incState.allowLan,
+                                doh = incState.doh,
                                 active = incState.active.ifEmpty { curState.active },
                                 repos = mergedRepos,
                                 depots = mergedDepots,
@@ -816,7 +836,7 @@ object AppBackup {
             app.lxMusicStore.reloadFromDisk()
             app.musicFreeStore.reloadFromDisk()
             app.contentFilter.reloadFromPrefs()
-            root.optJSONObject("portable")?.let { mergePortable(ctx, app, it) }
+            root.optJSONObject("portable")?.let { pulled.addAll(mergePortable(ctx, app, it)) }
             BoardCache.clearAll()
             PluginEditorialCache.categories.clear()
             PluginEditorialCache.selectedTab.clear()
@@ -842,6 +862,7 @@ object AppBackup {
                 history = app.library.history.size,
                 bookSources = bookSourcesCount,
                 books = booksCount,
+                pulled = pulled.toList(),
             )
         }
     }
@@ -893,7 +914,8 @@ object AppBackup {
         sp.edit().putString(PluginStore.KEY, JSONArray(list.map { it.toJSON() }).toString()).commit()
     }
 
-    private fun mergePortable(ctx: Context, app: IdjApp, portable: JSONObject) {
+    /** 合并便携数据；返回这次从云端真正拉下来的进度（合并后仍在资料库里的远端更新记录）。 */
+    private fun mergePortable(ctx: Context, app: IdjApp, portable: JSONObject): List<WatchProgress> {
         // Watch progress + LWW deletion tombstones
         val progList = ArrayList<WatchProgress>()
         portable.optJSONArray("progress")?.let { arr ->
@@ -935,12 +957,15 @@ object AppBackup {
             for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { searchList += it }
         }
         val searchMeta = SearchHistoryMeta.fromJSON(portable.optJSONObject("searchHistoryMeta"))
+        val localBefore = app.library.history.associate { it.seriesId to it.updatedAt }
+        val pulledIds = progList.filter { r -> r.updatedAt > (localBefore[r.seriesId] ?: Long.MIN_VALUE) }.map { it.seriesId }.toHashSet()
         if (progList.isNotEmpty() || progMeta.clearedAt > 0L || progMeta.deleted.isNotEmpty() ||
             favList.isNotEmpty() || favMeta.clearedAt > 0L || favMeta.deleted.isNotEmpty() ||
             searchList.isNotEmpty() || searchMeta.clearedAt > 0L || searchMeta.deleted.isNotEmpty()
         ) {
             app.library.mergePortable(progList, favList, searchList, searchMeta, progMeta, favMeta)
         }
+        val pulled = app.library.history.filter { it.seriesId in pulledIds }
 
         // MacCMS sites
         portable.optJSONArray("cmsSites")?.let { arr ->
@@ -1216,16 +1241,15 @@ object AppBackup {
         // Home ordering, folded sources & feature tab switches
         portable.optJSONObject("homePrefs")?.let { hp ->
             val st = app.settings
+            // 排序、隐藏、文件夹、别名、置顶直接赋值：WebDAV 同步时这里已是三方合并结果，本机改动不会被覆盖
             hp.optJSONArray("homeOrder")?.let { arr ->
                 val incOrder = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
-                if (incOrder.isNotEmpty()) {
-                    val merged = LinkedHashSet<String>(incOrder)
-                    merged.addAll(st.homeOrder)
-                    st.updateHomeOrder(merged.toList())
-                }
+                st.resetHomeOrder()
+                if (incOrder.isNotEmpty()) st.updateHomeOrder(incOrder.distinct())
             }
             hp.optJSONArray("homeHidden")?.let { arr ->
                 val incHidden = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank)?.let(SettingsStore::normalizeHomeKey) }
+                st.clearHomeHidden()
                 st.setHomeHiddenBatch(incHidden, true)
             }
             hp.optJSONArray("homeFolders")?.let { arr ->
@@ -1259,6 +1283,8 @@ object AppBackup {
                     val v = obj.optString(k).trim()
                     if (k.isNotBlank() && v.isNotBlank()) map[k] = v
                 }
+                val keep = map.keys.map(SettingsStore::normalizeHomeKey).toSet()
+                st.homeAliases.keys.filterNot { it in keep }.forEach { st.setSourceAlias(it, null) }
                 st.setHomeAliasesBulk(map)
             }
             hp.optJSONArray("pinnedSearchSources")?.let { arr ->
@@ -1285,12 +1311,13 @@ object AppBackup {
             }
         }
 
-        if (portable.optBoolean("adultUnlocked", false)) app.cms.adultUnlocked = true
+        if (portable.has("adultUnlocked")) app.cms.adultUnlocked = portable.optBoolean("adultUnlocked", false)
         if (portable.has("adStripEnabled")) {
             val ad = portable.optBoolean("adStripEnabled", true)
             app.settings.adStripEnabled = ad
             HLSAdFilter.enabled = ad
         }
+        return pulled
     }
 
     private fun mergePortableNovels(
@@ -1424,11 +1451,13 @@ object AppBackup {
 
     // ── SharedPreferences Export / Smart Merge ──────────────────────────────────────────────────────────
 
-    private val BACKUP_PREFS = listOf("idj", "library", "novel", "danmaku", "player", "stv_music_fx_v1", "idj_player_prefs")
+    internal val BACKUP_PREFS = listOf("idj", "library", "novel", "danmaku", "player", "stv_music_fx_v1", "idj_player_prefs")
 
     private fun shouldBackupPrefKey(prefName: String, key: String): Boolean {
         // WebDAV credentials never leave device; Hongguo auth syncs cleanly via `portable.hongguoAccount`.
         if (key.startsWith("stv.hg.web.") || key.startsWith("hg.web.") || key.startsWith("stv.webdav.") || key.startsWith("webdav.")) return false
+        // 设备 ID、引导页、更新检查、缓存等只属于本机，不导出也不导入
+        if (SyncPrefKeys.isDeviceLocal(prefName, key)) return false
         // Legado sources are exported separately in `legadoSourcesBase64` to avoid duplicating multi-MB blobs.
         if (prefName == "novel" && key == "sources") return false
         return true
@@ -1506,9 +1535,6 @@ object AppBackup {
                     name == "idj" && k == "stv.tg.rules" && type == "s" -> {
                         val merged = mergeJsonArrayByKey(entry.optString("v", "[]"), sp.getString(k, "[]") ?: "[]", "id")
                         ed.putString(k, merged)
-                    }
-                    name == "idj" && k == "gate.adult" && type == "b" -> {
-                        ed.putBoolean(k, sp.getBoolean(k, false) || entry.optBoolean("v", false))
                     }
                     else -> when (type) {
                         "b" -> ed.putBoolean(k, entry.optBoolean("v"))

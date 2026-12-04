@@ -1,11 +1,11 @@
 use crate::crypto_host::decode_bytes;
-use crate::library::{read_file_bytes, webdav_sync_pull, webdav_sync_push, LibraryStore};
+use crate::library::{read_file_bytes, LibraryStore};
 use crate::maccms_tvbox::{
-    maccms_category, maccms_detail, maccms_home, maccms_search, parse_m3u, parse_tvbox_json,
-    probe_stream_latency,
+    maccms_category, maccms_detail, maccms_home, maccms_search, normalize_maccms_api, parse_m3u,
+    parse_tvbox_json, probe_stream_latency,
 };
 use crate::models::{
-    ActorProfileResult, ActorRankPage, AppSettings, CategoryDef, CelebrityItem, ComicChapter,
+    ActorProfileResult, ActorRankPage, CategoryDef, CelebrityItem, ComicChapter,
     ComicImageItem, ComicPagesResult, CoreLogEntry, DanmakuItem, DetailBlock, EpisodeItem,
     FavoriteMedia, FilterOption, FilterPanelResult, FilterRow, HomeResult, InstalledPlugin,
     LivePlaylistSource, LyricsResult, MacCmsSite, MediaDetail, MediaItem, MusicChart,
@@ -24,6 +24,9 @@ use crate::plugin_runtime::{
 };
 use crate::proxy::{ProxyServer, ProxyTicket};
 use crate::security::{is_blocked_private_host, is_safe_playback_url, validate_manifest, DomainPolicy};
+use crate::settings_patch::apply_settings_patch;
+use crate::sync::base::delete_base;
+use crate::sync::flow::run_webdav_sync;
 use futures_util::future::join_all;
 use parking_lot::RwLock;
 use regex::Regex;
@@ -36,6 +39,7 @@ use url::Url;
 pub struct CoreEngine {
     pub rt: tokio::runtime::Runtime,
     pub store: Arc<RwLock<LibraryStore>>,
+    pub plugins_dir: PathBuf,
     pub proxy: ProxyServer,
     pub logs: Arc<RwLock<VecDeque<CoreLogEntry>>>,
 }
@@ -48,11 +52,13 @@ impl CoreEngine {
             .build()
             .map_err(|e| format!("Tokio 启动失败：{}", e))?;
         let store = LibraryStore::open(data_dir)?;
+        let plugins_dir = store.plugins_dir.clone();
         let proxy = rt.block_on(ProxyServer::start())?;
         let logs = Arc::new(RwLock::new(VecDeque::with_capacity(400)));
         let engine = Self {
             rt,
             store: Arc::new(RwLock::new(store)),
+            plugins_dir,
             proxy,
             logs,
         };
@@ -181,11 +187,15 @@ impl CoreEngine {
             // -------- Settings & Library --------
             "settings.get" => Ok(json!(self.store.read().state.settings)),
             "settings.update" => {
-                let next: AppSettings = serde_json::from_value(p)
-                    .map_err(|e| ("E_PARSE".into(), format!("设置参数无效：{}", e)))?;
+                // 按字段更新：只覆盖传来的键，避免同步期间被界面手里的旧整份设置覆盖
                 let mut s = self.store.write();
+                let next = apply_settings_patch(&s.state.settings, &p).map_err(|e| ("E_PARSE".into(), e))?;
+                let webdav_cleared = s.state.settings.webdav.is_some() && next.webdav.is_none();
                 s.state.settings = next.clone();
                 s.save().map_err(|e| ("E_INTERNAL".into(), e))?;
+                if webdav_cleared {
+                    delete_base(&s.data_dir).map_err(|e| ("E_IO".into(), e))?;
+                }
                 Ok(json!(next))
             }
             "library.snapshot" => {
@@ -883,7 +893,7 @@ impl CoreEngine {
             // -------- Optional MacCMS / M3U / TVBox --------
             "maccms.add" => {
                 let name = str_p("name");
-                let api = str_p("api");
+                let api = normalize_maccms_api(&str_p("api"));
                 let Ok(u) = Url::parse(&api) else {
                     return Err(("E_PARSE".into(), "采集站 API 地址无效".into()));
                 };
@@ -1057,34 +1067,18 @@ impl CoreEngine {
                         .clone()
                         .ok_or(("E_CONFIG".into(), "请先配置 WebDAV 地址与凭据".into()))?,
                 };
-                let mut pulled = Value::Null;
-                if let Some(remote_bytes) = webdav_sync_pull(&cfg)
+                let pulled = run_webdav_sync(&self.store, &cfg)
                     .await
-                    .map_err(|e| ("E_NETWORK".into(), e))?
-                {
-                    pulled = self
-                        .store
-                        .write()
-                        .import_idjbackup(&remote_bytes)
-                        .map_err(|e| ("E_PARSE".into(), e))?;
-                }
-                let out_bytes = self
-                    .store
-                    .read()
-                    .export_idjbackup()
-                    .map_err(|e| ("E_INTERNAL".into(), e))?;
-                webdav_sync_push(&cfg, out_bytes)
-                    .await
-                    .map_err(|e| ("E_NETWORK".into(), e))?;
+                    .map_err(|e| (e.code().to_string(), e.to_string()))?;
                 let now = chrono::Utc::now().timestamp_millis();
                 {
                     let mut s = self.store.write();
                     let mut updated_cfg = cfg;
                     updated_cfg.last_sync_ms = Some(now);
                     s.state.settings.webdav = Some(updated_cfg);
-                    let _ = s.save();
+                    s.save().map_err(|e| ("E_INTERNAL".into(), e))?;
                 }
-                self.push_log("sync", "OK", "WebDAV 双向合并同步完成（已保留移动端独立快照）");
+                self.push_log("sync", "OK", "WebDAV 三方合并同步完成");
                 Ok(json!({ "syncedAtMs": now, "pulled": pulled }))
             }
             _ => Err(("E_UNSUPPORTED".into(), format!("未知接口：{}", method))),
@@ -1092,6 +1086,14 @@ impl CoreEngine {
     }
 
     // ==================== Image Proxy Helper ====================
+
+    fn plugin_dir_path(&self, plugin_id: &str) -> PathBuf {
+        let safe: String = plugin_id
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
+            .collect();
+        self.plugins_dir.join(safe)
+    }
 
     pub(crate) fn proxy_image_if_needed(
         &self,
@@ -1113,7 +1115,7 @@ impl CoreEngine {
             }
         }
         let transform = transform_val.filter(|v| v.is_object()).cloned();
-        let dir = self.store.read().plugin_dir(&plugin.id);
+        let dir = self.plugin_dir_path(&plugin.id);
         let cookies = load_plugin_cookies(&dir);
         if !cookies.is_empty() {
             if let Ok(parsed) = Url::parse(u) {
@@ -1364,7 +1366,7 @@ impl CoreEngine {
             if let Some(cms_arr) = val.get("cms").and_then(|v| v.as_array()) {
                 let mut s = self.store.write();
                 for c in cms_arr {
-                    let api = str_field(c.get("api"));
+                    let api = normalize_maccms_api(&str_field(c.get("api")));
                     let Ok(u) = Url::parse(&api) else { continue };
                     if is_blocked_private_host(u.host_str().unwrap_or("")) {
                         continue;
@@ -2816,7 +2818,9 @@ impl CoreEngine {
             .await
             {
                 if let Some(arr) = raw.get("items").and_then(|v| v.as_array()) {
-                    let mut s = self.store.write();
+                    // Build entries and proxy image URLs BEFORE acquiring `self.store.write()`
+                    // to avoid lock contention or re-entrant lock ordering hazards.
+                    let mut incoming_entries: Vec<(String, WatchProgress)> = Vec::new();
                     for it in arr.iter().take(200) {
                         let sid_raw = str_field(it.get("seriesId").or_else(|| it.get("id")));
                         let title = str_field(it.get("title"));
@@ -2833,9 +2837,9 @@ impl CoreEngine {
                             .and_then(|v| v.as_i64())
                             .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
                         let entry = WatchProgress {
-                            sid: full_sid.clone(),
+                            sid: full_sid,
                             plugin_id: pid.to_string(),
-                            title: if title.is_empty() { sid_raw } else { title },
+                            title: if title.is_empty() { sid_raw.clone() } else { title },
                             cover,
                             ep_index: ep.saturating_sub(1),
                             ep,
@@ -2845,9 +2849,30 @@ impl CoreEngine {
                             ep_title: Some(format!("第{}集", ep)),
                             ep_group: None,
                         };
-                        if let Some(ex) = s.state.history.iter_mut().find(|h| h.sid == full_sid) {
-                            if upd >= ex.updated_at_ms {
+                        incoming_entries.push((sid_raw, entry));
+                    }
+                    let mut s = self.store.write();
+                    for (sid_raw, mut entry) in incoming_entries {
+                        if let Some(ex) = s.state.history.iter_mut().find(|h| h.sid == entry.sid) {
+                            let incoming_title_placeholder =
+                                entry.title.trim().is_empty() || entry.title.trim() == sid_raw;
+                            let existing_title_placeholder =
+                                ex.title.trim().is_empty() || ex.title.trim() == sid_raw;
+                            if entry.updated_at_ms >= ex.updated_at_ms {
+                                if incoming_title_placeholder && !existing_title_placeholder {
+                                    entry.title = ex.title.clone();
+                                }
+                                if entry.cover.trim().is_empty() && !ex.cover.trim().is_empty() {
+                                    entry.cover = ex.cover.clone();
+                                }
                                 *ex = entry;
+                            } else {
+                                if existing_title_placeholder && !incoming_title_placeholder {
+                                    ex.title = entry.title;
+                                }
+                                if ex.cover.trim().is_empty() && !entry.cover.trim().is_empty() {
+                                    ex.cover = entry.cover;
+                                }
                             }
                         } else {
                             s.state.history.push(entry);
@@ -2873,7 +2898,7 @@ impl CoreEngine {
             .await
             {
                 if let Some(arr) = raw.get("items").and_then(|v| v.as_array()) {
-                    let mut s = self.store.write();
+                    let mut incoming_favs: Vec<FavoriteMedia> = Vec::new();
                     for it in arr.iter().take(200) {
                         let sid_raw = str_field(it.get("id").or_else(|| it.get("seriesId")));
                         let title = str_field(it.get("title"));
@@ -2886,17 +2911,22 @@ impl CoreEngine {
                             .get("updatedAtMs")
                             .and_then(|v| v.as_i64())
                             .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
-                        if !s.state.favorites.iter().any(|f| f.sid == full_sid) {
-                            s.state.favorites.insert(
-                                0,
-                                FavoriteMedia {
-                                    sid: full_sid,
-                                    plugin_id: pid.to_string(),
-                                    title,
-                                    cover,
-                                    updated_at_ms: upd,
-                                },
-                            );
+                        incoming_favs.push(FavoriteMedia {
+                            sid: full_sid,
+                            plugin_id: pid.to_string(),
+                            title,
+                            cover,
+                            updated_at_ms: upd,
+                        });
+                    }
+                    let mut s = self.store.write();
+                    for fav in incoming_favs {
+                        if let Some(ex) = s.state.favorites.iter_mut().find(|f| f.sid == fav.sid) {
+                            if ex.cover.trim().is_empty() && !fav.cover.trim().is_empty() {
+                                ex.cover = fav.cover;
+                            }
+                        } else {
+                            s.state.favorites.insert(0, fav);
                         }
                         synced_fav += 1;
                     }
