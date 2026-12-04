@@ -1983,7 +1983,7 @@ private struct FootballDetailHeaderHeightKey: PreferenceKey {
 /// 让 UIScrollView 的 pan（包括 refreshable 使用的下拉识别）失败；纵向手势则立即让路。
 @MainActor
 private struct FootballHorizontalSwipeGate: UIViewRepresentable {
-    let onSwipe: (CGFloat) -> Void
+    let onSwipe: (Int) -> Void
 
     func makeUIView(context: Context) -> FootballHorizontalSwipeGateView {
         let view = FootballHorizontalSwipeGateView()
@@ -1999,7 +1999,7 @@ private struct FootballHorizontalSwipeGate: UIViewRepresentable {
 
 @MainActor
 private final class FootballHorizontalSwipeGateView: UIView, UIGestureRecognizerDelegate {
-    var onSwipe: ((CGFloat) -> Void)?
+    var onSwipe: ((Int) -> Void)?
     private weak var observedScrollView: UIScrollView?
     private lazy var horizontalPan: UIPanGestureRecognizer = {
         let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
@@ -2033,7 +2033,7 @@ private final class FootballHorizontalSwipeGateView: UIView, UIGestureRecognizer
         scrollView.addGestureRecognizer(horizontalPan)
     }
 
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
               let scrollView = observedScrollView else { return false }
         let velocity = pan.velocity(in: scrollView)
