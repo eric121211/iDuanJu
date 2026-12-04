@@ -32,8 +32,9 @@ enum FootballLiveJSProvider {
         } else {
             sourceMatches = []
         }
+        let suppliedMatchMessage = PluginOut.s((matchesValue as? [String: Any])?["message"], max: 180)
         guard !sourceMatches.isEmpty else {
-            throw ProviderError.upstream(Self.message("no_match", status: pluginStatus, fallback: "暂无直播线路可用"))
+            throw ProviderError.upstream(suppliedMatchMessage.nonEmptyOr(Self.message("no_match", status: pluginStatus, fallback: "暂无直播线路可用")))
         }
 
         let matchResult = try await PluginRuntime.call(pluginID, "matchEvent", [
@@ -49,11 +50,21 @@ enum FootballLiveJSProvider {
             throw ProviderError.upstream(supplied.nonEmptyOr(Self.message("no_match", status: pluginStatus, fallback: "暂无直播线路可用")))
         }
 
-        let channelResult = try await PluginRuntime.call(pluginID, "getChannels", [
-            "protocol": protocolVersion,
-            "eventId": eventID,
-            "espnMatch": espnMatch
-        ])
+        let channelResult: Any
+        do {
+            channelResult = try await PluginRuntime.call(pluginID, "getChannels", [
+                "protocol": protocolVersion,
+                "eventId": eventID,
+                "espnMatch": espnMatch
+            ])
+        } catch {
+            // Older v1 plugins throw a raw E_NOT_FOUND string instead of returning NO_CHANNELS.
+            let legacyError = error.localizedDescription
+            if legacyError.contains("均未返回可用直播频道") || legacyError.contains("没有返回可播放频道") {
+                throw ProviderError.upstream(Self.message("no_channels", status: pluginStatus, fallback: "暂无直播线路可用"))
+            }
+            throw error
+        }
         let channelObject = channelResult as? [String: Any] ?? [:]
         let rawLines = (channelObject["lines"] as? [[String: Any]]) ?? []
         let lines: [HGPlayLine] = rawLines.prefix(30).enumerated().compactMap { lineIndex, rawLine in
@@ -98,6 +109,14 @@ enum FootballLiveJSProvider {
         let messages = status["messages"] as? [String: Any] ?? [:]
         let value = PluginOut.s(messages[key], max: 180).trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty ? fallback : value
+    }
+
+    static func displayErrorMessage(_ message: String) -> String {
+        var value = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        for prefix in ["上游错误：", "上游错误:", "Upstream error:"] where value.hasPrefix(prefix) {
+            value = String(value.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return value
     }
 
     static func resolve(_ series: HGSeries, episode: HGEpisode, pluginID: String) async throws -> [String: Any] {
