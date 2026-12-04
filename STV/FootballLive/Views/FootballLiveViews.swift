@@ -2182,6 +2182,9 @@ struct FootballMatchDetailView: View {
                     }
                     .compatOnChange(of: selectedDetailTab) { next in
                         guard detailTabs.contains(next) else { return }
+                        if detailScrollOffsets[next] != nil {
+                            detailTabsRestoringOffsets.insert(next)
+                        }
                         let nextID = next.rawValue
                         guard detailPagerTabID != nextID else { return }
                         detailPagerTabID = nextID
@@ -2193,6 +2196,9 @@ struct FootballMatchDetailView: View {
                         guard let nextID,
                               let next = detailTabs.first(where: { $0.rawValue == nextID }),
                               selectedDetailTab != next else { return }
+                        if detailScrollOffsets[next] != nil {
+                            detailTabsRestoringOffsets.insert(next)
+                        }
                         selectedDetailTab = next
                     }
                     .compatOnChange(of: detailTabs) { _ in
@@ -2206,7 +2212,12 @@ struct FootballMatchDetailView: View {
         } else {
             TabView(selection: Binding<FootballDetailTab>(
                 get: { detailActiveTab },
-                set: { selectedDetailTab = $0 }
+                set: { next in
+                    if detailScrollOffsets[next] != nil {
+                        detailTabsRestoringOffsets.insert(next)
+                    }
+                    selectedDetailTab = next
+                }
             )) {
                 ForEach(detailTabs, id: \.self) { tab in
                     detailTabScrollPage(tab)
@@ -2826,11 +2837,11 @@ struct FootballMatchDetailView: View {
         }
         .accessibilityIdentifier("football.detail.scrollView.\(tab.rawValue)")
         .compatOnScrollYContinuous { y in
-            guard y.isFinite else { return }
+            guard y.isFinite,
+                  !detailTabsRestoringOffsets.contains(tab) else { return }
             detailScrollOffsets[tab] = max(0, y)
             // 只有当前页驱动共享头部；其他页的偏移只保存，不得污染当前头部状态。
-            guard tab == detailActiveTab,
-                  !detailTabsRestoringOffsets.contains(tab) else { return }
+            guard tab == detailActiveTab else { return }
             let progress = min(max(y / 110, 0), 1)
             if !headerLayoutCollapsed {
                 if abs(progress - headerProgress) > 0.001 { headerProgress = progress }
