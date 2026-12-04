@@ -1979,87 +1979,6 @@ private struct FootballDetailHeaderHeightKey: PreferenceKey {
     }
 }
 
-/// 在 UIKit 滚动视图开始 pan 识别前先仲裁方向：横向手势获胜时，
-/// 让 UIScrollView 的 pan（包括 refreshable 使用的下拉识别）失败；纵向手势则立即让路。
-@MainActor
-private struct FootballHorizontalSwipeGate: UIViewRepresentable {
-    let onSwipe: (Int) -> Void
-
-    func makeUIView(context: Context) -> FootballHorizontalSwipeGateView {
-        let view = FootballHorizontalSwipeGateView()
-        view.onSwipe = onSwipe
-        return view
-    }
-
-    func updateUIView(_ uiView: FootballHorizontalSwipeGateView, context: Context) {
-        uiView.onSwipe = onSwipe
-        uiView.attachToEnclosingScrollView()
-    }
-}
-
-@MainActor
-private final class FootballHorizontalSwipeGateView: UIView, UIGestureRecognizerDelegate {
-    var onSwipe: ((Int) -> Void)?
-    private weak var observedScrollView: UIScrollView?
-    private lazy var horizontalPan: UIPanGestureRecognizer = {
-        let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
-        recognizer.delegate = self
-        recognizer.maximumNumberOfTouches = 1
-        recognizer.cancelsTouchesInView = false
-        recognizer.delaysTouchesBegan = false
-        return recognizer
-    }()
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        attachToEnclosingScrollView()
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        attachToEnclosingScrollView()
-    }
-
-    func attachToEnclosingScrollView() {
-        var ancestor = superview
-        while let view = ancestor, !(view is UIScrollView) {
-            ancestor = view.superview
-        }
-        guard let scrollView = ancestor as? UIScrollView,
-              observedScrollView !== scrollView else { return }
-
-        observedScrollView?.removeGestureRecognizer(horizontalPan)
-        observedScrollView = scrollView
-        scrollView.addGestureRecognizer(horizontalPan)
-    }
-
-    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
-              let scrollView = observedScrollView else { return false }
-        let velocity = pan.velocity(in: scrollView)
-        // 方向未明确或以纵向为主时失败，让系统滚动和下拉刷新正常接管。
-        return abs(velocity.x) > 30 && abs(velocity.x) > abs(velocity.y) * 1.35
-    }
-
-    func gestureRecognizer(
-        _ gestureRecognizer: UIGestureRecognizer,
-        shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
-    ) -> Bool {
-        guard let scrollView = observedScrollView else { return false }
-        // ScrollView 的 pan 等待本识别器先判定；本识别器确认纵向时失败，系统滚动随后接管。
-        return otherGestureRecognizer === scrollView.panGestureRecognizer
-    }
-
-    @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
-        guard recognizer.state == .ended, let scrollView = observedScrollView else { return }
-        let translation = recognizer.translation(in: scrollView)
-        let horizontal = translation.x
-        let vertical = translation.y
-        guard abs(horizontal) > 70, abs(horizontal) > abs(vertical) * 2.0 else { return }
-        onSwipe?(horizontal < 0 ? 1 : -1)
-    }
-}
-
 @MainActor
 struct FootballMatchDetailView: View {
     let match: FootballLiveMatch
@@ -2081,8 +2000,8 @@ struct FootballMatchDetailView: View {
     @State private var headerLayoutCollapsed = false
     /// 打开播放器前的比分卡状态快照：关闭播放器时恢复原状态，不覆盖用户此前的收缩选择。
     @State private var headerStateBeforePlayer: (progress: CGFloat, isCollapsed: Bool)?
-    /// 最近一次详情滚动偏移；短内容没有可滚动距离时，用于确认下拉手势发生在顶部。
-    @State private var detailScrollOffsetY: CGFloat = 0
+    /// 每个 Tab 独立记录纵向滚动偏移；比分卡收缩状态由详情页统一持有，切页不重置。
+    @State private var detailScrollOffsets: [FootballDetailTab: CGFloat] = [:]
     /// 点击线路后在吸顶头下方内嵌播放的线路；非空即展开 16:9 播放器。
     @State private var inlineLine: HGPlayLine?
     /// 当前内嵌线路所属的 Provider；与线路一起决定播放内核与选中态。
@@ -2099,8 +2018,6 @@ struct FootballMatchDetailView: View {
         return verticalSizeClass == .compact || (layoutMetrics.isPad && layoutMetrics.isLandscape)
     }
 
-    /// 一次滑动手势只切换一个 Tab，避免连续触发。
-    @State private var didSwipeDetailTab = false
     @State private var detailHeaderExpandedHeight: CGFloat = 220
     @Environment(\.appNavigationPath) private var appNavigationPath
 
@@ -2125,88 +2042,14 @@ struct FootballMatchDetailView: View {
             // 比分卡 + Tab 条固定在顶部，不参与下拉刷新；只有下方详细内容下拉刷新。
             detailPinnedHeader
 
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(spacing: 0) {
-                        Color.clear
-                            .frame(height: 1)
-                            .id("football.detail.contentTop")
-                        matchDataPanel
-                            .padding(.bottom, 28)
-                            .compatScrollYContent()
-                    }
-                }
-                .accessibilityIdentifier("football.detail.scrollView")
-                .background {
-                    FootballHorizontalSwipeGate { direction in
-                        guard !didSwipeDetailTab else { return }
-                        didSwipeDetailTab = true
-                        DS.tick()
-                        shiftDetailTab(direction)
-                        Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 220_000_000)
-                            didSwipeDetailTab = false
-                        }
-                    }
-                    .allowsHitTesting(false)
-                }
-                // 滚动进度直接跟手；阈值状态只负责锁定两档布局，不给每帧滚动叠加动画。
-                .compatOnScrollYContinuous { y in
-                    guard y.isFinite else { return }
-                    detailScrollOffsetY = y
-                    let p = min(max(y / 110, 0), 1)
-                    if abs(p - headerProgress) > 0.001 { headerProgress = p }
-                    if !headerLayoutCollapsed, p > 0.6 {
-                        headerLayoutCollapsed = true
-                    }
-                    // 不在滚动偏移回调中自动展开：普通回弹也可能产生负向偏移。
-                    // 展开统一由下方明确的主动下拉手势完成，并校验播放器已关闭。
-                }
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 10)
-                        .onEnded { value in
-                            let horizontal = value.translation.width
-                            let vertical = value.translation.height
-                            // 短内容没有足够滚动距离时，ScrollView 不一定产生正向偏移；
-                            // 仅在顶部的明确上滑手势补齐收缩，长内容仍由滚动偏移连续驱动。
-                            // 播放器打开期间不响应手势补偿，避免改变播放时的收缩状态。
-                            if inlineLine == nil,
-                               !headerLayoutCollapsed,
-                               detailScrollOffsetY <= 2,
-                               vertical < -65,
-                               abs(vertical) > abs(horizontal) * 2.0 {
-                                withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
-                                    headerProgress = 1
-                                    headerLayoutCollapsed = true
-                                }
-                                return
-                            }
-
-                            // 仅当比分卡已收缩、播放器已关闭且滚动位置在顶部，主动下拉才恢复。
-                            // 长内容在列表中段下拉仍交给 ScrollView，不会误展开比分卡。
-                            if inlineLine == nil,
-                               headerLayoutCollapsed,
-                               detailScrollOffsetY <= 2,
-                               vertical > 65,
-                               vertical > abs(horizontal) * 2.0 {
-                                withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
-                                    headerProgress = 0
-                                    headerLayoutCollapsed = false
-                                }
-                            }
-                        }
-                )
-                .scrollIndicators(.hidden)
-                .modifier(FootballDetailRefreshModifier(isEnabled: isDetailPullToRefreshEnabled) {
-                    await refreshCurrentTab()
-                })
-                .onChange(of: selectedDetailTab) { _ in
-                    // Tab 内容共用同一 ScrollView，切换后回到顶部，但不重置比分卡收缩状态。
-                    withAnimation(.easeInOut(duration: 0.22)) {
-                        proxy.scrollTo("football.detail.contentTop", anchor: .top)
-                    }
+            TabView(selection: $selectedDetailTab) {
+                ForEach(detailTabs, id: \.self) { tab in
+                    detailTabScrollPage(tab)
+                        .tag(tab)
                 }
             }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .coordinateSpace(name: "football.detail.root")
         .compatOnSize { detailRootSize = $0 }
@@ -2619,8 +2462,7 @@ struct FootballMatchDetailView: View {
     }
 
     private func playLiveLine(_ line: HGPlayLine, source: FootballLivePluginBridge.Source) {
-        guard !didSwipeDetailTab,
-              ![.finished, .cancelled, .postponed].contains(currentMatch.state) else { return }
+        guard ![.finished, .cancelled, .postponed].contains(currentMatch.state) else { return }
         guard !line.episodes.isEmpty else { return }
         // 线路状态 v1：点击即标记解析中，后续由播放器回调回填可用/播放中/异常。
         FootballLiveLineStatusStore.shared.set(
@@ -2740,62 +2582,110 @@ struct FootballMatchDetailView: View {
         return tabs
     }
 
-    private var matchDataPanel: some View {
+    @ViewBuilder
+    private func matchDataPanel(for tab: FootballDetailTab) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 20) {
-                switch detailActiveTab {
+                switch tab {
                 case .live:
                     VStack(alignment: .leading, spacing: 14) {
                         liveSourceSection
-                        if detail == nil {
-                            detailFallbackContent
-                        }
+                        if detail == nil { detailFallbackContent }
                     }
                 case .overview:
                     if let detail { overviewSection(detail) } else { detailFallbackContent }
                 case .events:
-                    if let detail {
-                        eventsSection(detail.events.filter { $0.kind != .other })
-                    } else {
-                        detailFallbackContent
-                    }
+                    if let detail { eventsSection(detail.events.filter { $0.kind != .other }) } else { detailFallbackContent }
                 case .lineup:
-                    if let detail {
-                        playersSection(detail.players, teams: detail.teamStatistics)
-                    } else {
-                        detailFallbackContent
-                    }
+                    if let detail { playersSection(detail.players, teams: detail.teamStatistics) } else { detailFallbackContent }
                 case .statistics:
-                    if let detail {
-                        statisticsSection(detail.teamStatistics)
-                    } else {
-                        detailFallbackContent
-                    }
+                    if let detail { statisticsSection(detail.teamStatistics) } else { detailFallbackContent }
                 case .commentary:
                     if let detail {
                         commentarySection(detail.commentary.filter {
                             !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         })
-                    } else {
-                        detailFallbackContent
-                    }
+                    } else { detailFallbackContent }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 4)
-            .accessibilityIdentifier("football.matchDataScroll")
+            .accessibilityIdentifier("football.matchDataScroll.\(tab.rawValue)")
 
-            if let detail {
-                if !detail.officials.isEmpty {
-                    Label("裁判：\(detail.officials.joined(separator: "、"))", systemImage: "person.fill")
-                        .font(.footnote).foregroundStyle(STVTheme.secondary)
-                }
+            if let detail, !detail.officials.isEmpty {
+                Label("裁判：\(detail.officials.joined(separator: "、"))", systemImage: "person.fill")
+                    .font(.footnote).foregroundStyle(STVTheme.secondary)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(STVTheme.surface)
-        .accessibilityIdentifier("football.matchDataPanel")
+        .accessibilityIdentifier("football.matchDataPanel.\(tab.rawValue)")
+    }
+
+    /// 每个分页持有自己的纵向 ScrollView 和稳定身份。横向切页由系统分页容器处理，
+    /// 不再让自定义 pan 与纵向滚动/下拉刷新争抢同一个手势。
+    private func detailTabScrollPage(_ tab: FootballDetailTab) -> some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                Color.clear
+                    .frame(height: 1)
+                    .id("football.detail.contentTop.\(tab.rawValue)")
+                matchDataPanel(for: tab)
+                    .padding(.bottom, 28)
+                    .compatScrollYContent()
+            }
+        }
+        .accessibilityIdentifier("football.detail.scrollView.\(tab.rawValue)")
+        .compatOnScrollYContinuous { y in
+            guard y.isFinite else { return }
+            detailScrollOffsets[tab] = y
+            // 只有当前页驱动共享头部；其他页的偏移只保存，不得污染当前头部状态。
+            guard tab == detailActiveTab else { return }
+            let progress = min(max(y / 110, 0), 1)
+            if !headerLayoutCollapsed {
+                if abs(progress - headerProgress) > 0.001 { headerProgress = progress }
+                if progress > 0.6 { headerLayoutCollapsed = true }
+            }
+            // 收缩后不因切换到另一个处于顶部的 Tab 而自动展开；
+            // 展开只由当前页顶部明确的主动下拉手势触发。
+        }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 10)
+                .onEnded { value in
+                    guard tab == detailActiveTab else { return }
+                    let horizontal = value.translation.width
+                    let vertical = value.translation.height
+                    let offsetY = detailScrollOffsets[tab] ?? 0
+
+                    if inlineLine == nil,
+                       !headerLayoutCollapsed,
+                       offsetY <= 2,
+                       vertical < -65,
+                       abs(vertical) > abs(horizontal) * 2.0 {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
+                            headerProgress = 1
+                            headerLayoutCollapsed = true
+                        }
+                        return
+                    }
+
+                    if inlineLine == nil,
+                       headerLayoutCollapsed,
+                       offsetY <= 2,
+                       vertical > 65,
+                       vertical > abs(horizontal) * 2.0 {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
+                            headerProgress = 0
+                            headerLayoutCollapsed = false
+                        }
+                    }
+                }
+        )
+        .scrollIndicators(.hidden)
+        .modifier(FootballDetailRefreshModifier(isEnabled: isDetailPullToRefreshEnabled) {
+            await refreshCurrentTab(tab)
+        })
     }
 
     @ViewBuilder
@@ -2817,16 +2707,6 @@ struct FootballMatchDetailView: View {
             .padding(.vertical, 20)
         } else {
             emptyDetailCard("暂无比赛数据", subtitle: "正在等待赛事数据")
-        }
-    }
-
-    private func shiftDetailTab(_ offset: Int) {
-        let tabs = detailTabs
-        guard let index = tabs.firstIndex(of: detailActiveTab) else { return }
-        let next = min(max(index + offset, 0), tabs.count - 1)
-        guard next != index else { return }
-        withAnimation(.spring(response: 0.2, dampingFraction: 0.85)) {
-            selectedDetailTab = tabs[next]
         }
     }
 
@@ -4161,10 +4041,10 @@ struct FootballMatchDetailView: View {
     }
 
     /// 下拉刷新只刷新当前 Tab 需要的数据；顶部比分卡始终同步当前比赛。
-    private func refreshCurrentTab() async {
+    private func refreshCurrentTab(_ tab: FootballDetailTab) async {
         // 完场超过 1 小时后，禁止下拉刷新触发详情/比分/线路请求。
         guard !shouldStopFinishedDetailRefresh else { return }
-        switch detailActiveTab {
+        switch tab {
         case .live:
             async let matchRefresh: Void = refreshCurrentMatch(force: true)
             async let sourceRefresh: Void = loadLiveSources(force: true, manual: true)
