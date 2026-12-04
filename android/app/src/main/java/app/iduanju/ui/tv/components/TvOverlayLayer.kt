@@ -2,6 +2,7 @@ package app.iduanju.ui.tv.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,7 +90,9 @@ private fun TvSheetHeader(title: String, subtitle: String?) {
 private fun TvSideSheet(spec: TvOverlaySpec, modifier: Modifier) {
     val sheetShape = RoundedCornerShape(topStart = TvDimens.sheetRadius, bottomStart = TvDimens.sheetRadius)
     Column(
-        modifier.fillMaxHeight().width(SideSheetWidth).verticalScroll(rememberScrollState())
+        modifier.fillMaxHeight().width(SideSheetWidth)
+            .pointerInput(Unit) { detectTapGestures {} }
+            .verticalScroll(rememberScrollState())
             .background(SheetBackground, sheetShape).border(1.dp, IdjThemeColors.glassBorder, sheetShape)
             .padding(horizontal = TvDimens.spaceXl, vertical = TvDimens.safeY),
         verticalArrangement = Arrangement.spacedBy(TvDimens.spaceLg),
