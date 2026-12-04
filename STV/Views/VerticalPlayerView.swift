@@ -323,7 +323,7 @@ struct PlayerScreen: View {
                                 .font(.system(size: 20, weight: .bold).monospacedDigit())
                             let delta = target - (horizontalSeekStart ?? co.time)
                             Text(abs(delta) >= 1 ? (delta > 0 ? "+" : "−") + Fmt.clock(Int(abs(delta))) : "松开跳转")
-                                .font(.system(size: 12, weight: .semibold)).foregroundStyle(STVTheme.accent)
+                                .font(.system(size: 12, weight: .semibold)).foregroundStyle(PlayerPalette.signal)
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 16).padding(.vertical, 10)
