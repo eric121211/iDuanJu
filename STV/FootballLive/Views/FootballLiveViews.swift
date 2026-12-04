@@ -1466,7 +1466,7 @@ private struct FootballMatchScoreHero: View {
             HStack(spacing: 7) {
                 FootballLogoView(
                     url: match.competition.logoURL,
-                    size: 22,
+                    size: 18,
                     placeholder: "trophy",
                     placeholderColor: onSurfaceSecondary
                 )
@@ -1476,7 +1476,7 @@ private struct FootballMatchScoreHero: View {
                     )
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         Text(leagueName)
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(onSurfacePrimary)
                             .lineLimit(1)
                             .accessibilityIdentifier("football.detail.navigationTitle")
@@ -1629,14 +1629,14 @@ private struct FootballMatchScoreHero: View {
             }
             VStack(spacing: 2) {
                 Text(team.displayName)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(onSurfacePrimary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.75)
                 if let english = team.displayEnglishName {
                     Text(english)
-                        .font(.system(size: 10))
+                        .font(.system(size: 9))
                         .foregroundStyle(onSurfaceTertiary)
                         .multilineTextAlignment(.center)
                         .lineLimit(1)
@@ -3076,9 +3076,17 @@ struct FootballMatchDetailView: View {
         .accessibilityIdentifier("football.scoreHeader.compact")
     }
 
-    /// 紧凑比分条：仅突出比分与比赛状态，不显示联赛名称。
+    /// 紧凑比分条：顶部恢复小号联赛名，比分与球队名称保持视觉主次。
     private var compactScore: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 1) {
+            Text(FootballLeagueOption.localizedName(
+                for: currentMatch.leagueSlug, fallback: currentMatch.competition.name
+            ))
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(STVTheme.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .frame(width: 92)
             Text(currentMatch.displayState() == .scheduled
                  ? "VS"
                  : "\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
@@ -3126,7 +3134,7 @@ struct FootballMatchDetailView: View {
     private func compactTeamName(_ team: FootballLiveTeam, isAway: Bool) -> some View {
         VStack(alignment: isAway ? .trailing : .leading, spacing: 0) {
             Text(team.displayName)
-                .font(.caption.weight(.semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(STVTheme.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
