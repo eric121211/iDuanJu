@@ -2838,12 +2838,12 @@ struct FootballMatchDetailView: View {
         .accessibilityIdentifier("football.detail.scrollView.\(tab.rawValue)")
         .compatOnScrollYContinuous { y in
             guard y.isFinite,
+                  tab == detailActiveTab,
                   !detailTabsRestoringOffsets.contains(tab) else { return }
             let previousOffset = detailScrollOffsets[tab]
             detailScrollOffsets[tab] = max(0, y)
-            // 只有当前页驱动共享头部；其他页的偏移只保存，不得污染当前头部状态。
             // 新 Tab 首次布局回调只建立滚动基线，不应把共享头部从部分收缩重置为展开。
-            guard tab == detailActiveTab, previousOffset != nil else { return }
+            guard previousOffset != nil else { return }
             let progress = min(max(y / 110, 0), 1)
             if !headerLayoutCollapsed {
                 if abs(progress - headerProgress) > 0.001 { headerProgress = progress }
