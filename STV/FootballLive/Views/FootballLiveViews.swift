@@ -1462,11 +1462,11 @@ private struct FootballMatchScoreHero: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 6) {
+        VStack(spacing: 16) {
+            HStack(spacing: 7) {
                 FootballLogoView(
                     url: match.competition.logoURL,
-                    size: 18,
+                    size: 22,
                     placeholder: "trophy",
                     placeholderColor: onSurfaceSecondary
                 )
@@ -1476,7 +1476,7 @@ private struct FootballMatchScoreHero: View {
                     )
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         Text(leagueName)
-                            .font(.system(size: 12, weight: .semibold))
+                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(onSurfacePrimary)
                             .lineLimit(1)
                             .accessibilityIdentifier("football.detail.navigationTitle")
@@ -1629,14 +1629,14 @@ private struct FootballMatchScoreHero: View {
             }
             VStack(spacing: 2) {
                 Text(team.displayName)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(onSurfacePrimary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.75)
                 if let english = team.displayEnglishName {
                     Text(english)
-                        .font(.system(size: 9))
+                        .font(.system(size: 10))
                         .foregroundStyle(onSurfaceTertiary)
                         .multilineTextAlignment(.center)
                         .lineLimit(1)
@@ -3071,7 +3071,7 @@ struct FootballMatchDetailView: View {
 
     /// 紧凑比分条：仅突出比分与比赛状态，不显示联赛名称。
     private var compactScore: some View {
-        VStack(spacing: 1) {
+        VStack(spacing: 2) {
             Text(currentMatch.displayState() == .scheduled
                  ? "VS"
                  : "\(currentMatch.homeScore.map(String.init) ?? "–") : \(currentMatch.awayScore.map(String.init) ?? "–")")
