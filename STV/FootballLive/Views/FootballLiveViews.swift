@@ -2070,10 +2070,6 @@ struct FootballMatchDetailView: View {
                 }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 10)
-                        .onChanged { value in
-                            let horizontal = value.translation.width
-                            let vertical = value.translation.height
-                        }
                         .onEnded { value in
                             let horizontal = value.translation.width
                             let vertical = value.translation.height
