@@ -46,6 +46,12 @@ final class FootballLivePluginBridgeTests: XCTestCase {
         )
     }
 
+    func testDisplayErrorMessageRemovesTechnicalUpstreamPrefix() {
+        XCTAssertEqual(FootballLiveJSProvider.displayErrorMessage("上游错误：暂无直播线路可用"), "暂无直播线路可用")
+        XCTAssertEqual(FootballLiveJSProvider.displayErrorMessage("上游错误: 暂无直播线路可用"), "暂无直播线路可用")
+        XCTAssertEqual(FootballLiveJSProvider.displayErrorMessage("线路解析失败"), "线路解析失败")
+    }
+
     func testOnlyExplicitOrKnownLegacyVideoPluginsAreEligible() {
         let explicit = makePlugin(id: "com.example.provider")
         let legacy = makePlugin(id: FootballLiveProviderCapability.legacyPluginID, type: .video, capabilities: ["detail", "play"])
