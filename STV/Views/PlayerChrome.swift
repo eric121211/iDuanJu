@@ -80,8 +80,8 @@ struct PlayerGlassPill: View {
 // MARK: - Progress
 
 /// Progress bar: full-width track (played white, buffered white 40 %, rest white 22 %) with a round knob. Dragging
-/// grows it and shows a bubble (thumbnail when the asset allows it + "t / d" + ±delta). Drag or tap anywhere; the seek
-/// happens on release. Observes the clock only: nothing else redraws while time moves.
+/// grows it and shows a compact current-time / total-duration bubble while dragging.
+/// Drag or tap anywhere; the seek happens on release. Observes the clock only: nothing else redraws while time moves.
 struct PlayerProgressBar: View {
     let co: PlaybackCoordinator
     @ObservedObject private var clock: PlaybackClock
