@@ -1642,6 +1642,11 @@ private struct FootballMatchScoreHero: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
+            }
+            .frame(maxWidth: .infinity)
+            // 详情页预留独立排名行；徽章作为覆盖层，不参与球队名称宽度计算。
+            .padding(.bottom, onOpenStandings == nil ? 0 : 20)
+            .overlay(alignment: .bottom) {
                 rankBadge(for: team)
             }
         }
@@ -2929,6 +2934,8 @@ struct FootballMatchDetailView: View {
                 // 展开态与紧凑态常驻同一容器；滚动时视觉连续跟手，
                 // 收缩/恢复状态切换时，视觉与顶部容器高度使用同一弹性过渡。
                 scoreHeader
+                    // 按比分卡真实内容高度布局，避免排名徽章出现后被固定头容器裁切。
+                    .fixedSize(horizontal: false, vertical: true)
                     .background {
                         GeometryReader { proxy in
                             Color.clear.preference(
