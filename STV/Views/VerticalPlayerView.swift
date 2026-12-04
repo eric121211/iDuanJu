@@ -318,19 +318,15 @@ struct PlayerScreen: View {
                             .accessibilityIdentifier("player.seekRun")
                     }
                     if let target = horizontalSeekTarget, co.duration > 0 {
-                        VStack(spacing: 4) {
-                            Text("\(Fmt.clock(Int(target))) / \(Fmt.clock(Int(co.duration)))")
-                                .font(.system(size: 20, weight: .bold).monospacedDigit())
-                            let delta = target - (horizontalSeekStart ?? co.time)
-                            Text(abs(delta) >= 1 ? (delta > 0 ? "+" : "−") + Fmt.clock(Int(abs(delta))) : "松开跳转")
-                                .font(.system(size: 12, weight: .semibold)).foregroundStyle(PlayerPalette.signal)
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16).padding(.vertical, 10)
-                        .liquidGlass(corner: 16, tone: .panel, onMedia: true)
-                        .position(x: full.width / 2, y: landscape ? full.height / 2 - 92 : rect.midY - 92)
-                        .transition(.opacity).allowsHitTesting(false)
-                        .accessibilityIdentifier("player.horizontalSeek")
+                        Text("\(Fmt.clock(Int(target))) / \(Fmt.clock(Int(co.duration)))")
+                            .font(.system(size: 15, weight: .semibold, design: .monospaced).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .liquidGlassCapsule(tone: .clear, onMedia: true)
+                            .fixedSize()
+                            .position(x: full.width / 2, y: landscape ? full.height / 2 - 92 : rect.midY - 92)
+                            .transition(.opacity).allowsHitTesting(false)
+                            .accessibilityIdentifier("player.horizontalSeek")
                     }
                     if let osd {
                         Text(osd).font(.subheadline.weight(.semibold)).foregroundStyle(.white).multilineTextAlignment(.center)
