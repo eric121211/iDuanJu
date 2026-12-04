@@ -31,6 +31,21 @@ final class FootballLivePluginBridgeTests: XCTestCase {
         return InstalledPlugin(manifest: manifest, fileHashes: [:], origin: "unit-test")
     }
 
+    func testPluginMessageUsesPluginValueAndFallsBackForLegacyPlugins() {
+        XCTAssertEqual(
+            FootballLiveJSProvider.message("no_match", status: ["messages": ["no_match": "暂无直播线路可用"]], fallback: "默认提示"),
+            "暂无直播线路可用"
+        )
+        XCTAssertEqual(
+            FootballLiveJSProvider.message("no_match", status: [:], fallback: "默认提示"),
+            "默认提示"
+        )
+        XCTAssertEqual(
+            FootballLiveJSProvider.message("no_match", status: ["messages": ["no_match": "  "]], fallback: "默认提示"),
+            "默认提示"
+        )
+    }
+
     func testOnlyExplicitOrKnownLegacyVideoPluginsAreEligible() {
         let explicit = makePlugin(id: "com.example.provider")
         let legacy = makePlugin(id: FootballLiveProviderCapability.legacyPluginID, type: .video, capabilities: ["detail", "play"])
