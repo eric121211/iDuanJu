@@ -2758,6 +2758,22 @@ struct FootballMatchDetailView: View {
                     let vertical = value.translation.height
                     let offsetY = detailScrollOffsets[tab] ?? 0
 
+                    // TabView(.page) 在纵向 ScrollView 嵌套时，部分 iOS 版本会把
+                    // 横向 pan 留给内层滚动视图，导致页面不切换。这里在当前页的
+                    // simultaneous DragGesture 中补一条明确的横向分页路径：
+                    // 只有水平位移足够且明显占优时才切页，斜向/纵向拖动不参与。
+                    if abs(horizontal) >= 55,
+                       abs(horizontal) > abs(vertical) * 1.25,
+                       let currentIndex = detailTabs.firstIndex(of: tab) {
+                        let targetIndex = currentIndex + (horizontal < 0 ? 1 : -1)
+                        if detailTabs.indices.contains(targetIndex) {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
+                                selectedDetailTab = detailTabs[targetIndex]
+                            }
+                        }
+                        return
+                    }
+
                     if inlineLine == nil,
                        !headerLayoutCollapsed,
                        offsetY <= 2,
