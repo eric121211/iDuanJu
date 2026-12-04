@@ -63,10 +63,15 @@ enum ESPNFootballExtras {
         cacheLock.lock(); defer { cacheLock.unlock() }
         if let slug = leagueSlug { standingsCache.removeValue(forKey: slug) }
         if let team = teamID {
+            // 同时清除全赛事赛程与该队在各联赛下的轮次专用赛程。
             let keys = scheduleCache.keys.filter { $0.hasSuffix("|\(team)") }
             keys.forEach { scheduleCache.removeValue(forKey: $0) }
             teamLeagueCache.removeValue(forKey: team)
-        } else if leagueSlug == nil {
+        } else if let slug = leagueSlug {
+            let prefix = "league|\(slug)|"
+            let keys = scheduleCache.keys.filter { $0.hasPrefix(prefix) }
+            keys.forEach { scheduleCache.removeValue(forKey: $0) }
+        } else {
             scheduleCache.removeAll()
             teamLeagueCache.removeAll()
         }
@@ -134,6 +139,12 @@ enum ESPNFootballExtras {
     /// 任一请求失败、响应结构异常或无法映射有效比赛时，回退入口联赛赛程，避免球队页空白。
     static func teamSchedule(leagueSlug: String, teamID: String, forceRefresh: Bool = false) async throws -> [FootballLiveMatch] {
         let key = "all|\(teamID)"
+        if forceRefresh {
+            // 球队赛程手动刷新后，轮次计算也必须重新取同联赛赛程。
+            cacheLock.lock()
+            scheduleCache.removeValue(forKey: leagueScheduleCacheKey(leagueSlug: leagueSlug, teamID: teamID))
+            cacheLock.unlock()
+        }
         if !forceRefresh, let cached = cachedSchedule(key) { return cached }
         guard ESPNFootballProvider.isValidLeagueSlug(leagueSlug), ESPNFootballProvider.isValidEventID(teamID) else {
             throw ESPNFootballProviderError.invalidEventID
@@ -216,10 +227,23 @@ enum ESPNFootballExtras {
         return merged
     }
 
+    /// 轮次专用缓存键：与 all|teamID 分开，避免把欧冠/杯赛混入联赛轮次。
+    private static func leagueScheduleCacheKey(leagueSlug: String, teamID: String) -> String {
+        "league|\(leagueSlug)|\(teamID)"
+    }
+
     /// 方案A轮次：该队同联赛赛程按开球时间排序后，本场所在位置即轮次（每轮一队一场）。
     static func roundLabel(leagueSlug: String, teamID: String, eventID: String) async -> String? {
         // 轮次只按入口联赛计算，不能把欧冠/杯赛场次混入联赛轮次序号。
-        guard let matches = try? await legacyTeamSchedule(leagueSlug: leagueSlug, teamID: teamID) else { return nil }
+        let key = leagueScheduleCacheKey(leagueSlug: leagueSlug, teamID: teamID)
+        let matches: [FootballLiveMatch]
+        if let cached = cachedSchedule(key) {
+            matches = cached
+        } else {
+            guard let fetched = try? await legacyTeamSchedule(leagueSlug: leagueSlug, teamID: teamID) else { return nil }
+            storeSchedule(key, fetched)
+            matches = fetched
+        }
         return roundLabel(from: matches, eventID: eventID)
     }
 
