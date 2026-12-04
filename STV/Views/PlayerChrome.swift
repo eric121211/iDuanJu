@@ -90,8 +90,6 @@ struct PlayerProgressBar: View {
     /// Non-interactive hairline shown when the chrome is hidden.
     var mini: Bool
     @State private var drag: Double?
-    @State private var dragStart: Double = 0
-    @State private var thumb: UIImage?
     @GestureState private var dragGestureActive = false
 
     init(co: PlaybackCoordinator, scrubbing: Binding<Bool>, onInteract: @escaping () -> Void = {}, mini: Bool = false) {
@@ -137,9 +135,9 @@ struct PlayerProgressBar: View {
             .contentShape(Rectangle())
             .overlay(alignment: .topLeading) {
                 if let f = drag, duration > 0 {
-                    bubble(f * duration, duration, delta: (f - dragStart) * duration)
+                    bubble(f * duration, duration)
                         .fixedSize()
-                        .position(x: min(max(w * f, 86), w - 86), y: thumbAvailable ? -84 : -28)
+                        .position(x: min(max(w * f, 72), w - 72), y: -28)
                         .allowsHitTesting(false)
                         .accessibilityIdentifier("player.progress.bubble")
                 }
@@ -151,13 +149,6 @@ struct PlayerProgressBar: View {
             .onDisappear { cancelInterruptedScrub(animated: false) }
         }
         .frame(height: mini ? Self.miniH : 24)
-        .task(id: drag.map { Int($0 * max(1, clock.sample.duration) / PlayerThumbnailer.bucket) }) {
-            guard let f = drag, clock.sample.duration > 0, co.thumbnails.available else { return }
-            let t = f * clock.sample.duration
-            if let c = co.thumbnails.cached(at: t) { thumb = c; return }
-            try? await Task.sleep(for: .milliseconds(60))
-            if let img = await co.thumbnails.image(at: t), drag != nil { thumb = img }
-        }
         #if DEBUG
         .task(id: co.scrubDemo) {   // screenshots only: `STV_SCRUB_DEMO=0.62` freezes the dragging look (no seek)
             if !mini, let f = co.scrubDemo {
@@ -183,8 +174,6 @@ struct PlayerProgressBar: View {
         }
     }
 
-    private var thumbAvailable: Bool { thumb != nil && co.thumbnails.available }
-
     private var isScrubDemoActive: Bool {
         #if DEBUG
         return co.scrubDemo != nil
@@ -209,7 +198,7 @@ struct PlayerProgressBar: View {
             .updating($dragGestureActive) { _, active, _ in active = true }
             .onChanged { v in
                 if drag == nil {
-                    dragStart = played; scrubbing = true
+                    scrubbing = true
                     UISelectionFeedbackGenerator().selectionChanged()
                 }
                 let next = min(1, max(0, v.location.x / max(1, w)))
@@ -231,24 +220,15 @@ struct PlayerProgressBar: View {
         return dragPart.exclusively(before: tapPart)
     }
 
-    private func bubble(_ t: Double, _ d: Double, delta: Double) -> some View {
-        VStack(spacing: 4) {
-            if let thumb, co.thumbnails.available {
-                Image(uiImage: thumb).resizable().aspectRatio(contentMode: .fill)
-                    .frame(width: 168, height: 95).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white, lineWidth: 1.5) }
-                    .padding(.bottom, 4)
-                    .accessibilityIdentifier("player.progress.thumb")
-            }
-            (Text(Fmt.clock(Int(t))).foregroundColor(PlayerPalette.ivory) + Text(" / " + Fmt.clock(Int(d))).foregroundColor(.white.opacity(0.62)))
-                .font(.system(size: 16, weight: .bold, design: .monospaced).monospacedDigit())
-            Text(abs(delta) >= 1 ? (delta > 0 ? "+" : "−") + Fmt.clock(Int(abs(delta))) : " ")
-                .font(.system(size: 12, weight: .semibold, design: .monospaced).monospacedDigit()).foregroundStyle(PlayerPalette.signal)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(PlayerPalette.hudSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.55), radius: 8, y: 4)
+    private func bubble(_ t: Double, _ d: Double) -> some View {
+        (Text(Fmt.clock(Int(t))).foregroundColor(PlayerPalette.ivory)
+            + Text(" / " + Fmt.clock(Int(d))).foregroundColor(.white.opacity(0.62)))
+            .font(.system(size: 13, weight: .semibold, design: .monospaced).monospacedDigit())
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(PlayerPalette.hudSurface, in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.5), radius: 6, y: 3)
     }
 }
 
