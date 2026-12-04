@@ -2132,7 +2132,10 @@ struct FootballMatchDetailView: View {
             // 比分卡 + Tab 条固定在顶部，不参与下拉刷新；只有下方详细内容下拉刷新。
             detailPinnedHeader
 
-            TabView(selection: $selectedDetailTab) {
+            TabView(selection: Binding<FootballDetailTab>(
+                get: { detailActiveTab },
+                set: { selectedDetailTab = $0 }
+            )) {
                 ForEach(detailTabs, id: \.self) { tab in
                     detailTabScrollPage(tab)
                         .tag(tab)
