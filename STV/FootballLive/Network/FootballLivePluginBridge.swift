@@ -424,10 +424,9 @@ enum FootballLiveProviderHub {
         forceRefresh: Bool,
         relay: PartialRelay?
     ) async -> Outcome {
-        let name = PluginStore.snapshot(pluginID)?.manifest.name ?? pluginID
         let cancelledOutcome = Outcome(pluginID: pluginID, source: nil, error: nil)
         guard !Task.isCancelled else { return cancelledOutcome }
-        let timeoutOutcome = Outcome(pluginID: pluginID, source: nil, error: "\(name)：请求超时")
+        let timeoutOutcome = Outcome(pluginID: pluginID, source: nil, error: "线路加载超时，请重试")
         let gate = SingleResumeGate<Outcome>()
         let loadTask = Task {
             await loadOutcome(for: pluginID, match: match, forceRefresh: forceRefresh, relay: relay)
@@ -482,7 +481,7 @@ enum FootballLiveProviderHub {
         } catch {
             let message = error.localizedDescription
             PluginLog.add(pluginID, "赛事线路异常：\(message)")
-            return Outcome(pluginID: pluginID, source: nil, error: "\(plugin.manifest.name)：\(message)")
+            return Outcome(pluginID: pluginID, source: nil, error: message)
         }
     }
 }
