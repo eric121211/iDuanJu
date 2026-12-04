@@ -2581,12 +2581,6 @@ struct FootballMatchDetailView: View {
         headerStateBeforePlayer = nil
     }
 
-    /// 播放器打开期间始终允许详情卡片下拉刷新；关闭后恢复原规则：
-    /// 展开态允许刷新，收缩态下拉只负责恢复大比分卡。
-    private var isDetailPullToRefreshEnabled: Bool {
-        inlineLine != nil || !headerLayoutCollapsed
-    }
-
     /// 比分卡实际缩放进度：布局收起（含播放器打开）时固定为完全收缩，否则跟随滚动。
     private var headerProgressEffective: CGFloat {
         (headerLayoutCollapsed || inlineLine != nil) ? 1 : headerProgress
