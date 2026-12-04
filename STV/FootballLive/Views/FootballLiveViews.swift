@@ -1971,6 +1971,93 @@ private struct FootballDetailRefreshModifier: ViewModifier {
     }
 }
 
+/// 在分页被系统回收后，按该 Tab 自己保存的纵向偏移恢复 ScrollView 位置。
+/// 锚点放在 ScrollView 内容内部，因此优先找到本页纵向 UIScrollView，而不是外层分页容器。
+private struct FootballDetailScrollOffsetRestorer: UIViewRepresentable {
+    let isActive: Bool
+    let savedOffset: CGFloat?
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> FootballDetailScrollOffsetAnchorView {
+        let view = FootballDetailScrollOffsetAnchorView()
+        view.onLayout = { [weak coordinator = context.coordinator] in
+            coordinator?.restoreIfPossible()
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: FootballDetailScrollOffsetAnchorView, context: Context) {
+        context.coordinator.update(
+            anchorView: uiView,
+            isActive: isActive,
+            savedOffset: savedOffset
+        )
+    }
+
+    final class Coordinator {
+        weak var anchorView: FootballDetailScrollOffsetAnchorView?
+        private var wasActive = false
+        private var pendingOffset: CGFloat?
+
+        func update(
+            anchorView: FootballDetailScrollOffsetAnchorView,
+            isActive: Bool,
+            savedOffset: CGFloat?
+        ) {
+            self.anchorView = anchorView
+            guard isActive else {
+                wasActive = false
+                pendingOffset = nil
+                return
+            }
+            if !wasActive {
+                wasActive = true
+                pendingOffset = savedOffset.map { max(0, $0) }
+            }
+            restoreIfPossible()
+        }
+
+        func restoreIfPossible() {
+            guard let target = pendingOffset, let anchorView else { return }
+            var ancestor = anchorView.superview
+            var scrollView: UIScrollView?
+            while let view = ancestor {
+                if let candidate = view as? UIScrollView {
+                    scrollView = candidate
+                    break
+                }
+                ancestor = view.superview
+            }
+            guard let scrollView else { return }
+
+            let minimumY = -scrollView.adjustedContentInset.top
+            let maximumY = max(
+                minimumY,
+                scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom
+            )
+            let restoredY = min(max(target, minimumY), maximumY)
+            scrollView.setContentOffset(
+                CGPoint(x: scrollView.contentOffset.x, y: restoredY),
+                animated: false
+            )
+            pendingOffset = nil
+        }
+    }
+}
+
+private final class FootballDetailScrollOffsetAnchorView: UIView {
+    var onLayout: (() -> Void)?
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        onLayout?()
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?()
+    }
+}
+
 /// 详情页比分卡实测高度：供吸顶头布局使用。
 private struct FootballDetailHeaderHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
@@ -2635,11 +2722,18 @@ struct FootballMatchDetailView: View {
                     .padding(.bottom, 28)
                     .compatScrollYContent()
             }
+            .background {
+                FootballDetailScrollOffsetRestorer(
+                    isActive: tab == detailActiveTab,
+                    savedOffset: detailScrollOffsets[tab]
+                )
+                .frame(width: 0, height: 0)
+            }
         }
         .accessibilityIdentifier("football.detail.scrollView.\(tab.rawValue)")
         .compatOnScrollYContinuous { y in
             guard y.isFinite else { return }
-            detailScrollOffsets[tab] = y
+            detailScrollOffsets[tab] = max(0, y)
             // 只有当前页驱动共享头部；其他页的偏移只保存，不得污染当前头部状态。
             guard tab == detailActiveTab else { return }
             let progress = min(max(y / 110, 0), 1)
