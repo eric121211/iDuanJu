@@ -1977,6 +1977,7 @@ private struct FootballDetailRefreshModifier: ViewModifier {
 private struct FootballDetailScrollOffsetRestorer: UIViewRepresentable {
     let isActive: Bool
     let savedOffset: CGFloat?
+    let onRestorationChanged: (Bool) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -1992,7 +1993,8 @@ private struct FootballDetailScrollOffsetRestorer: UIViewRepresentable {
         context.coordinator.update(
             anchorView: uiView,
             isActive: isActive,
-            savedOffset: savedOffset
+            savedOffset: savedOffset,
+            onRestorationChanged: onRestorationChanged
         )
     }
 
@@ -2001,21 +2003,28 @@ private struct FootballDetailScrollOffsetRestorer: UIViewRepresentable {
         weak var anchorView: FootballDetailScrollOffsetAnchorView?
         private var wasActive = false
         private var pendingOffset: CGFloat?
+        private var onRestorationChanged: ((Bool) -> Void)?
 
         func update(
             anchorView: FootballDetailScrollOffsetAnchorView,
             isActive: Bool,
-            savedOffset: CGFloat?
+            savedOffset: CGFloat?,
+            onRestorationChanged: @escaping (Bool) -> Void
         ) {
             self.anchorView = anchorView
+            self.onRestorationChanged = onRestorationChanged
             guard isActive else {
                 wasActive = false
                 pendingOffset = nil
+                onRestorationChanged(false)
                 return
             }
             if !wasActive {
                 wasActive = true
                 pendingOffset = savedOffset.map { max(0, $0) }
+                if pendingOffset != nil {
+                    onRestorationChanged(true)
+                }
             }
             restoreIfPossible()
         }
@@ -2033,17 +2042,31 @@ private struct FootballDetailScrollOffsetRestorer: UIViewRepresentable {
             }
             guard let scrollView else { return }
 
+            guard scrollView.bounds.height > 0 else { return }
+
             let minimumY = -scrollView.adjustedContentInset.top
             let maximumY = max(
                 minimumY,
                 scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom
             )
+
+            // 内容尚未完成布局时不要把目标位置提前截断并清空；
+            // 等后续 layoutSubviews 再尝试，避免恢复到页面顶部或中途位置。
+            guard target <= minimumY + 1 || maximumY >= target - 1 else { return }
+
             let restoredY = min(max(target, minimumY), maximumY)
-            scrollView.setContentOffset(
-                CGPoint(x: scrollView.contentOffset.x, y: restoredY),
-                animated: false
-            )
+            if abs(scrollView.contentOffset.y - restoredY) > 0.5 {
+                scrollView.setContentOffset(
+                    CGPoint(x: scrollView.contentOffset.x, y: restoredY),
+                    animated: false
+                )
+            }
             pendingOffset = nil
+            onRestorationChanged?(true)
+            Task { @MainActor [weak self] in
+                await Task.yield()
+                self?.onRestorationChanged?(false)
+            }
         }
     }
 }
@@ -2094,6 +2117,8 @@ struct FootballMatchDetailView: View {
     @State private var headerStateBeforePlayer: (progress: CGFloat, isCollapsed: Bool)?
     /// 每个 Tab 独立记录纵向滚动偏移；比分卡收缩状态由详情页统一持有，切页不重置。
     @State private var detailScrollOffsets: [FootballDetailTab: CGFloat] = [:]
+    /// 页面恢复历史滚动位置期间，禁止该页的位置回调改写共享比分卡状态。
+    @State private var detailTabsRestoringOffsets: Set<FootballDetailTab> = []
     /// 点击线路后在吸顶头下方内嵌播放的线路；非空即展开 16:9 播放器。
     @State private var inlineLine: HGPlayLine?
     /// 当前内嵌线路所属的 Provider；与线路一起决定播放内核与选中态。
@@ -2189,6 +2214,7 @@ struct FootballMatchDetailView: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
+            .id(detailTabs.map(\.rawValue).joined(separator: "|"))
         }
     }
 
@@ -2786,7 +2812,14 @@ struct FootballMatchDetailView: View {
             .background {
                 FootballDetailScrollOffsetRestorer(
                     isActive: tab == detailActiveTab,
-                    savedOffset: detailScrollOffsets[tab]
+                    savedOffset: detailScrollOffsets[tab],
+                    onRestorationChanged: { isRestoring in
+                        if isRestoring {
+                            detailTabsRestoringOffsets.insert(tab)
+                        } else {
+                            detailTabsRestoringOffsets.remove(tab)
+                        }
+                    }
                 )
                 .frame(width: 0, height: 0)
             }
@@ -2796,7 +2829,8 @@ struct FootballMatchDetailView: View {
             guard y.isFinite else { return }
             detailScrollOffsets[tab] = max(0, y)
             // 只有当前页驱动共享头部；其他页的偏移只保存，不得污染当前头部状态。
-            guard tab == detailActiveTab else { return }
+            guard tab == detailActiveTab,
+                  !detailTabsRestoringOffsets.contains(tab) else { return }
             let progress = min(max(y / 110, 0), 1)
             if !headerLayoutCollapsed {
                 if abs(progress - headerProgress) > 0.001 { headerProgress = progress }
