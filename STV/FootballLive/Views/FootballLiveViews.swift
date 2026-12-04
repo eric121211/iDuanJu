@@ -2084,6 +2084,8 @@ struct FootballMatchDetailView: View {
     @State private var liveSourceLoadTask: Task<Void, Never>?
     @State private var liveSourceError: String?
     @State private var selectedDetailTab: FootballDetailTab = .overview
+    /// iOS 17+ 原生横向分页当前可见页 ID，与 Tab 栏选择双向同步。
+    @State private var detailPagerTabID: String? = nil
     /// 0 = 比分卡完全展开，1 = 完全收缩为紧凑条；视觉随滚动连续变化，布局高度两档切换。
     @State private var headerProgress: CGFloat = 0
     /// 比分卡布局两档状态：长内容滚动或用户主动上滑时收缩；仅在顶部主动下拉才展开。
@@ -2127,11 +2129,56 @@ struct FootballMatchDetailView: View {
         [.live, .halftime, .extraTime, .penalties].contains(currentMatch.displayState())
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            // 比分卡 + Tab 条固定在顶部，不参与下拉刷新；只有下方详细内容下拉刷新。
-            detailPinnedHeader
-
+    /// 赛事详情分页：iOS 17+ 与首页采用相同的原生横向 ScrollView paging；
+    /// iOS 16 保留系统 TabView 回退。横向分页由系统处理，不叠加自定义水平 DragGesture。
+    @ViewBuilder
+    private var detailTabPager: some View {
+        if #available(iOS 17.0, *) {
+            GeometryReader { geometry in
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 0) {
+                            ForEach(detailTabs, id: \.self) { tab in
+                                detailTabScrollPage(tab)
+                                    .frame(width: geometry.size.width, height: geometry.size.height)
+                                    .id(tab.rawValue)
+                            }
+                        }
+                        .scrollTargetLayout()
+                    }
+                    .scrollTargetBehavior(.paging)
+                    .scrollPosition(id: $detailPagerTabID)
+                    .scrollIndicators(.hidden)
+                    .task(id: Int(geometry.size.width)) {
+                        guard geometry.size.width > 0 else { return }
+                        let initialID = detailActiveTab.rawValue
+                        detailPagerTabID = initialID
+                        proxy.scrollTo(initialID, anchor: .leading)
+                    }
+                    .compatOnChange(of: selectedDetailTab) { next in
+                        guard detailTabs.contains(next) else { return }
+                        let nextID = next.rawValue
+                        guard detailPagerTabID != nextID else { return }
+                        detailPagerTabID = nextID
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            proxy.scrollTo(nextID, anchor: .leading)
+                        }
+                    }
+                    .compatOnChange(of: detailPagerTabID) { nextID in
+                        guard let nextID,
+                              let next = detailTabs.first(where: { $0.rawValue == nextID }),
+                              selectedDetailTab != next else { return }
+                        selectedDetailTab = next
+                    }
+                    .compatOnChange(of: detailTabs) { _ in
+                        let validID = detailActiveTab.rawValue
+                        guard detailPagerTabID != validID else { return }
+                        detailPagerTabID = validID
+                        proxy.scrollTo(validID, anchor: .leading)
+                    }
+                }
+            }
+        } else {
             TabView(selection: Binding<FootballDetailTab>(
                 get: { detailActiveTab },
                 set: { selectedDetailTab = $0 }
@@ -2142,7 +2189,15 @@ struct FootballMatchDetailView: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // 比分卡 + Tab 条固定在顶部，不参与下拉刷新；只有下方详细内容下拉刷新。
+            detailPinnedHeader
+
+            detailTabPager
         }
         .coordinateSpace(name: "football.detail.root")
         .compatOnSize { detailRootSize = $0 }
@@ -2758,21 +2813,9 @@ struct FootballMatchDetailView: View {
                     let vertical = value.translation.height
                     let offsetY = detailScrollOffsets[tab] ?? 0
 
-                    // TabView(.page) 在纵向 ScrollView 嵌套时，部分 iOS 版本会把
-                    // 横向 pan 留给内层滚动视图，导致页面不切换。这里在当前页的
-                    // simultaneous DragGesture 中补一条明确的横向分页路径：
-                    // 只有水平位移足够且明显占优时才切页，斜向/纵向拖动不参与。
-                    if abs(horizontal) >= 55,
-                       abs(horizontal) > abs(vertical) * 1.25,
-                       let currentIndex = detailTabs.firstIndex(of: tab) {
-                        let targetIndex = currentIndex + (horizontal < 0 ? 1 : -1)
-                        if detailTabs.indices.contains(targetIndex) {
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
-                                selectedDetailTab = detailTabs[targetIndex]
-                            }
-                        }
-                        return
-                    }
+                    // 这里只处理明确的纵向头部收缩/展开；横向分页完全交给外层
+                    // ScrollView(.horizontal) 的系统方向识别，避免两套 pan 争抢。
+                    guard abs(vertical) > abs(horizontal) * 2.0 else { return }
 
                     if inlineLine == nil,
                        !headerLayoutCollapsed,
