@@ -1476,7 +1476,7 @@ private struct FootballMatchScoreHero: View {
                     )
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         Text(leagueName)
-                             .font(.system(size: 16, weight: .semibold))
+                            .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(onSurfacePrimary)
                             .lineLimit(1)
                             .accessibilityIdentifier("football.detail.navigationTitle")
@@ -3119,7 +3119,7 @@ struct FootballMatchDetailView: View {
     private func compactTeamName(_ team: FootballLiveTeam, isAway: Bool) -> some View {
         VStack(alignment: isAway ? .trailing : .leading, spacing: 0) {
             Text(team.displayName)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(STVTheme.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
