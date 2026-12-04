@@ -2913,7 +2913,7 @@ struct FootballMatchDetailView: View {
                     ? result.errors.joined(separator: "；")
                     : "线路刷新失败，已保留当前线路：\(result.errors.joined(separator: "；"))"
             } else if liveProviderSources.isEmpty {
-                liveSourceError = "该比赛暂无可播放的直播线路，稍后可重试"
+                liveSourceError = "暂无直播线路可用"
             }
         } else {
             // 总体超时：保留已流式命中的线路继续可播，仅提示可重试。
