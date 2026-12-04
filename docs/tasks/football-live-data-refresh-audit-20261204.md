@@ -586,3 +586,294 @@ Store 按分区合并：
 - 是否对全部完场联赛保留低频赛程校验，以及空列表的校验周期。
 
 **本节最终设计结论：** 采用“每联赛独立状态 + 最大并发 3 的滚动请求队列 + 增量发布 + 失败联赛独立重试 + 联赛级健康检查 + 异常 eventID 单场补查”。10 个联赛不是只刷新 3 个，而是 10 个分别请求、最多 3 个同时进行。先判断哪个联赛失败或陈旧，再决定重拉整个联赛还是补查某场比赛。完成诊断和接口契约设计后，再开始业务代码改造。
+
+
+## 11. ESPN API 调用链专项审查（源码核对 + 公开实现对照）
+
+本节补充 ESPN API 本身的调用逻辑审查。核对 main 当前的 ESPNFootballProvider.swift、ESPNFootballService.swift、ESPNFootballDTO.swift、FootballLiveStore.swift、FootballLiveScheduler.swift 与 FootballLiveCache.swift。本节只记录审查发现和改造要求，不修改业务代码。
+
+### 11.1 当前实际调用的接口
+
+当前 iDuanJu 足球数据不是一个统一接口，而是三类 ESPN Site API 请求：
+
+| 用途 | 当前请求路径 | 用途边界 |
+|---|---|---|
+| 首页整联赛赛程/比分 | /apis/site/v2/sports/soccer/{league}/scoreboard?dates=YYYYMMDD | 首页比分、状态、时钟的主数据源 |
+| 单场轻量快照 | /apis/site/v2/sports/soccer/{league}/scoreboard/{eventID} | 纠正单场首页比分/状态/时钟 |
+| 详情内容 | /apis/site/v2/sports/soccer/{league}/summary?event={eventID} | 详情页统计、事件等；当前设计不允许它直接覆盖首页比分状态 |
+
+当前主 Host 为 site.api.espn.com，备用 Host 为 site.web.api.espn.com。联赛目录另用 sports.core.api.espn.com/v2/sports/soccer/leagues，它不是比分数据接口。
+
+公开 ESPN 接口资料也将 scoreboard 与 summary 作为不同资源：scoreboard 用于赛事列表，summary 用于单场详情。ESPN 并未提供面向第三方开发者的稳定公开 SLA 或正式限流契约；接口路径和字段必须通过实际响应验证，不能把社区观察当作官方保证。
+
+### 11.2 当前请求并发的真实上限不是 3 个 HTTP 请求
+
+当前 ESPNFootballService.maximumConcurrentLeagues = 3，限制的是同时处理的联赛任务数。但 Provider 在单个本地日期下可能把日期展开为 1–2 个 UTC 日期，并在 fetchBatches 中并发请求这些日期。
+
+例如东京/中国等 UTC+8 本地日期通常跨越两个 UTC 日：
+- 一个联赛任务可能同时发出 dates=前一UTC日 和 dates=当前UTC日 两个 HTTP 请求。
+- Service 同时运行 3 个联赛任务时，可能产生最多约 6 个 Scoreboard HTTP 请求。
+- 某些日期失败后，Provider 再对失败日期重试；Service 还会对失败联赛重试一次。
+- URLSession 的 httpMaximumConnectionsPerHost = 3 是每 Host 连接限制，不等同于应用层所有请求的统一并发预算；两个 Host 也可能分别占用连接。
+
+因此原方案中“最大并发 3”需要更精确定义：3 是全局 ESPN HTTP 请求预算，还是联赛任务预算？推荐后续改为 Provider/Transport 共享的全局请求信号量，所有 Scoreboard、单场 Snapshot、Summary 与目录请求按优先级共享总预算；联赛队列并发只是上层调度，不应绕过底层 HTTP 上限。
+
+建议先以全局 HTTP 并发 3 作为保守基线，再用真机 P50/P95 耗时和 429/5xx 数据评估，不要在两个层级分别各设 3，导致实际并发翻倍。
+
+### 11.3 日期参数与时区请求审查
+
+当前 fetchScoreboard(leagueSlug:date:)：
+- 传入 date 时，调用 utcDaysCovering(localDate:) 按设备当前时区计算覆盖该本地日的 UTC 日期。
+- 每个 UTC 日期单独构造 dates=YYYYMMDD 请求，不使用 START-END 日期范围。
+- 不传 date 时，URL 不包含 dates 参数。
+- 多个日期的事件在 Provider 层按 eventID 去重后合并。
+
+公开第三方 ESPN 接口测试也记录了日期范围查询可能返回 HTTP 400，逐日请求更稳妥；但日期范围行为并非 ESPN 官方承诺，必须持续验证。参考：
+- https://actorstack.dev/guides/sports/espn-hidden-api-endpoints
+- https://github.com/pseudo-r/Public-ESPN-API
+- https://py.sportsdataverse.org/docs/0.0.75/epl/reference/site
+
+需要继续验证的日期问题：
+1. queryDate 在 Store 中以“本地年月日编码成 UTC 零点”保存，再由 Provider 按设备当前时区解释；要通过 UTC−12、UTC、UTC+8、UTC+14 和夏令时切换测试，确保不会漏赛或多带一天。
+2. 相邻 UTC 日重复赛事时，当前 Provider 先遇到的 eventID 快照胜出；应比较状态等级、响应到达时间和关键字段，避免先返回的 Scheduled 覆盖后返回的 Live/Final。
+3. 多日期只要有一个日期解码成功，当前 Provider 就把整个联赛视为成功。若另一个日期失败，缺失日期的赛事可能消失且不会进入联赛失败重试队列。必须保留 DateScoreboardResult 分区状态。
+4. date == nil 会不带 dates 查询。首页应明确传入日期；其他调用不应在无意中依赖 ESPN 默认日期。公开项目报告过不带 dates 时可能拿到陈旧 Final 数据，应将无日期请求列入回归测试，而不是直接认定所有 ESPN Host 都有同样行为。
+
+### 11.4 Host 主备切换存在“请求成功但内容陈旧”盲区
+
+当前 fetchData(makeRequest:) 按顺序尝试：
+1. site.api.espn.com
+2. site.web.api.espn.com
+
+只要某个 Host 返回 2xx，就立即返回 Data，不再访问另一个 Host。只有网络错误或非 2xx 才切换 Host。
+
+这意味着：
+- 主 Host 返回 HTTP 200 + 旧的 Scheduled/旧比分时，备用 Host 不会被查询。
+- 备用 Host 当前主要是可用性故障转移，不是新鲜度校验或数据源交叉验证。
+- 两个 Host 的返回内容是否相同、缓存层是否独立、是否有不同延迟，目前没有在 App 中采集证据。
+- 不能在没有验证前直接把备用 Host 视为“更新数据源”。
+
+建议诊断阶段对少量被判定陈旧的联赛/赛事进行受控双 Host 对照探测：
+- 记录两个 Host 的 HTTP 状态、响应体摘要/hash、eventID、state、score、period、clock。
+- 比较响应头的 Date、Age、Cache-Control、ETag、Last-Modified、Via、各类 CDN 标识（若存在）。
+- 记录 Host、请求 URL（去除敏感信息）、开始/结束时间和响应耗时。
+- 只对异常样本抽样双探测，不要每轮对所有联赛同时请求两个 Host。
+- 如果备用 Host 的数据更旧或字段更少，不得覆盖主数据；只有在响应完整且状态/版本可信时才可参与合并。
+
+### 11.5 URLSession 本地缓存策略不等于绕过 ESPN/CDN 缓存
+
+当前 Provider 使用 ephemeral URLSession，urlCache = nil，Session 与 Request 都设置 reloadIgnoringLocalCacheData。这可以避免复用 App 自身 URLCache，但不能证明请求绕过 ESPN 上游 CDN、反向代理或边缘缓存。
+
+当前请求没有：
+- Cache-Control: no-cache / no-store 请求头。
+- 条件缓存验证（If-None-Match / If-Modified-Since）。
+- 对响应头 Age、Date、Cache-Control、ETag、Last-Modified 的采集。
+- 可关联的响应缓存诊断记录。
+
+不要直接加入随机 query 参数作为“防缓存”方案。ESPN 可能忽略未知参数，随机参数还可能制造无意义缓存键、增加请求量。应先用真实响应头和受控请求验证 CDN 行为，再决定是否使用合法的缓存验证机制或其他策略。
+
+尤其需要纠正当前 fetchMatchSnapshot 的注释：它调用 /scoreboard/{eventID} 单场轻量路径，确实能缩小响应范围，但它仍走同一个 fetchData 和 makeGETRequest，没有独立的缓存绕过策略。因此“单场 endpoint 能避免 dates 查询命中旧响应”只能视为待验证假设，不能作为确定事实。
+
+### 11.6 HTTP 状态码、超时、主备与重试逻辑
+
+当前 makeGETRequest：
+- GET，timeoutInterval = 12 秒。
+- Accept: application/json。
+- 自定义 User-Agent。
+- reloadIgnoringLocalCacheData。
+- Session timeoutIntervalForResource = 20 秒。
+
+当前 fetchData(from:)：
+- 2xx 即返回 Data，不检查响应体是否为错误包装、空 events 或结构异常。
+- 429 只有在有可解析 Retry-After 且当前不是重试请求时，才在同一 Host 等待后重试一次。
+- Retry-After 的等待被硬截断到最多 30 秒，可能早于服务器要求的等待时间；需要尊重 Retry-After，同时设置任务级截止时间，超出本轮预算则延期而不是提前重试。
+- 429 没有 Retry-After 时不会在同一 Host 做延迟重试，而是进入备用 Host。
+- 其他 4xx、5xx、408、网络错误没有 Provider 内部分类重试；会尝试备用 Host。
+- 主备 Host 都失败后，Service 对失败联赛等待约 600ms 再重试一次。
+
+风险：
+1. 400/404 可能是请求参数、league slug 或 eventID 错误；无差别切备用 Host 会增加耗时，却不能修复参数错误。
+2. 5xx/408 和连接超时可重试，但应该按错误类型和预算执行，而不是简单切 Host。
+3. 429 是限流信号，不能把换域名当成绕过限流手段；应遵守 Retry-After、统一请求预算和退避。
+4. Provider 日期重试 + Service 联赛重试 + Host failover 会叠加，当前缺少统一 retry budget，失败场景可能放大请求数。
+5. 当前错误类型最终常被转成 String/NSError，Service 难以根据 HTTP 状态码、Retry-After、解析错误、超时分别安排策略。
+
+建议把 Transport 层改为结构化 ESPNRequestFailure：failureKind、statusCode、retryAfter、host、requestID、isRetryable、underlyingError。所有层共用有限的总重试预算和 deadline。取消任务不计失败；4xx 参数错误不做盲目重试；429 遵守 Retry-After；408/5xx/网络错误有限指数退避；解析错误独立统计。
+
+### 11.7 Scoreboard DTO 与 Mapper 的字段完整性风险
+
+当前 DTO 重点读取：
+- Event：id、date、competitions。
+- Competition：date、status、competitors、details、venue。
+- Status：clock、displayClock、period、type。
+- StatusType：name、state、completed、description、detail、shortDetail。
+- Competitor：homeAway、score、team、statistics。
+
+Mapper 的事件映射要求：
+- event.competitions.first 存在；
+- competitors 同时有 home 和 away；
+- home/away 都有 team、team.id、team.displayName。
+
+任一条件不满足，该 event 会被 compactMap 静默丢弃。Provider 只统计 DTO 是否成功 decode，不统计原始 events 数量、成功映射数量、因缺 competition/home/away/team id/name 而丢弃数量和关键字段缺失数量。
+
+因此 HTTP 200 + DTO decode 成功 + Mapper 返回 0 场，当前仍可能被当作合法空赛程。应增加解析完整性校验与诊断：
+- 原始 event 数、映射成功数、丢弃数和原因分布。
+- 赛事 ID、competitions 数、competitors 数、home/away 标识缺失情况。
+- 非空 events 但映射为 0 的响应，判为 parseIncomplete，不允许 Store 清空旧分区。
+- 真正 events=[] 的完整响应，才可标记成功空结果。
+- 关键比分字段缺失与 score=0 必须区分；当前 FlexibleInt 已避免将非数字值伪造为 0，应继续保留。
+
+### 11.8 上游时间与本地接收时间被混为“数据新鲜”
+
+当前 Mapper 将 FootballLiveMatch.sourceUpdatedAt 固定为 nil。receivedAt 是 Data 收到后由本机 Date() 生成，不代表 ESPN 数据本身更新时间。
+
+Store 在 Service 至少一个联赛成功后：
+- 将聚合数组应用到当前列表；
+- 将 lastReceivedAt 设置为当前本机时间；
+- 将 isStale = false；
+- 写入聚合缓存。
+
+如果 10 个联赛中只有 9 个成功、1 个失败，Service 当前仍可能返回 9 个联赛的数组；Store 会将当前整体列表标记为新鲜，缺失的第 10 个联赛数据甚至可能从列表消失。这会产生“整页刷新成功”的假象，是当前数据链路最高优先级问题之一。
+
+必须拆分：
+- requestCompletedAt：本机收到响应的时间。
+- contentChangedAt：关键字段相对上一份快照实际变化的时间。
+- sourceUpdatedAt：上游明确提供且语义可信的更新时间；没有就保持 nil。
+- responseAge / cacheAge：从响应头推导，只有字段存在时才记录。
+- 每个 league/date 的 lastSuccessAt、lastContentChangedAt、isStale。
+- 每个 event 的 lastSeenAt、lastMeaningfulChangeAt。
+
+HTTP 200 和收到新响应不等于内容更新；比分没有变化也不一定陈旧，需联合观察状态、period、clock、event timeline、响应头与同联赛其他赛事。
+
+### 11.9 Scoreboard、Summary、单场 Snapshot 的数据职责
+
+当前设计将职责拆开是正确方向，但需要继续验证实际字段：
+
+**Scoreboard（主数据）**
+- 首页完整赛事列表和状态、比分、period、clock 的主通道。
+- 需要检查每个联赛所有 live event 是否覆盖、是否有分页/limit/分组过滤导致缺场。
+- 每个日期分区必须独立判断完整性。
+
+**Single scoreboard event snapshot（定向补查）**
+- 只用于异常 eventID 的轻量状态补查。
+- 当前从同一 DTO 的 Event 结构解码，字段理论上与整批 scoreboard 共享。
+- 必须验证单场 endpoint 在 live、halftime、extra time、penalties、finished、postponed 等状态下是否都包含比分和状态字段。
+- 只合并该 eventID，不得用单场响应覆盖其他比赛。
+- 必须记录其响应头和 Host，不得假定单场路径天然绕过 CDN。
+
+**Summary**
+- 详情页内容、统计和事件的来源。
+- 当前 fetchMatchDetail 会从 Summary 构造 detail 与 snapshot，但 Store 明确禁止 Summary snapshot 直接写首页比分状态。
+- 继续保持职责隔离；除非经字段级对照验证 Summary 的 header 状态比 scoreboard 更新且来源可信，否则不应让 Summary 成为首页第二套写入源，避免数据竞争。
+
+### 11.10 公开项目对照后值得借鉴的 API 调用方式
+
+**SeanConte/scoreboard 的 core.js**
+- 主 scoreboard 与辅助覆盖源分离；辅助源失败不阻塞主比分。
+- 相邻日期通过 Promise.allSettled 处理；部分日期失败时保留成功数据并明确标记覆盖不完整。
+- 每个联赛独立刷新，重复请求去重；手动刷新遇到 in-flight 请求只排一个同联赛 follow-up。
+- 显式 Refresh 会绕过应用内部缓存；但不能据此认定绕过了 ESPN CDN。
+- 其代码使用赛事状态等级（Scheduled < In Progress < Final）与接收时间合并相邻日期重复 event，避免旧 Scheduled 覆盖 live/final。
+- 对辅助覆盖源采用低并发轮转审计，不让补充请求挤占主比分请求。
+- 源码：https://github.com/SeanConte/scoreboard/blob/main/core.js
+- 公开变更说明：https://github.com/SeanConte/scoreboard
+
+**Grudged/espn-scoreboard-api**
+- 每次请求显式带 dates=YYYYMMDD，避免依赖 ESPN 默认日期行为。
+- 在服务层做缓存、规范化响应和明确的日期参数。
+- 其 README 声称不带 dates 可能取得旧 Final 结果；这属于该项目的实测观察，必须在 iDuanJu 的实际 Host/日期/响应头上复验，不能直接当作 ESPN 全局规律。
+- https://github.com/Grudged/espn-scoreboard-api
+
+**0xShakhawat/ESPN-API**
+- 公开维护 endpoint 目录、响应 Schema、league slug 和 HTTP 探测记录。
+- 可作为比对不同 Host、Scoreboard、Summary、Core API 的参考索引；其测试时间和结果仍需针对本项目接口重新验证。
+- https://github.com/0xShakhawat/ESPN-API
+
+**公开接口资料**
+- ESPN Site API 是非正式公开接口，缺少官方 SLA/稳定限流承诺；不要把第三方测得的缓存秒数、并发数或轮询周期当作保证。
+- 参考：https://cors.dev/guides/espn-api
+- 参考：https://actorstack.dev/guides/sports/espn-hidden-api-endpoints
+- 参考：https://py.sportsdataverse.org/docs/0.0.75/epl/reference/site
+
+### 11.11 API 专项诊断方案（正式改造前必须完成）
+
+新增一个仅 DEBUG/诊断入口可用的 ESPN Feed Probe，不改变首页业务数据，针对选定联赛和 eventID 输出可复制日志。
+
+每个请求记录：
+- requestID / refreshID / leagueSlug / eventID / queryDate。
+- 完整请求 Host、path、query 参数。
+- 发起时间、结束时间、耗时。
+- HTTP status、MIME type、Content-Length。
+- Date、Age、Cache-Control、ETag、Last-Modified、Via、Server、CDN 相关响应头（存在则记录）。
+- 实际命中 Host（主/备）、是否重试、Retry-After、错误类别。
+- 原始 events 数、成功映射数、丢弃数。
+- 对目标 eventID 记录 state、completed、score、period、clock、date。
+- 与上一响应的内容摘要/hash 和关键字段差异。
+- Store 最终接受/拒绝原因、写入前后状态、UI 发布时刻。
+
+受控对照测试：
+1. 同一 league/date，主 Host 与备用 Host 并行或短间隔请求，对比状态、比分、时钟和响应头。
+2. 同一 eventID，整批 Scoreboard 与 /scoreboard/{eventID} 对照。
+3. 同一 eventID，Scoreboard 与 /summary?event= 对照；只比较字段，不让 Summary 写入首页。
+4. 同一请求连续两次请求，检查响应头和 payload hash 是否完全相同；记录是否可能命中缓存。
+5. 有/无 dates 的请求对照；首页只使用明确日期的请求。
+6. HTTP 429、5xx、408、超时、JSON 损坏、合法空 events、非空 events 但 mapper 全丢弃的模拟测试。
+7. 本地日期跨 UTC 日和 DST 切换测试。
+8. 同联赛多场 live：确认 scoreboard 对所有 eventID 都有持续观察记录，单场补查只针对落后比赛。
+9. 10 个联赛：统计实际 HTTP 并发，而不只统计 Service 联赛任务数。
+
+### 11.12 修复优先级调整
+
+结合 API 审查，实施顺序调整为：
+
+**P0-A：先把 API 响应真实性和分区结果做对**
+1. Transport 返回结构化 HTTP 响应（Data + status + headers + host + timing），不再只返回 Data。
+2. Provider 对每个 league/date 保留独立成功、合法空、部分失败、HTTP 失败、解码失败、映射不完整状态。
+3. Service 返回每个联赛的结果，不再把失败联赛折叠成无来源的聚合数组。
+4. Store 只更新完整成功的分区；失败/不完整分区保留旧数据并标 stale，不能让部分成功把整页标记为 fresh。
+5. 统一 HTTP 请求并发与 retry budget，避免 Service 3 个联赛任务 × Provider 2 个日期请求的并发叠加。
+
+**P0-B：再修正请求和缓存验证**
+1. 明确所有首页 Scoreboard 请求必须携带明确日期。
+2. 对主备 Host 做受控对照，不在 HTTP 200 旧快照时盲目认为请求成功即新鲜。
+3. 采集响应头与 payload 变化；验证 CDN 缓存后再决定缓存验证/绕过策略。
+4. 修复 Retry-After 截断和错误分类；429、5xx、408、网络错误、4xx、解析错误使用不同策略。
+5. 检查单场 Snapshot 的字段完整性；不能仅凭 endpoint 体积小或注释宣称它绕过缓存。
+
+**P0-C：联赛调度和定向补查**
+1. 每联赛 nextDueAt、lastSuccessAt、lastContentChangedAt、失败计数独立维护。
+2. 先判断联赛整体是否落后；整联赛异常重拉 Scoreboard。
+3. 联赛正常、单场异常才调用 event Snapshot。
+4. 单场补查必须 eventID + leagueSlug 关联、去重、冷却和限流。
+5. Summary 保持详情职责，不与首页 Scoreboard 竞争写入。
+
+**P1：Mapper 和 UI 一致性**
+1. 显示 raw event 数、mapped event 数和丢弃原因。
+2. 非空 feed 映射为零场时标记解析不完整，不得清空列表。
+3. 分类、卡片主体和状态徽标使用统一规范化状态。
+4. 首页显示数据陈旧提示时使用分区 freshness，不用全局 lastReceivedAt 代替。
+
+### 11.13 本轮源码审查已确认与待验证事项
+
+**已由源码确认：**
+- 主机/备用 Host 顺序固定；主机 2xx 后不会对比备用 Host 内容。
+- Session 禁用本地 URLCache，但请求没有记录响应缓存头，也没有证明绕过 CDN。
+- 单场 Snapshot 与整批 Scoreboard 共用同一 Transport 和缓存策略。
+- Service 并发 3 个联赛任务，Provider 每联赛可能再并发请求多个 UTC 日期。
+- Provider 部分日期失败时，只要至少一个日期可解码，仍返回合并数组。
+- Service 部分联赛失败时，只要至少一个联赛成功，仍返回合并数组。
+- Store 对 Service 返回的聚合数组按整批应用，并将整体 lastReceivedAt 更新、isStale=false。
+- DTO decode 成功但 Mapper 因关键字段缺失而丢弃 event 时，没有显式完整性失败结果。
+- Mapper 的 sourceUpdatedAt 当前固定为 nil。
+- receivedAt 是本机接收时间，不是 ESPN 源更新时间。
+- Retry-After 等待最多被截断为 30 秒；其他错误没有按 HTTP 类型做细粒度重试。
+
+**必须通过实际请求/日志验证，当前不能下结论：**
+- ESPN 两个 Host 的实际缓存策略、Age/ETag/Last-Modified 是否存在及其含义。
+- 主 Host 返回 HTTP 200 旧数据时，备用 Host 是否更及时。
+- /scoreboard/{eventID} 是否在真实 CDN 路径上比日期 Scoreboard 更新。
+- Summary header 是否在部分比赛上比 Scoreboard 更新，以及其状态字段是否完整。
+- 当前 10 联赛真机请求的 P50/P95、真实并发、429/5xx 比率。
+- 某些比赛时钟停滞是否来自 ESPN 本身未推进、响应缓存、Mapper 字段缺失、Store stale guard，或 UI 未重绘。
+
+**本节最终结论：** 不能把“请求返回 200”当作“比赛数据已刷新”。先让 ESPN Transport 暴露完整响应元数据，再让 Provider 保留日期/联赛分区结果，Service 保留失败名单，Store 只更新可信成功分区。主备 Host、Scoreboard、单场 Snapshot 和 Summary 必须通过字段级和响应头对照验证后，才能确定各自的职责与故障切换策略。
