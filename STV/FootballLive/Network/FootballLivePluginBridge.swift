@@ -481,7 +481,7 @@ enum FootballLiveProviderHub {
         } catch {
             let message = error.localizedDescription
             PluginLog.add(pluginID, "赛事线路异常：\(message)")
-            return Outcome(pluginID: pluginID, source: nil, error: message)
+            return Outcome(pluginID: pluginID, source: nil, error: FootballLiveJSProvider.displayErrorMessage(message))
         }
     }
 }
