@@ -2213,8 +2213,27 @@ struct FootballMatchDetailView: View {
         VStack(spacing: 0) {
             // 比分卡真实高度参与外层布局动画；Tab 固定紧贴比分卡下边缘。
             // 收缩/恢复时，比分卡、Tab 与详情视口整体同步移动，不会出现视觉缩放但布局脱节。
-            detailPinnedHeader
-            detailPinnedTabBar
+            VStack(spacing: 0) {
+                detailPinnedHeader
+                detailPinnedTabBar
+            }
+            .background(alignment: .top) {
+                // 恢复旧版统一背景层级：比分卡与固定 Tab 共用同一背景，
+                // 直播保留淡红氛围，非直播保留暖色顶光。
+                ZStack {
+                    LinearGradient(colors: [STVTheme.bg, STVTheme.surface], startPoint: .top, endPoint: .bottom)
+                    if isLiveMatch {
+                        LinearGradient(
+                            colors: [Color.red.opacity(0.08), .clear],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    } else {
+                        FootballWarmTopGlow()
+                    }
+                }
+                .ignoresSafeArea(edges: .top)
+            }
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -3263,22 +3282,6 @@ struct FootballMatchDetailView: View {
                     .aspectRatio(16.0 / 9.0, contentMode: .fit)
             }
 
-        }
-        .background(alignment: .top) {
-            // 与比分头使用同一条浅灰→白渐变 + 暖色顶光，状态栏、紧凑比分条因此连成一体。
-            ZStack {
-                LinearGradient(colors: [STVTheme.bg, STVTheme.surface], startPoint: .top, endPoint: .bottom)
-                if isLiveMatch {
-                    LinearGradient(
-                        colors: [Color.red.opacity(0.08), .clear],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                } else {
-                    FootballWarmTopGlow()
-                }
-            }
-            .ignoresSafeArea(edges: .top)
         }
         .onPreferenceChange(FootballDetailHeaderHeightKey.self) { height in
             guard height > 0, abs(height - detailHeaderExpandedHeight) > 0.5 else { return }
