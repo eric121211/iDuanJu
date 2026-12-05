@@ -1263,15 +1263,23 @@ struct FootballMatchCard: View {
             }
             Spacer(minLength: 4)
             HStack(spacing: 5) {
-                if isLive && !isAwaitingData {
-                    // 统一脉冲红点：闪烁只在出现时触发一次，日期横滑回来后布局稳定，
-                    // 不会被 repeatForever 捕获导致红点左右漂移。
-                    FootballLivePulseDot(size: 6)
+                // 固定预留红点槽位：非直播时只隐藏，不移除，避免日期切换/状态变化时文字与红点横向跳动。
+                ZStack {
+                    if isLive && !isAwaitingData {
+                        FootballLivePulseDot(size: 6)
+                    }
                 }
+                .frame(width: 6, height: 6)
+
                 Text(scoreStatusText(match))
                     .font(.caption.weight(.bold))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+            // 状态胶囊内部宽度固定，右侧始终贴齐卡片边缘，红点位置不受状态文案长度影响。
+            .frame(width: 60, alignment: .leading)
             .foregroundStyle(statusColor)
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
