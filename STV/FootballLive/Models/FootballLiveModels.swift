@@ -112,8 +112,38 @@ extension FootballLiveMatch {
     func displayState(now: Date = Date()) -> FootballLiveMatchState {
         guard state == .scheduled, let kickoff = kickoffAt else { return state }
         let elapsed = now.timeIntervalSince(kickoff)
-        guard elapsed >= 120, elapsed <= 4 * 3600 else { return state }
+        guard elapsed >= 10, elapsed <= 4 * 3600 else { return state }
         return .live
+    }
+
+    /// ESPN still reports scheduled after the local kickoff grace window.
+    /// This is displayed as "kicked off, waiting for data", not as "not started".
+    func isAwaitingUpstreamConfirmation(now: Date = Date()) -> Bool {
+        guard state == .scheduled, let kickoff = kickoffAt else { return false }
+        let elapsed = now.timeIntervalSince(kickoff)
+        return elapsed >= 10 && elapsed <= 4 * 3600
+    }
+
+    /// Locally interpolate the match clock between ESPN polls so it advances smoothly
+    /// instead of jumping from 1' to 3'. Only confirmed live states are interpolated;
+    /// stoppage-time strings and halftime are returned as-is.
+    func interpolatedClock(now: Date = Date()) -> String? {
+        guard state == .live || state == .extraTime || state == .penalties else {
+            return displayClock
+        }
+        guard let elapsed = elapsedSeconds else { return displayClock }
+        if displayClock?.contains("+") == true { return displayClock }
+        guard let periodNumber else { return displayClock }
+        let advanced = elapsed + Int(max(0, now.timeIntervalSince(receivedAt)))
+        let minutes = advanced / 60
+        let cap: Int
+        switch periodNumber {
+        case 1: cap = 45
+        case 2: cap = 90
+        case 3, 4: cap = 120
+        default: cap = 120
+        }
+        return "\(min(minutes, cap))′"
     }
 
     /// 事实口径的“已开始未结束”（含中场、加时、点球）。展示判定请用 `displayState()`。
