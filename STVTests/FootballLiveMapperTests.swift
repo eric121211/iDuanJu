@@ -422,6 +422,67 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertEqual(detail.events.last?.displayClock, "90'+4'")
     }
 
+    func testSecondYellowForSamePlayerIsMappedAsRedCardButOtherPlayerStaysYellow() throws {
+        let json = #"""
+        {
+          "plays": [
+            {
+              "id": "yellow-first",
+              "text": "Yellow Card",
+              "clock": {"displayValue": "52'"},
+              "team": {"id": "away"},
+              "yellowCard": true,
+              "participants": [{"athlete": {"id": "player-1", "displayName": "Player One"}}]
+            },
+            {
+              "id": "yellow-other",
+              "text": "Yellow Card",
+              "clock": {"displayValue": "57'"},
+              "team": {"id": "away"},
+              "yellowCard": true,
+              "participants": [{"athlete": {"id": "player-2", "displayName": "Player Two"}}]
+            },
+            {
+              "id": "yellow-second",
+              "text": "Yellow Card",
+              "clock": {"displayValue": "60'"},
+              "team": {"id": "away"},
+              "yellowCard": true,
+              "participants": [{"athlete": {"id": "player-1", "displayName": "Player One"}}]
+            }
+          ]
+        }
+        """#
+        let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data(json.utf8))
+        let detail = ESPNFootballDetailMapper.map(dto, eventID: "second-yellow-test")
+
+        XCTAssertEqual(detail.events.map(\.kind), [.yellowCard, .yellowCard, .redCard])
+        XCTAssertTrue(detail.events[2].description?.contains("Second Yellow Card") == true)
+        XCTAssertEqual(detail.events[2].playerNames, ["Player One"])
+    }
+
+    func testExplicitSecondYellowTextIsMappedAsRedCard() throws {
+        let json = #"""
+        {
+          "plays": [
+            {
+              "id": "second-yellow",
+              "text": "Yellow Card",
+              "type": {"name": "Second Yellow Card"},
+              "clock": {"displayValue": "60'"},
+              "team": {"id": "away"},
+              "yellowCard": true,
+              "participants": [{"athlete": {"id": "player-1", "displayName": "Player One"}}]
+            }
+          ]
+        }
+        """#
+        let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data(json.utf8))
+        let detail = ESPNFootballDetailMapper.map(dto, eventID: "explicit-second-yellow")
+        XCTAssertEqual(detail.events.first?.kind, .redCard)
+        XCTAssertTrue(detail.events.first?.description?.contains("Second Yellow Card") == true)
+    }
+
     func testEmptyDetailPayloadMapsToEmptyOptionalSections() throws {
         let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data("{}".utf8))
         let detail = ESPNFootballDetailMapper.map(dto, eventID: "123")
