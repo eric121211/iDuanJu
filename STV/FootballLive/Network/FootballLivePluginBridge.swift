@@ -87,14 +87,13 @@ enum FootballLivePluginBridge {
         let scoreVisible = status == "live" || status == "finished"
         let date = format(match.kickoffAt, pattern: "yyyy-MM-dd")
         let kickoff = format(match.kickoffAt, pattern: "HH:mm")
-        // 线路插件按中文名匹配：联赛与球队都使用展示层已本地化的名称，
-        // 英文原名仅用于界面副标题，不参与插件匹配。
+        // 插件负责英文球队名→中文标准名映射；App 必须传 ESPN 原始英文全名。
         let leagueName = FootballLeagueOption.localizedName(
             for: match.leagueSlug,
             fallback: match.competition.name
         )
-        let homeName = match.homeTeam.displayName
-        let awayName = match.awayTeam.displayName
+        let homeName = match.homeTeam.name
+        let awayName = match.awayTeam.name
         let statusText: String
         switch match.state {
         case .live: statusText = "进行中"
@@ -136,7 +135,7 @@ enum FootballLivePluginBridge {
         return HGSeries(
             source: .plugin(pluginID),
             seriesId: "api:\(slug):\(match.providerEventID)",
-            title: "\(homeName) vs \(awayName)",
+            title: "\(match.homeTeam.displayName) vs \(match.awayTeam.displayName)",
             cover: "",
             orientation: "landscape",
             liveMatch: liveMatch

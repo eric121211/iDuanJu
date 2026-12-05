@@ -50,6 +50,8 @@ struct FootballLiveTeam: Codable, Hashable, Identifiable, Sendable {
     var shortName: String?
     var abbreviation: String?
     var logoURL: URL?
+    /// 插件确认的中文标准名，仅用于展示；ESPN name/id 始终保留为赛事身份依据。
+    var pluginChineseName: String? = nil
 }
 
 struct FootballLiveStatistic: Codable, Hashable, Identifiable, Sendable {

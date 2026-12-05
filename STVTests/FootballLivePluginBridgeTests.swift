@@ -84,6 +84,42 @@ final class FootballLivePluginBridgeTests: XCTestCase {
         )
     }
 
+    func testPluginBridgePassesOriginalESPNEnglishTeamNamesAndIdentityMetadata() {
+        var match = makeMatch(state: .live)
+        match.homeTeam = FootballLiveTeam(
+            id: "espn-home-123", name: "Manchester United", shortName: "Man Utd",
+            abbreviation: "MUN", logoURL: nil
+        )
+        match.awayTeam = FootballLiveTeam(
+            id: "espn-away-456", name: "Coventry City", shortName: "Coventry",
+            abbreviation: "COV", logoURL: nil
+        )
+
+        let liveMatch = FootballLivePluginBridge.makeSeries(for: match)?.liveMatch
+        XCTAssertEqual(liveMatch?.home.name, "Manchester United")
+        XCTAssertEqual(liveMatch?.away.name, "Coventry City")
+        XCTAssertEqual(liveMatch?.home.sourceID, "espn-home-123")
+        XCTAssertEqual(liveMatch?.away.sourceID, "espn-away-456")
+        XCTAssertEqual(liveMatch?.home.abbreviation, "MUN")
+        XCTAssertEqual(liveMatch?.away.abbreviation, "COV")
+    }
+
+    func testPluginChineseNameIsUsedAndUnknownTeamFallsBackToESPNEnglish() {
+        let team = FootballLiveTeam(
+            id: "espn-home-123", name: "Manchester United", shortName: "Man Utd",
+            abbreviation: "MUN", logoURL: nil, pluginChineseName: "曼彻斯特联"
+        )
+        XCTAssertEqual(team.displayName, "曼彻斯特联")
+        XCTAssertNil(team.displayEnglishName)
+
+        let fallback = FootballLiveTeam(
+            id: "espn-home-456", name: "Manchester United", shortName: "Man Utd",
+            abbreviation: "MUN", logoURL: nil
+        )
+        XCTAssertEqual(fallback.displayName, "Man Utd")
+        XCTAssertNil(fallback.displayEnglishName)
+    }
+
     func testRequestPolicyKeepsAutomaticLeadTimeAndPostMatchGrace() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         XCTAssertEqual(
