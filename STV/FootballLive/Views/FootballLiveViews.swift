@@ -289,11 +289,11 @@ struct FootballLiveHomeView: View {
         _scheduler = State(initialValue: FootballLiveScheduler(store: store))
     }
 
-    /// Query identity must not depend on whether the ESPN league directory has finished
-    /// loading. Otherwise a restart produces a different slug set/cache key and forces a
-    /// needless reload, and newly enabled leagues such as U17 can be omitted.
+    /// Query identity is always the full enabled set for the selected date.
+    /// League tabs only filter the already-loaded day snapshot: switching tabs must not
+    /// issue ESPN requests or change the cache key. The set must also not depend on
+    /// whether the league directory has finished loading, otherwise restart changes it.
     private var selectedSlugs: [String] {
-        if selectedLeague != "all" { return [selectedLeague] }
         let fixed = FootballLeagueCatalog.fixedSlugs
         let fixedSet = Set(fixed)
         let enabled = Set(enabledLeagueSlugs.split(separator: ",").map(String.init))
@@ -315,8 +315,14 @@ struct FootballLiveHomeView: View {
         return matches.filter { $0.kickoffAt != nil }
     }
 
+    /// League tabs are a local filter over the day snapshot loaded for all enabled leagues.
+    private var leagueMatches: [FootballLiveMatch] {
+        guard selectedLeague != "all" else { return dayMatches }
+        return dayMatches.filter { $0.leagueSlug == selectedLeague }
+    }
+
     private var visibleMatches: [FootballLiveMatch] {
-        dayMatches.filter { selectedMatchFilter.includes($0.displayState(now: displayNow)) }.sorted {
+        leagueMatches.filter { selectedMatchFilter.includes($0.displayState(now: displayNow)) }.sorted {
             let liveA = [.live, .halftime, .extraTime, .penalties].contains($0.displayState(now: displayNow))
             let liveB = [.live, .halftime, .extraTime, .penalties].contains($1.displayState(now: displayNow))
             if liveA != liveB { return liveA }
@@ -488,12 +494,12 @@ struct FootballLiveHomeView: View {
                         HStack(alignment: .center, spacing: 8) {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 8) {
-                                    matchFilterChip(.all, count: dayMatches.count)
-                                    matchFilterChip(.live, count: dayMatches.filter {
+                                    matchFilterChip(.all, count: leagueMatches.count)
+                                    matchFilterChip(.live, count: leagueMatches.filter {
                                         [.live, .halftime, .extraTime, .penalties].contains($0.displayState(now: displayNow))
                                     }.count)
-                                    matchFilterChip(.upcoming, count: dayMatches.filter { $0.displayState(now: displayNow) == .scheduled }.count)
-                                    matchFilterChip(.finished, count: dayMatches.filter { $0.displayState(now: displayNow) == .finished }.count)
+                                    matchFilterChip(.upcoming, count: leagueMatches.filter { $0.displayState(now: displayNow) == .scheduled }.count)
+                                    matchFilterChip(.finished, count: leagueMatches.filter { $0.displayState(now: displayNow) == .finished }.count)
                                 }
                             }
                             .accessibilityIdentifier("football.home.statusFilters")
@@ -734,7 +740,7 @@ struct FootballLiveHomeView: View {
                 scheduler.stop()
             }
         }
-        .onChange(of: selectedLeague) { _ in reloadSelection() }
+        // League tabs filter the already-loaded day snapshot locally; no ESPN request.
         .onChange(of: selectedDate) { _ in reloadSelection() }
         .onChange(of: enabledLeagueSlugs) { _ in
             if selectedLeague != "all", !leagues.contains(where: { $0.slug == selectedLeague }) {
@@ -938,15 +944,18 @@ struct FootballLiveHomeView: View {
 
             let known = Set(leagueOptions.map(\.slug))
             let saved = Set(enabledLeagueSlugs.split(separator: ",").map(String.init))
-                .intersection(known)
-            var normalized = saved.isEmpty
-                ? Set(FootballLeagueCatalog.defaultEnabled).intersection(known)
-                : saved
-            normalized.formUnion(FootballLeagueCatalog.fixedSlugs)
-            enabledLeagueSlugs = leagueOptions
-                .map(\.slug)
-                .filter { normalized.contains($0) }
-                .joined(separator: ",")
+            // Only seed defaults when nothing has been saved. Rewriting a non-empty
+            // saved set from the catalog would change the cache key on every restart
+            // (before vs. after the directory loads) and invalidate day snapshots.
+            if saved.isEmpty {
+                let defaults = Set(FootballLeagueCatalog.defaultEnabled)
+                    .union(FootballLeagueCatalog.fixedSlugs)
+                    .intersection(known)
+                enabledLeagueSlugs = leagueOptions
+                    .map(\.slug)
+                    .filter { defaults.contains($0) }
+                    .joined(separator: ",")
+            }
 
             if selectedLeague != "all", !known.contains(selectedLeague) { selectedLeague = "all" }
             scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)

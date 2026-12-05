@@ -150,8 +150,11 @@ final class FootballLiveStore: ObservableObject {
             matches = cached.matches; lastReceivedAt = cached.savedAt
             // Historical/finished-only snapshots are immutable enough to serve from disk
             // across app restarts. Only live or still-changeable schedules need a request.
+            // A past local date is served even if a stale row still says scheduled/live,
+            // because re-requesting yesterday must not leave the screen empty when offline.
             let snapshot = MemorySnapshot(matches: cached.matches, savedAt: cached.savedAt)
-            if !cached.matches.isEmpty, Self.canServeFromMemory(snapshot) {
+            let isHistoricalDate = date.map { $0 < Self.localQueryDate(containing: Date()) } ?? false
+            if !cached.matches.isEmpty, isHistoricalDate || Self.canServeFromMemory(snapshot) {
                 storeMemorySnapshot(cached.matches, key: key, savedAt: cached.savedAt)
                 isStale = false
                 isLoading = false
