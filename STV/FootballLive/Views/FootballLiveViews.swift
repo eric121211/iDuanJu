@@ -2146,6 +2146,8 @@ struct FootballMatchDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var pluginStore = PluginStore.shared
     @State private var liveProviderSources: [FootballLivePluginBridge.Source] = []
+    /// 用于在缓存到期的瞬间驱动视图更新，及时切换到完赛无线路终态。
+    @State private var liveCacheClock = Date()
     /// 线路列表最近一次成功刷新时间：线路区显示"更新于 HH:mm"，与失败/重试提示形成刷新闭环。
     @State private var lastSourcesUpdatedAt: Date?
     @State private var liveSourceLoading = false
@@ -2321,9 +2323,9 @@ struct FootballMatchDetailView: View {
                 .scrollIndicators(.hidden)
                 .modifier(FootballDetailRefreshModifier(
                     // 只在直播 Tab 已无有效完赛缓存时关闭下拉刷新；概览、事件、阵容、数据等 Tab 不受影响。
-                    isEnabled: inlineLine != nil || (
-                        !(selectedDetailTab == .live && isFinishedLiveSourceUnavailable) &&
-                        !headerLayoutCollapsed && !isClosingInlinePlayer && !isRestoringHeader
+                    isEnabled: !(selectedDetailTab == .live && isFinishedLiveSourceUnavailable) && (
+                        inlineLine != nil ||
+                        (!headerLayoutCollapsed && !isClosingInlinePlayer && !isRestoringHeader)
                     )
                 ) {
                     // 播放器打开时保留当前 Tab 的刷新职责，不因播放器存在而混合数据源。
@@ -2466,6 +2468,26 @@ struct FootballMatchDetailView: View {
             guard !Task.isCancelled, scenePhase == .active else { return }
             await loadLiveSources()
         }
+        // 完赛线路缓存按 savedAt + cacheLifetime 到期；用单次睡眠精确驱动 UI 状态，
+        // 不依赖其他比赛/详情状态变化，否则过期线路可能一直留在屏幕上。
+        .task(id: "\(currentMatch.id):\(scenePhase == .active):\(liveCacheClock.timeIntervalSince1970):\(liveProviderSources.map { String($0.savedAt.timeIntervalSince1970) }.joined(separator: ","))") {
+            guard scenePhase == .active,
+                  currentMatch.state == .finished,
+                  !effectiveLiveSources.isEmpty else { return }
+            guard let nextExpiry = liveProviderSources
+                .map({ $0.savedAt.addingTimeInterval(FootballLivePluginBridge.cacheLifetime) })
+                .min() else { return }
+            let delay = nextExpiry.timeIntervalSinceNow
+            if delay > 0 {
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                } catch {
+                    return
+                }
+            }
+            guard !Task.isCancelled else { return }
+            liveCacheClock = Date()
+        }
     }
 
     /// 当前唯一赛事直播插件；线路提供方由插件内部聚合，不再由 App 单独管理。
@@ -2496,7 +2518,7 @@ struct FootballMatchDetailView: View {
             // 完赛超过线路请求宽限期后不再请求新线路，但仍展示尚未过期的本地线路缓存。
             // 5 分钟缓存失效后才隐藏线路并显示“比赛已结束”提示。
             return sources.filter {
-                Date().timeIntervalSince($0.savedAt) < FootballLivePluginBridge.cacheLifetime
+                liveCacheClock.timeIntervalSince($0.savedAt) < FootballLivePluginBridge.cacheLifetime
             }
         case .kickoffUnknown, .notPlayable:
             return []
@@ -2592,9 +2614,9 @@ struct FootballMatchDetailView: View {
             } else if liveSourceAvailability == .postMatchExpired {
                 liveEmptyState(
                     icon: currentMatch.state == .finished ? "flag.checkered" : "clock",
-                    title: currentMatch.state == .finished ? "比赛已结束" : "直播线路已停止更新",
+                    title: currentMatch.state == .finished ? "比赛已结束，不再提供直播线路" : "直播线路已停止更新",
                     message: currentMatch.state == .finished
-                        ? "已完赛的比赛不再提供直播线路\n可继续查看比赛数据与事件"
+                        ? "可继续查看比赛数据与事件"
                         : "比赛结束 1 小时后不再请求线路"
                 )
             } else if liveSourceAvailability == .notPlayable {
