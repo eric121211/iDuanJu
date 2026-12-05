@@ -76,6 +76,8 @@ final class FootballLiveStore: ObservableObject {
     private var detailTaskTokens: [String: UUID] = [:]
     /// 同一场比赛的并发刷新合并成一个请求，避免下拉刷新与定时刷新重复请求。
     private var matchRefreshTasks: [String: Task<Void, Never>] = [:]
+    /// 每场直播比赛最近一次单场刷新时间，避免 20 秒调度周期内重复请求同一场。
+    private var lastLiveSnapshotAttemptAt: [String: Date] = [:]
     private var activeCacheKey: String?
     /// 跨查询、跨日期保留每场比赛首次确认完场的时间，避免切换赛事/日期后重新计时。
     private var finishObservations: [String: Date] = [:]
@@ -145,7 +147,18 @@ final class FootballLiveStore: ObservableObject {
 
         if !forceRefresh, matches.isEmpty, let cached = await cache.read(providerID: providerID, cacheKey: key) {
             guard requestGeneration == generation else { return }
-            matches = cached.matches; lastReceivedAt = cached.savedAt; isStale = cached.isStale
+            matches = cached.matches; lastReceivedAt = cached.savedAt
+            // Historical/finished-only snapshots are immutable enough to serve from disk
+            // across app restarts. Only live or still-changeable schedules need a request.
+            let snapshot = MemorySnapshot(matches: cached.matches, savedAt: cached.savedAt)
+            if !cached.matches.isEmpty, Self.canServeFromMemory(snapshot) {
+                storeMemorySnapshot(cached.matches, key: key, savedAt: cached.savedAt)
+                isStale = false
+                isLoading = false
+                lastError = nil
+                return
+            }
+            isStale = cached.isStale
         }
 
         isLoading = true
@@ -304,6 +317,74 @@ final class FootballLiveStore: ObservableObject {
             guard let slug = match.leagueSlug else { continue }
             await refreshMatch(leagueSlug: slug, eventID: match.providerEventID, date: match.kickoffAt, force: true)
             guard !Task.isCancelled else { return }
+        }
+    }
+
+    /// Refresh every fixture that is effectively live: upstream live-like state, or a
+    /// scheduled fixture whose local kickoff grace has elapsed. This is the notification
+    /// gap that a whole-day scoreboard cannot close when the batch snapshot is stale.
+    /// Requests are launched in groups of three, matching the shared ESPN transport limit.
+    func refreshLiveMatches(
+        leagueSlugs: [String]? = nil,
+        force: Bool = false,
+        userInitiated: Bool = false
+    ) async {
+        if userInitiated {
+            userLoadingCount += 1
+            isUserLoading = true
+        }
+        defer {
+            if userInitiated {
+                userLoadingCount = max(0, userLoadingCount - 1)
+                if userLoadingCount == 0 { isUserLoading = false }
+            }
+        }
+        let now = Date()
+        let selectedSlugs = leagueSlugs.map { Set($0) }
+        let cooldown: TimeInterval = 8
+        let liveStates: Set<FootballLiveMatchState> = [.live, .halftime, .extraTime, .penalties]
+        let candidates = matches.filter { match in
+            if let selectedSlugs, !selectedSlugs.contains(match.leagueSlug ?? "") { return false }
+            let isDisplayedLive = liveStates.contains(match.displayState(now: now))
+            // Manual pull should also correct a fixture whose kickoff has passed even
+            // before the 30s display grace elapses.
+            let isManualKickoffWindow: Bool
+            if force, match.state == .scheduled, let kickoff = match.kickoffAt {
+                let elapsed = now.timeIntervalSince(kickoff)
+                isManualKickoffWindow = elapsed >= 0 && elapsed <= 4 * 3600
+            } else {
+                isManualKickoffWindow = false
+            }
+            guard isDisplayedLive || isManualKickoffWindow else { return false }
+            return force || now.timeIntervalSince(lastLiveSnapshotAttemptAt[match.id] ?? .distantPast) >= cooldown
+        }.sorted {
+            (lastLiveSnapshotAttemptAt[$0.id] ?? .distantPast) <
+                (lastLiveSnapshotAttemptAt[$1.id] ?? .distantPast)
+        }
+
+        guard !candidates.isEmpty else { return }
+        for start in stride(from: 0, to: candidates.count, by: 3) {
+            let batch = Array(candidates[start..<min(start + 3, candidates.count)])
+            await withTaskGroup(of: Void.self) { group in
+                for match in batch {
+                    guard let slug = match.leagueSlug else { continue }
+                    lastLiveSnapshotAttemptAt[match.id] = Date()
+                    group.addTask { [weak self] in
+                        guard let self else { return }
+                        await self.refreshMatch(
+                            leagueSlug: slug,
+                            eventID: match.providerEventID,
+                            date: match.kickoffAt,
+                            force: true
+                        )
+                    }
+                }
+                await group.waitForAll()
+            }
+            guard !Task.isCancelled else { return }
+        }
+        lastLiveSnapshotAttemptAt = lastLiveSnapshotAttemptAt.filter {
+            now.timeIntervalSince($0.value) < 4 * 3600
         }
     }
 
