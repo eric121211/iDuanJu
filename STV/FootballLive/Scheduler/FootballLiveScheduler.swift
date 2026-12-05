@@ -53,7 +53,6 @@ final class FootballLiveScheduler {
             // Persisted live/overdue fixtures must not wait for the first timer tick.
             await store.refreshLiveMatches(leagueSlugs: slugs)
             var failureStreak = 0
-            var lastFullScoreboardAt = Date()
             while !Task.isCancelled {
                 guard self?.isVisible == true, self?.isForeground == true else { break }
                 // 完场等不再变化的日期直接沿用已加载数据，不再重复请求；
@@ -72,21 +71,8 @@ final class FootballLiveScheduler {
                     try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 } catch { break }
                 guard !Task.isCancelled, self?.isVisible == true, self?.isForeground == true else { break }
-                let tickNow = Date()
-                let hasActiveMatch = store.matches.contains {
-                    [.live, .halftime, .extraTime, .penalties].contains($0.displayState(now: tickNow))
-                        || $0.isLiveWindow(now: tickNow)
-                        || $0.isKickoffDelayed
-                }
-                // While live, single-event snapshots carry the fast updates. Re-downloading
-                // the full day every 20s wastes the shared ESPN budget, so keep a 60s
-                // scoreboard backstop for discovery/completeness.
-                if !hasActiveMatch || tickNow.timeIntervalSince(lastFullScoreboardAt) >= 60 {
-                    await store.load(leagueSlugs: slugs, date: selectedDate, forceRefresh: true)
-                    lastFullScoreboardAt = Date()
-                }
-                // 整批结果可能对个别已开球的场次滞后（同一响应里其余场次是新的）。
-                // 所有有效直播场次（含开球宽限后仍 scheduled 的比赛）都走单场接口纠正。
+                // 自动轮询只刷新已缓存赛程中的单场动态状态，不重新下载整天的联赛赛程。
+                // 完整赛程仅在首次无缓存、缓存过期或用户下拉强制刷新时请求。
                 await store.refreshLiveMatches(leagueSlugs: slugs)
             }
         }
