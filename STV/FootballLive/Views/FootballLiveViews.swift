@@ -2320,7 +2320,11 @@ struct FootballMatchDetailView: View {
                 )
                 .scrollIndicators(.hidden)
                 .modifier(FootballDetailRefreshModifier(
-                    isEnabled: inlineLine != nil || (!headerLayoutCollapsed && !isClosingInlinePlayer && !isRestoringHeader)
+                    // 只在直播 Tab 已无有效完赛缓存时关闭下拉刷新；概览、事件、阵容、数据等 Tab 不受影响。
+                    isEnabled: inlineLine != nil || (
+                        !(selectedDetailTab == .live && isFinishedLiveSourceUnavailable) &&
+                        !headerLayoutCollapsed && !isClosingInlinePlayer && !isRestoringHeader
+                    )
                 ) {
                     // 播放器打开时保留当前 Tab 的刷新职责，不因播放器存在而混合数据源。
                     if inlineLine != nil {
@@ -2481,10 +2485,29 @@ struct FootballMatchDetailView: View {
     /// 当前详情页实际展示的直播源：模拟源优先，否则使用已启用 Provider 的缓存/请求结果。
     private var effectiveLiveSources: [FootballLivePluginBridge.Source] {
         if let mockLiveSource { return [mockLiveSource] }
-        guard !configuredLiveProviders.isEmpty,
-              liveSourceAvailability == .allowed || liveSourceAvailability == .notStarted else { return [] }
+        guard !configuredLiveProviders.isEmpty else { return [] }
         let enabled = Set(configuredLiveProviders.map(\.id))
-        return liveProviderSources.filter { enabled.contains($0.pluginID) }
+        let sources = liveProviderSources.filter { enabled.contains($0.pluginID) }
+
+        switch liveSourceAvailability {
+        case .allowed, .notStarted:
+            return sources
+        case .postMatchExpired:
+            // 完赛超过线路请求宽限期后不再请求新线路，但仍展示尚未过期的本地线路缓存。
+            // 5 分钟缓存失效后才隐藏线路并显示“比赛已结束”提示。
+            return sources.filter {
+                Date().timeIntervalSince($0.savedAt) < FootballLivePluginBridge.cacheLifetime
+            }
+        case .kickoffUnknown, .notPlayable:
+            return []
+        }
+    }
+
+    /// 仅当完赛宽限期已结束且缓存线路也全部失效时，才锁定直播 Tab 的下拉刷新。
+    private var isFinishedLiveSourceUnavailable: Bool {
+        currentMatch.state == .finished &&
+        liveSourceAvailability == .postMatchExpired &&
+        effectiveLiveSources.isEmpty
     }
 
     private var liveSourceAvailability: FootballLiveSourceRequestAvailability {
