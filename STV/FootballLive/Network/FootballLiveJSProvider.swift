@@ -10,6 +10,87 @@ enum FootballLiveJSProvider {
         try await PluginRuntime.call(pluginID, "getStatus", ["protocol": protocolVersion]) as? [String: Any] ?? [:]
     }
 
+    private struct TeamLocalizationCacheValue {
+        let chineseName: String?
+    }
+
+    @MainActor private static var teamLocalizationCache: [String: TeamLocalizationCacheValue] = [:]
+
+    /// 一次性批量读取插件本地球队映射。该入口不得请求赛事索引或直播线路。
+    @MainActor
+    static func localizeTeams(_ teams: [FootballLiveTeam], pluginID: String = FootballLivePluginBridge.pluginID) async -> [String: String] {
+        guard let installed = PluginStore.snapshot(pluginID),
+              installed.enabled,
+              installed.manifest.type == .live,
+              installed.manifest.capabilities.contains("localizeTeams") else { return [:] }
+
+        func cacheKey(_ team: FootballLiveTeam) -> String {
+            [
+                installed.manifest.version,
+                team.id,
+                FootballTeamNameMap.normalize(team.name),
+                FootballTeamNameMap.normalize(team.shortName ?? ""),
+                FootballTeamNameMap.normalize(team.abbreviation ?? "")
+            ].joined(separator: "|")
+        }
+
+        var result: [String: String] = [:]
+        var pending: [FootballLiveTeam] = []
+        var seen = Set<String>()
+        for team in teams {
+            guard !team.id.isEmpty, !team.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            let key = cacheKey(team)
+            if let cached = teamLocalizationCache[key] {
+                if let chinese = cached.chineseName { result[team.id] = chinese }
+            } else if seen.insert(key).inserted {
+                pending.append(team)
+            }
+        }
+        guard !pending.isEmpty else { return result }
+
+        let payload: [[String: Any]] = pending.map { team in
+            [
+                "id": team.id,
+                "name": team.name,
+                "shortName": team.shortName ?? "",
+                "abbreviation": team.abbreviation ?? ""
+            ]
+        }
+        do {
+            let raw = try await PluginRuntime.call(
+                pluginID,
+                "localizeTeams",
+                ["protocol": protocolVersion, "teams": payload],
+                timeout: 2,
+                countWatchdog: false
+            )
+            let object = raw as? [String: Any] ?? [:]
+            let localized = object["teams"] as? [[String: Any]] ?? []
+            var byID: [String: String] = [:]
+            for item in localized {
+                guard item["confirmed"] as? Bool == true,
+                      PluginOut.s(item["source"], max: 40) == "football-team-map" else { continue }
+                let id = PluginOut.s(item["id"], max: 160)
+                let chinese = PluginOut.s(item["chineseName"], max: 80)
+                let containsHan = chinese.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+                guard !id.isEmpty, containsHan else { continue }
+                byID[id] = chinese
+            }
+            for team in pending {
+                let key = cacheKey(team)
+                let chinese = byID[team.id]
+                teamLocalizationCache[key] = TeamLocalizationCacheValue(chineseName: chinese)
+                if let chinese { result[team.id] = chinese }
+            }
+            if teamLocalizationCache.count > 5_000 {
+                teamLocalizationCache.removeAll(keepingCapacity: true)
+            }
+        } catch {
+            // 本地化失败不能影响 ESPN 赛事加载；下次批量刷新可再次尝试。
+        }
+        return result
+    }
+
     static func detail(_ series: HGSeries, pluginID: String) async throws -> HGSeriesDetail {
         guard let match = series.liveMatch else {
             throw ProviderError.invalid("赛事直播 Provider 缺少 ESPN 比赛上下文")

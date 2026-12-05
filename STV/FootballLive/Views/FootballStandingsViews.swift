@@ -56,7 +56,24 @@ struct FootballStandingsView: View {
         isLoading = true
         errorText = nil
         do {
-            rows = try await ESPNFootballExtras.standings(leagueSlug: leagueSlug, forceRefresh: force)
+            let fetchedRows = try await ESPNFootballExtras.standings(leagueSlug: leagueSlug, forceRefresh: force)
+            // 积分榜也走 live 插件的本地球队映射；请求插件时只传 ESPN 原始英文全名/短名和 ID。
+            let teams = fetchedRows.map { row in
+                FootballLiveTeam(
+                    id: row.teamID,
+                    name: row.englishName ?? row.name,
+                    shortName: row.shortName,
+                    abbreviation: nil,
+                    logoURL: row.logoURL
+                )
+            }
+            let localizedNames = await FootballLiveJSProvider.localizeTeams(teams)
+            var displayRows = fetchedRows
+            for index in displayRows.indices {
+                let row = displayRows[index]
+                displayRows[index].name = localizedNames[row.teamID] ?? row.englishName ?? row.name
+            }
+            rows = displayRows
         } catch {
             errorText = "积分榜加载失败：\(error.localizedDescription)"
         }
@@ -306,10 +323,25 @@ struct FootballTeamView: View {
         }()
         async let schedule: Void = {
             do {
-                matches = try await ESPNFootballExtras.teamSchedule(
+                let fetchedMatches = try await ESPNFootballExtras.teamSchedule(
                     leagueSlug: ref.leagueSlug, teamID: ref.teamID, forceRefresh: force
                 )
-                .sorted { ($0.kickoffAt ?? .distantPast) < ($1.kickoffAt ?? .distantPast) }
+                // 球队赛程是独立 ESPN 请求，不经过首页 Store 的批量本地化入口，需在这里补齐相同映射。
+                let teams = fetchedMatches.flatMap { [$0.homeTeam, $0.awayTeam] }
+                let localizedNames = await FootballLiveJSProvider.localizeTeams(teams)
+                let localizedMatches = fetchedMatches.map { original -> FootballLiveMatch in
+                    var match = original
+                    if let chinese = localizedNames[match.homeTeam.id] {
+                        match.homeTeam.pluginChineseName = chinese
+                    }
+                    if let chinese = localizedNames[match.awayTeam.id] {
+                        match.awayTeam.pluginChineseName = chinese
+                    }
+                    return match
+                }
+                matches = localizedMatches.sorted {
+                    ($0.kickoffAt ?? .distantPast) < ($1.kickoffAt ?? .distantPast)
+                }
             } catch {
                 errorText = "球队赛程加载失败：\(error.localizedDescription)"
             }
