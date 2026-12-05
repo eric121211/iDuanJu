@@ -1679,7 +1679,7 @@ private struct FootballMatchScoreHero: View {
                         LinearGradient(colors: [STVTheme.bg, STVTheme.surface], startPoint: .top, endPoint: .bottom)
                         if isLive {
                             LinearGradient(
-                                colors: [Color.red.opacity(0.08), .clear],
+                                colors: [Color.red.opacity(liveBackgroundBreath ? 0.12 : 0.04), .clear],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
@@ -2144,7 +2144,10 @@ struct FootballMatchDetailView: View {
     let match: FootballLiveMatch
     @ObservedObject var store: FootballLiveStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var pluginStore = PluginStore.shared
+    /// 直播顶部淡红氛围的呼吸动画状态；只驱动背景透明度，不影响内容布局。
+    @State private var liveBackgroundBreath = false
     @State private var liveProviderSources: [FootballLivePluginBridge.Source] = []
     /// 用于在缓存到期的瞬间驱动视图更新，及时切换到完赛无线路终态。
     @State private var liveCacheClock = Date()
@@ -2230,6 +2233,15 @@ struct FootballMatchDetailView: View {
                         )
                     } else {
                         FootballWarmTopGlow()
+                    }
+                }
+                .task(id: isLiveMatch) {
+                    guard isLiveMatch, !reduceMotion else {
+                        liveBackgroundBreath = false
+                        return
+                    }
+                    withAnimation(.easeInOut(duration: 2).repeatForever(autoreverses: true)) {
+                        liveBackgroundBreath = true
                     }
                 }
                 .ignoresSafeArea(edges: .top)
