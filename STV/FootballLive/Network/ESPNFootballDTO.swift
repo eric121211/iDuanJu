@@ -270,6 +270,11 @@ enum ESPNFootballMapper {
         if text.contains("postpon") { return .postponed }
         if text.contains("cancel") { return .cancelled }
         if text.contains("suspend") || text.contains("abandon") { return .suspended }
+        // ESPN reports a delayed fixture as STATUS_DELAYED (state "in", clock 0').
+        // Before kickoff this is a postponement; mid-match it is a suspension.
+        if text.contains("delay") {
+            return (period ?? 0) > 0 ? .suspended : .postponed
+        }
         // ESPN marks a completed fixture with status.type.completed; use it instead of guessing from kickoff time.
         if completed == true { return .finished }
         switch rawState?.lowercased() {

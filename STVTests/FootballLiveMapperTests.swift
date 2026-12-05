@@ -151,6 +151,24 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertEqual(ESPNFootballMapper.map(payload).first?.state, .postponed)
     }
 
+    func testDelayedStatusMapsToPostponedBeforeKickoffAndSuspendedMidMatch() throws {
+        let preMatch = try decode(#"""
+        {"leagues":[{"id":"x","name":"League"}],"events":[{"id":"e4","competitions":[{"status":{"period":0,"type":{"state":"in","name":"STATUS_DELAYED","description":"Delayed"}},"competitors":[
+          {"homeAway":"home","team":{"id":"h","displayName":"Home"}},
+          {"homeAway":"away","team":{"id":"a","displayName":"Away"}}
+        ]}]}]}
+        """#)
+        XCTAssertEqual(ESPNFootballMapper.map(preMatch).first?.state, .postponed)
+
+        let midMatch = try decode(#"""
+        {"leagues":[{"id":"x","name":"League"}],"events":[{"id":"e5","competitions":[{"status":{"period":2,"type":{"state":"in","name":"STATUS_DELAYED","description":"Delayed"}},"competitors":[
+          {"homeAway":"home","team":{"id":"h","displayName":"Home"}},
+          {"homeAway":"away","team":{"id":"a","displayName":"Away"}}
+        ]}]}]}
+        """#)
+        XCTAssertEqual(ESPNFootballMapper.map(midMatch).first?.state, .suspended)
+    }
+
 
     func testServiceAggregatesConfiguredLeaguesInStableOrderAndDeduplicates() async throws {
         struct Stub: FootballLiveScoreboardProviding {
