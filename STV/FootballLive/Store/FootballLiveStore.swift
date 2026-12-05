@@ -164,6 +164,28 @@ final class FootballLiveStore: ObservableObject {
             isStale = cached.isStale
         }
 
+        // A snapshot for the same date survives league-set/catalog changes that alter the
+        // exact query key. This lets a finished day open from disk after an app restart
+        // instead of re-downloading the whole scoreboard.
+        if !forceRefresh, matches.isEmpty,
+           let cached = await cache.readLatestScoreboard(
+               providerID: providerID,
+               dateLabel: Self.cacheDateLabel(date)
+           ) {
+            guard requestGeneration == generation else { return }
+            let snapshot = MemorySnapshot(matches: cached.matches, savedAt: cached.savedAt)
+            let isHistoricalDate = date.map { $0 < Self.localQueryDate(containing: Date()) } ?? false
+            if !cached.matches.isEmpty, isHistoricalDate || Self.canServeFromMemory(snapshot) {
+                matches = cached.matches
+                lastReceivedAt = cached.savedAt
+                storeMemorySnapshot(cached.matches, key: key, savedAt: cached.savedAt)
+                isStale = false
+                isLoading = false
+                lastError = nil
+                return
+            }
+        }
+
         isLoading = true
         lastError = nil
         let service = self.service
@@ -179,6 +201,11 @@ final class FootballLiveStore: ObservableObject {
                 self.storeMemorySnapshot(self.matches, key: key, savedAt: now)
                 await self.cache.write(matches: self.matches, providerID: self.providerID, cacheKey: key,
                                        ttl: Self.cacheTTL(for: self.matches), now: now)
+                let dateKey = Self.makeDateCacheKey(date: date)
+                if dateKey != key {
+                    await self.cache.write(matches: self.matches, providerID: self.providerID, cacheKey: dateKey,
+                                           ttl: Self.cacheTTL(for: self.matches), now: now)
+                }
             } catch is CancellationError {
                 // Superseded request.
             } catch {
@@ -631,10 +658,22 @@ final class FootballLiveStore: ObservableObject {
     static func makeCacheKey(slugs: [String], date: Date?) -> String {
         let sorted = Array(Set(slugs)).sorted().joined(separator: ",")
         guard let date else { return sorted + "|all" }
+        return sorted + "|" + Self.cacheDateLabel(date)
+    }
+
+    /// League-set-independent cache key used as a restart fallback for historical days.
+    static func makeDateCacheKey(date: Date?) -> String {
+        guard let date else { return "date|all" }
+        return "date|" + Self.cacheDateLabel(date)
+    }
+
+    private static func cacheDateLabel(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian); formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0); formatter.dateFormat = "yyyyMMdd"
-        return sorted + "|" + formatter.string(from: date)
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMdd"
+        return formatter.string(from: date)
     }
 
     static func cacheTTL(for matches: [FootballLiveMatch]) -> TimeInterval {

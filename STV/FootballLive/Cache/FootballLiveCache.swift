@@ -68,6 +68,31 @@ actor FootballLiveCache {
                                        expiresAt: snapshot.expiresAt, isStale: now >= snapshot.expiresAt)
     }
 
+    /// Latest scoreboard snapshot for a date label, regardless of the league-set part of
+    /// the cache key. Recovers historical caches written before the query identity changed.
+    func readLatestScoreboard(providerID: String, dateLabel: String, now: Date = Date()) -> FootballLiveCacheEntry? {
+        cleanupIfNeeded(now: now)
+        guard let urls = try? fileManager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else { return nil }
+        var best: FootballLiveCacheSnapshot?
+        for url in urls where url.pathExtension == "json" {
+            guard let data = try? Data(contentsOf: url),
+                  let snapshot = try? JSONDecoder().decode(FootballLiveCacheSnapshot.self, from: data),
+                  snapshot.schemaVersion == schemaVersion,
+                  snapshot.providerID == providerID,
+                  snapshot.cacheKey.hasSuffix("|" + dateLabel) else { continue }
+            if best == nil || snapshot.savedAt > best!.savedAt {
+                best = snapshot
+            }
+        }
+        guard let best else { return nil }
+        return FootballLiveCacheEntry(matches: best.matches, savedAt: best.savedAt,
+                                       expiresAt: best.expiresAt, isStale: now >= best.expiresAt)
+    }
+
     func write(matches: [FootballLiveMatch], providerID: String, cacheKey: String, ttl: TimeInterval, now: Date = Date()) {
         let snapshot = FootballLiveCacheSnapshot(
             schemaVersion: schemaVersion, providerID: providerID, cacheKey: cacheKey,
