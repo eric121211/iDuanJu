@@ -1196,9 +1196,12 @@ struct FootballMatchCard: View {
                         .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(STVTheme.text)
                         if let clock = footballLiveClockText(match, now: now) {
-                            Text(clock)
-                                .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(statusColor)
+                            FootballLiveMinuteLabel(
+                                text: clock,
+                                isRunning: isLive && displayState != .halftime,
+                                font: .caption.weight(.semibold),
+                                color: statusColor
+                            )
                         }
                         // 无进行中时钟时（中场休息/中断/已完赛等）回显比赛日期与时间，保持卡片视觉平衡。
                         if footballLiveClockText(match, now: now) == nil, let dateText = matchDateText(match) {
@@ -1400,6 +1403,47 @@ private func footballLiveClockText(_ match: FootballLiveMatch, now: Date = Date(
     }
 }
 
+/// Live minute label whose apostrophe pulses while the match is actually running.
+/// The minutes are static; only the trailing minute mark animates, so the score and
+/// clock remain readable while the card still signals "in progress".
+private struct FootballLiveMinuteLabel: View {
+    let text: String
+    let isRunning: Bool
+    let font: Font
+    let color: Color
+
+    var body: some View {
+        if isRunning, let parts = Self.split(text) {
+            HStack(spacing: 0) {
+                Text(parts.minutes)
+                    .font(font)
+                    .foregroundStyle(color)
+                TimelineView(.periodic(from: .now, by: 0.85)) { context in
+                    let phase = Int(context.date.timeIntervalSinceReferenceDate / 0.85)
+                    Text(parts.mark)
+                        .font(font)
+                        .foregroundStyle(color)
+                        .opacity(phase.isMultiple(of: 2) ? 1 : 0.15)
+                }
+            }
+            .monospacedDigit()
+        } else {
+            Text(text)
+                .font(font)
+                .foregroundStyle(color)
+                .monospacedDigit()
+        }
+    }
+
+    private static func split(_ value: String) -> (minutes: String, mark: String)? {
+        let marks: [Character] = ["′", "'", "’"]
+        guard let last = value.last, marks.contains(last) else { return nil }
+        let minutes = String(value.dropLast())
+        guard !minutes.isEmpty else { return nil }
+        return (minutes, String(last))
+    }
+}
+
 private struct FootballMatchScoreHero: View {
     let match: FootballLiveMatch
     let attendance: Int?
@@ -1579,9 +1623,12 @@ private struct FootballMatchScoreHero: View {
                             .lineLimit(1)
                     }
                     if let clock = footballLiveClockText(match, now: displayNow) {
-                        Text(clock)
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(isLive ? Color.red : onSurfaceSecondary)
+                        FootballLiveMinuteLabel(
+                            text: clock,
+                            isRunning: isLive && displayState != .halftime,
+                            font: .caption.weight(.semibold),
+                            color: isLive ? Color.red : onSurfaceSecondary
+                        )
                     }
                     if let kickoff = FootballLiveDateFormatter.string(
                         from: match.kickoffAt,
@@ -3288,14 +3335,34 @@ struct FootballMatchDetailView: View {
                 .foregroundStyle(STVTheme.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
-            let secondary = [currentMatch.displayClock ?? statusName(currentMatch.displayState()), currentMatch.seasonLabel]
-                .compactMap { $0 }
-                .joined(separator: " · ")
-            Text(secondary)
-                .font(.caption2.weight(.semibold).monospacedDigit())
-                .foregroundStyle(isLiveMatch ? Color.red : STVTheme.secondary)
+            TimelineView(.periodic(from: .now, by: 10)) { context in
+                let state = currentMatch.displayState(now: context.date)
+                let isRunning = [.live, .extraTime, .penalties].contains(state)
+                let clock = isRunning
+                    ? currentMatch.interpolatedClock(now: context.date)
+                    : currentMatch.displayClock
+                HStack(spacing: 0) {
+                    if let clock {
+                        FootballLiveMinuteLabel(
+                            text: clock,
+                            isRunning: isRunning,
+                            font: .caption2.weight(.semibold),
+                            color: isRunning ? Color.red : STVTheme.secondary
+                        )
+                    } else {
+                        Text(statusName(state))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(STVTheme.secondary)
+                    }
+                    if let season = currentMatch.seasonLabel {
+                        Text(" · \(season)")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(STVTheme.secondary)
+                    }
+                }
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
+            }
         }
         .fixedSize(horizontal: true, vertical: false)
         .layoutPriority(1)
