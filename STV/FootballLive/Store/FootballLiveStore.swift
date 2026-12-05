@@ -170,7 +170,7 @@ final class FootballLiveStore: ObservableObject {
         if !forceRefresh, matches.isEmpty,
            let cached = await cache.readLatestScoreboard(
                providerID: providerID,
-               dateLabel: Self.cacheDateLabel(date)
+               dateLabel: Self.cacheDateLabel(date ?? Self.localQueryDate(containing: Date()))
            ) {
             guard requestGeneration == generation else { return }
             let snapshot = MemorySnapshot(matches: cached.matches, savedAt: cached.savedAt)
