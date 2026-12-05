@@ -339,8 +339,15 @@ enum ESPNFootballDetailMapper {
             ].joined(separator: "|")
             guard seenEventKeys.insert(eventKey).inserted else { return nil }
 
+            let eventTypeText = [
+                play.text, play.type?.text, play.type?.name
+            ].compactMap { $0 }.joined(separator: " ").lowercased()
+            let isExplicitSecondYellow = eventTypeText.contains("second yellow") ||
+                eventTypeText.contains("second booking") || eventTypeText.contains("second caution")
+
             let kind: FootballLiveEventKind
             if play.ownGoal == true || normalized.contains("own goal") { kind = .ownGoal }
+            else if isExplicitSecondYellow { kind = .redCard }
             else if play.redCard == true || normalized.contains("red card") { kind = .redCard }
             else if play.yellowCard == true || normalized.contains("yellow card") { kind = .yellowCard }
             else if normalized.contains("substitution") || normalized.contains("substituted") ||
@@ -388,7 +395,7 @@ enum ESPNFootballDetailMapper {
         }
         let officials = (dto.gameInfo?.officials ?? []).compactMap { $0.fullName ?? $0.displayName }
 
-        let orderedEvents = events.enumerated().sorted { lhs, rhs in
+        var orderedEvents = events.enumerated().sorted { lhs, rhs in
             let left = lhs.element.elapsedSeconds
             let right = rhs.element.elapsedSeconds
             if let left, let right, left != right { return left < right }
@@ -396,6 +403,22 @@ enum ESPNFootballDetailMapper {
             if left == nil, right != nil { return false }
             return lhs.offset < rhs.offset
         }.map(\.element)
+
+        // ESPN 有时只返回同一球员的两条 Yellow Card，不提供独立 redCard 标记。
+        // 按比赛时间排序后，同队同一球员再次领黄牌即按两黄罚下显示红牌。
+        var bookedPlayers = Set<String>()
+        for index in orderedEvents.indices where orderedEvents[index].kind == .yellowCard {
+            let event = orderedEvents[index]
+            guard let playerName = event.playerNames.first?
+                .trimmingCharacters(in: .whitespacesAndNewlines), !playerName.isEmpty else { continue }
+            let playerKey = "\(event.teamID ?? "")|\(playerName.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current))"
+            if bookedPlayers.contains(playerKey) {
+                orderedEvents[index].kind = .redCard
+                orderedEvents[index].description = "Second Yellow Card — " + (event.description ?? "Yellow Card")
+            } else {
+                bookedPlayers.insert(playerKey)
+            }
+        }
 
         return FootballLiveMatchDetail(
             id: "espn:\(eventID)", providerID: ESPNFootballProvider.providerID, providerEventID: eventID,
