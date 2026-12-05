@@ -1408,6 +1408,7 @@ private struct FootballMatchScoreHero: View {
     var onOpenStandings: (() -> Void)? = nil
     /// 队徽/队名点击 → 球队页。
     var onOpenTeam: ((FootballLiveTeam) -> Void)? = nil
+    @State private var displayNow = Date()
 
     init(
         match: FootballLiveMatch,
@@ -1439,7 +1440,7 @@ private struct FootballMatchScoreHero: View {
     private var onSurfaceFaint: Color { isLightSurface ? .secondary.opacity(0.75) : .white.opacity(0.62) }
 
     /// 展示态：开球已过但接口仍是“未开始”时按进行中展示，与首页分组/计数保持同一判定。
-    private var displayState: FootballLiveMatchState { match.displayState() }
+    private var displayState: FootballLiveMatchState { match.displayState(now: displayNow) }
 
     private var isLive: Bool {
         [.live, .halftime, .extraTime, .penalties].contains(displayState)
@@ -1568,7 +1569,7 @@ private struct FootballMatchScoreHero: View {
                             .minimumScaleFactor(0.8)
                             .lineLimit(1)
                     }
-                    if let clock = footballLiveClockText(match) {
+                    if let clock = footballLiveClockText(match, now: displayNow) {
                         Text(clock)
                             .font(.caption.weight(.semibold).monospacedDigit())
                             .foregroundStyle(isLive ? Color.red : onSurfaceSecondary)
@@ -1649,6 +1650,16 @@ private struct FootballMatchScoreHero: View {
             y: isFullBleed ? 0 : 8
         )
         .accessibilityIdentifier(accessibilityID)
+        .task {
+            while !Task.isCancelled {
+                displayNow = Date()
+                do {
+                    try await Task.sleep(nanoseconds: 10_000_000_000)
+                } catch {
+                    break
+                }
+            }
+        }
     }
 
     private func team(_ team: FootballLiveTeam) -> some View {

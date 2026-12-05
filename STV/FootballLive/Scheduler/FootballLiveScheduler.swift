@@ -151,9 +151,9 @@ final class FootballLiveScheduler {
                 // 开球前 10s 以内时至少再睡 10s，保证醒来时 ESPN 已开出状态而非恰好踩在开球秒。
                 cap = min(cap, max(10, kickoff.timeIntervalSince(now) + 10))
             } else {
-                // 刚过开球、展示态尚未切到进行中的窗口（开球后 30 秒）：
+                // 刚过开球、展示态尚未切到进行中的窗口（开球后 10 秒）：
                 // 在切换点醒来一次，配合单场接口把“未开始”卡片尽快纠正。
-                let untilDisplayLive = kickoff.addingTimeInterval(30).timeIntervalSince(now) + 5
+                let untilDisplayLive = kickoff.addingTimeInterval(10).timeIntervalSince(now) + 5
                 if untilDisplayLive > 0 {
                     cap = min(cap, max(10, untilDisplayLive))
                 }

@@ -112,7 +112,7 @@ extension FootballLiveMatch {
     func displayState(now: Date = Date()) -> FootballLiveMatchState {
         guard state == .scheduled, let kickoff = kickoffAt else { return state }
         let elapsed = now.timeIntervalSince(kickoff)
-        guard elapsed >= 30, elapsed <= 4 * 3600 else { return state }
+        guard elapsed >= 10, elapsed <= 4 * 3600 else { return state }
         return .live
     }
 
@@ -121,7 +121,7 @@ extension FootballLiveMatch {
     func isAwaitingUpstreamConfirmation(now: Date = Date()) -> Bool {
         guard state == .scheduled, let kickoff = kickoffAt else { return false }
         let elapsed = now.timeIntervalSince(kickoff)
-        return elapsed >= 30 && elapsed <= 4 * 3600
+        return elapsed >= 10 && elapsed <= 4 * 3600
     }
 
     /// Locally interpolate the match clock between ESPN polls so it advances smoothly
@@ -133,6 +133,7 @@ extension FootballLiveMatch {
         }
         guard let elapsed = elapsedSeconds else { return displayClock }
         if displayClock?.contains("+") == true { return displayClock }
+        guard let periodNumber else { return displayClock }
         let advanced = elapsed + Int(max(0, now.timeIntervalSince(receivedAt)))
         let minutes = advanced / 60
         let cap: Int

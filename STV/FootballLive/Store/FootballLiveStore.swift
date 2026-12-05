@@ -346,16 +346,17 @@ final class FootballLiveStore: ObservableObject {
         let candidates = matches.filter { match in
             if let selectedSlugs, !selectedSlugs.contains(match.leagueSlug ?? "") { return false }
             let isDisplayedLive = liveStates.contains(match.displayState(now: now))
-            // Manual pull should also correct a fixture whose kickoff has passed even
-            // before the 30s display grace elapses.
-            let isManualKickoffWindow: Bool
-            if force, match.state == .scheduled, let kickoff = match.kickoffAt {
+            // Kickoff-window fixtures must enter the correction queue even before the
+            // 10s display grace elapses, so the first post-kickoff request is not delayed
+            // until the card visually flips to live.
+            let isKickoffWindow: Bool
+            if match.state == .scheduled, let kickoff = match.kickoffAt {
                 let elapsed = now.timeIntervalSince(kickoff)
-                isManualKickoffWindow = elapsed >= 0 && elapsed <= 4 * 3600
+                isKickoffWindow = elapsed >= -10 && elapsed <= 4 * 3600
             } else {
-                isManualKickoffWindow = false
+                isKickoffWindow = false
             }
-            guard isDisplayedLive || isManualKickoffWindow else { return false }
+            guard isDisplayedLive || isKickoffWindow else { return false }
             return force || now.timeIntervalSince(lastLiveSnapshotAttemptAt[match.id] ?? .distantPast) >= cooldown
         }.sorted {
             (lastLiveSnapshotAttemptAt[$0.id] ?? .distantPast) <
@@ -635,7 +636,9 @@ final class FootballLiveStore: ObservableObject {
 
     static func cacheTTL(for matches: [FootballLiveMatch]) -> TimeInterval {
         if matches.contains(where: { [.live, .halftime, .extraTime, .penalties].contains($0.state) }) { return 15 }
-        if matches.contains(where: { $0.state == .scheduled }) { return 180 }
-        return 900
+        if matches.contains(where: { [.scheduled, .suspended, .unknown].contains($0.state) }) { return 180 }
+        // Finished-only days are immutable for practical purposes. Keep them available
+        // across app restarts for the 7-day cache retention window.
+        return 7 * 24 * 60 * 60
     }
 }
