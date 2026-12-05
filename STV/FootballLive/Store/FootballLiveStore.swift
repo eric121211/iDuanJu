@@ -88,7 +88,7 @@ final class FootballLiveStore: ObservableObject {
         var savedAt: Date
     }
     private var memorySnapshots: [String: MemorySnapshot] = [:]
-    /// 含未开始比赛的日期可直接复用内存快照的时长；超过后仅在切换时补一次请求。
+    /// 当天静态赛程内存快照的有效期，与动态比分/状态的单场刷新相互独立。
     private static let memorySnapshotFreshness: TimeInterval = 7 * 24 * 60 * 60
 
     init(service: ESPNFootballService = ESPNFootballService(), cache: FootballLiveCache = FootballLiveCache()) {
@@ -378,6 +378,8 @@ final class FootballLiveStore: ObservableObject {
             let isDisplayedLive = liveStates.contains(match.displayState(now: now))
                 || match.isLiveWindow(now: now)
                 || match.isKickoffDelayed
+                || match.state == .suspended
+                || match.state == .unknown
             // Kickoff-window fixtures must enter the correction queue even before the
             // 10s display grace elapses, so the first post-kickoff request is not delayed
             // until the card visually flips to live.
