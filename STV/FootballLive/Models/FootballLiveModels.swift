@@ -129,7 +129,7 @@ extension FootballLiveMatch {
     func isLiveWindow(now: Date = Date()) -> Bool {
         let current = displayState(now: now)
         if [.live, .halftime, .extraTime, .penalties].contains(current) { return true }
-        guard current == .suspended, let kickoff else { return false }
+        guard current == .suspended, let kickoff = kickoffAt else { return false }
         let elapsed = now.timeIntervalSince(kickoff)
         return elapsed >= 0 && elapsed <= 4 * 3600
     }
