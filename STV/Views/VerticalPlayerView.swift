@@ -481,6 +481,7 @@ struct PlayerScreen: View {
         }
         .onDisappear {
             cancelHorizontalSeek()
+            UIApplication.shared.isIdleTimerDisabled = false
             MusicPlayerEngine.shared.leaveImmersive("video")
             StatusBarGate.shared.setHidden(false)
             co.teardown()
