@@ -1679,7 +1679,7 @@ private struct FootballMatchScoreHero: View {
                         LinearGradient(colors: [STVTheme.bg, STVTheme.surface], startPoint: .top, endPoint: .bottom)
                         if isLive {
                             LinearGradient(
-                                colors: [Color.red.opacity(liveBackgroundBreath ? 0.12 : 0.04), .clear],
+                                colors: [Color.red.opacity(0.08), .clear],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
@@ -2227,7 +2227,7 @@ struct FootballMatchDetailView: View {
                     LinearGradient(colors: [STVTheme.bg, STVTheme.surface], startPoint: .top, endPoint: .bottom)
                     if isLiveMatch {
                         LinearGradient(
-                            colors: [Color.red.opacity(0.08), .clear],
+                            colors: [Color.red.opacity(liveBackgroundBreath ? 0.12 : 0.04), .clear],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
