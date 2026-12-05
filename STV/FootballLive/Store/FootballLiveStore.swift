@@ -89,7 +89,7 @@ final class FootballLiveStore: ObservableObject {
     }
     private var memorySnapshots: [String: MemorySnapshot] = [:]
     /// 含未开始比赛的日期可直接复用内存快照的时长；超过后仅在切换时补一次请求。
-    private static let memorySnapshotFreshness: TimeInterval = 60
+    private static let memorySnapshotFreshness: TimeInterval = 7 * 24 * 60 * 60
 
     init(service: ESPNFootballService = ESPNFootballService(), cache: FootballLiveCache = FootballLiveCache()) {
         self.service = service
@@ -589,16 +589,9 @@ final class FootballLiveStore: ObservableObject {
         return current.displayState() == current.state
     }
 
-    /// 判断某个日期能否直接用内存快照展示而不发起请求。
-    /// 直播中的比分与进行时间必须继续刷新；含未开始比赛的日期在有效期内直接复用。
+    /// 静态赛程快照在 7 天有效期内直接复用；动态比分/状态由单场快照通道独立刷新。
     private static func canServeFromMemory(_ snapshot: MemorySnapshot) -> Bool {
-        let liveStates: [FootballLiveMatchState] = [.live, .halftime, .extraTime, .penalties]
-        if snapshot.matches.contains(where: { liveStates.contains($0.state) }) { return false }
-        let canChange = snapshot.matches.contains {
-            $0.state == .scheduled || $0.state == .suspended || $0.state == .unknown
-        }
-        if !canChange { return true }
-        return Date().timeIntervalSince(snapshot.savedAt) < memorySnapshotFreshness
+        Date().timeIntervalSince(snapshot.savedAt) < memorySnapshotFreshness
     }
 
     static func matches(onLocalDate date: Date, from matches: [FootballLiveMatch], calendar: Calendar = .current) -> [FootballLiveMatch] {
@@ -678,11 +671,8 @@ final class FootballLiveStore: ObservableObject {
         return formatter.string(from: date)
     }
 
+    /// 静态赛程缓存统一保留 7 天；动态状态由单场刷新独立更新，不再缩短赛程缓存 TTL。
     static func cacheTTL(for matches: [FootballLiveMatch]) -> TimeInterval {
-        if matches.contains(where: { [.live, .halftime, .extraTime, .penalties].contains($0.state) }) { return 15 }
-        if matches.contains(where: { [.scheduled, .suspended, .unknown].contains($0.state) }) { return 180 }
-        // Finished-only days are immutable for practical purposes. Keep them available
-        // across app restarts for the 7-day cache retention window.
-        return 7 * 24 * 60 * 60
+        7 * 24 * 60 * 60
     }
 }
