@@ -1541,7 +1541,7 @@ private struct FootballMatchScoreHero: View {
 
     private var statusName: String {
         if match.isKickoffDelayed { return "延迟开球" }
-        switch displayState {
+        return switch displayState {
         case .scheduled: "未开始"
         case .live: "进行中"
         case .halftime: "中场休息"
