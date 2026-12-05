@@ -322,7 +322,7 @@ struct FootballLiveHomeView: View {
     }
 
     private var visibleMatches: [FootballLiveMatch] {
-        leagueMatches.filter { selectedMatchFilter.includes($0.displayState(now: displayNow)) }.sorted {
+        leagueMatches.filter { selectedMatchFilter.includes($0, now: displayNow) }.sorted {
             let liveA = [.live, .halftime, .extraTime, .penalties].contains($0.displayState(now: displayNow))
             let liveB = [.live, .halftime, .extraTime, .penalties].contains($1.displayState(now: displayNow))
             if liveA != liveB { return liveA }
@@ -336,7 +336,7 @@ struct FootballLiveHomeView: View {
     }
 
     private var liveMatches: [FootballLiveMatch] {
-        visibleMatches.filter { [.live, .halftime, .extraTime, .penalties].contains($0.displayState(now: displayNow)) }
+        visibleMatches.filter { $0.isLiveWindow(now: displayNow) }
     }
 
     private var upcomingMatches: [FootballLiveMatch] {
@@ -349,7 +349,8 @@ struct FootballLiveHomeView: View {
 
     private var otherMatches: [FootballLiveMatch] {
         visibleMatches.filter {
-            ![.live, .halftime, .extraTime, .penalties, .scheduled, .finished].contains($0.displayState(now: displayNow))
+            let state = $0.displayState(now: displayNow)
+            return ![.scheduled, .finished].contains(state) && !$0.isLiveWindow(now: displayNow)
         }
     }
 
@@ -496,7 +497,7 @@ struct FootballLiveHomeView: View {
                                 HStack(spacing: 8) {
                                     matchFilterChip(.all, count: leagueMatches.count)
                                     matchFilterChip(.live, count: leagueMatches.filter {
-                                        [.live, .halftime, .extraTime, .penalties].contains($0.displayState(now: displayNow))
+                                        $0.isLiveWindow(now: displayNow)
                                     }.count)
                                     matchFilterChip(.upcoming, count: leagueMatches.filter { $0.displayState(now: displayNow) == .scheduled }.count)
                                     matchFilterChip(.finished, count: leagueMatches.filter { $0.displayState(now: displayNow) == .finished }.count)
@@ -1125,12 +1126,12 @@ private enum FootballMatchListFilter: String, CaseIterable {
         }
     }
 
-    func includes(_ state: FootballLiveMatchState) -> Bool {
+    func includes(_ match: FootballLiveMatch, now: Date) -> Bool {
         switch self {
-        case .all: true
-        case .live: [.live, .halftime, .extraTime, .penalties].contains(state)
-        case .upcoming: state == .scheduled
-        case .finished: state == .finished
+        case .all: return true
+        case .live: return match.isLiveWindow(now: now)
+        case .upcoming: return match.displayState(now: now) == .scheduled
+        case .finished: return match.displayState(now: now) == .finished
         }
     }
 }

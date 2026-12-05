@@ -109,6 +109,9 @@ final class FootballLiveScheduler {
         if states.contains(where: { [.extraTime, .penalties].contains($0) }) { return 10 }
         if states.contains(.live) { return 20 }
         if states.contains(.halftime) { return 45 }
+        // Delayed/suspended fixtures past kickoff stay in the live window and must keep
+        // polling so they can flip back to live or finish without waiting 10 minutes.
+        if matches.contains(where: { $0.isLiveWindow(now: now) }) { return 20 }
         if states.contains(.scheduled) { return 180 }
         return 600
     }
@@ -133,6 +136,7 @@ final class FootballLiveScheduler {
         guard !matches.isEmpty else { return true }
         return matches.contains {
             [.live, .halftime, .extraTime, .penalties, .scheduled, .suspended, .unknown].contains($0.state)
+                || $0.isLiveWindow()
         }
     }
 
