@@ -366,7 +366,8 @@ enum ESPNFootballDetailMapper {
             }
 
             return FootballLiveEvent(
-                id: play.id ?? "\(eventID)-event-\(index)", kind: kind, description: description,
+                id: play.id ?? "\(eventID)-event-\(index)", kind: kind,
+                description: isExplicitSecondYellow ? "Second Yellow Card — " + description : description,
                 elapsedSeconds: play.clock?.value.map { Int($0) } ?? elapsedSeconds(from: play.clock?.displayValue), displayClock: play.clock?.displayValue,
                 teamID: play.team?.id,
                 playerNames: {
