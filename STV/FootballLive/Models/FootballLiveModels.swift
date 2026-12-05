@@ -116,15 +116,28 @@ extension FootballLiveMatch {
         return .live
     }
 
-    /// A match that belongs in the live window, including a delayed or suspended fixture
-    /// whose kickoff time has passed. This keeps such matches visible under "进行中"
-    /// instead of moving them to "其他赛事" the moment ESPN reports STATUS_DELAYED.
+    /// ESPN STATUS_DELAYED before kickoff: the fixture has not started, so it belongs
+    /// with upcoming matches rather than the live section.
+    var isKickoffDelayed: Bool {
+        state == .postponed
+            && (rawStatus?.uppercased().contains("DELAY") ?? false)
+            && (periodNumber ?? 0) == 0
+    }
+
+    /// A match that belongs in the live window. A mid-match delay/suspension stays live;
+    /// a pre-kickoff delay does not.
     func isLiveWindow(now: Date = Date()) -> Bool {
         let current = displayState(now: now)
         if [.live, .halftime, .extraTime, .penalties].contains(current) { return true }
-        guard [.suspended, .postponed].contains(current), let kickoff else { return false }
+        guard current == .suspended, let kickoff else { return false }
         let elapsed = now.timeIntervalSince(kickoff)
         return elapsed >= 0 && elapsed <= 4 * 3600
+    }
+
+    /// Scheduled fixtures plus a delayed kickoff that has not started yet.
+    func isUpcomingWindow(now: Date = Date()) -> Bool {
+        let current = displayState(now: now)
+        return current == .scheduled || (current == .postponed && isKickoffDelayed)
     }
 
     /// ESPN still reports scheduled after the local kickoff grace window.

@@ -377,6 +377,7 @@ final class FootballLiveStore: ObservableObject {
             if let selectedSlugs, !selectedSlugs.contains(match.leagueSlug ?? "") { return false }
             let isDisplayedLive = liveStates.contains(match.displayState(now: now))
                 || match.isLiveWindow(now: now)
+                || match.isKickoffDelayed
             // Kickoff-window fixtures must enter the correction queue even before the
             // 10s display grace elapses, so the first post-kickoff request is not delayed
             // until the card visually flips to live.

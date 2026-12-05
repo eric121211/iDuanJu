@@ -73,13 +73,15 @@ final class FootballLiveScheduler {
                 } catch { break }
                 guard !Task.isCancelled, self?.isVisible == true, self?.isForeground == true else { break }
                 let tickNow = Date()
-                let hasDisplayedLive = store.matches.contains {
+                let hasActiveMatch = store.matches.contains {
                     [.live, .halftime, .extraTime, .penalties].contains($0.displayState(now: tickNow))
+                        || $0.isLiveWindow(now: tickNow)
+                        || $0.isKickoffDelayed
                 }
                 // While live, single-event snapshots carry the fast updates. Re-downloading
                 // the full day every 20s wastes the shared ESPN budget, so keep a 60s
                 // scoreboard backstop for discovery/completeness.
-                if !hasDisplayedLive || tickNow.timeIntervalSince(lastFullScoreboardAt) >= 60 {
+                if !hasActiveMatch || tickNow.timeIntervalSince(lastFullScoreboardAt) >= 60 {
                     await store.load(leagueSlugs: slugs, date: selectedDate, forceRefresh: true)
                     lastFullScoreboardAt = Date()
                 }
@@ -112,6 +114,9 @@ final class FootballLiveScheduler {
         // Delayed/suspended fixtures past kickoff stay in the live window and must keep
         // polling so they can flip back to live or finish without waiting 10 minutes.
         if matches.contains(where: { $0.isLiveWindow(now: now) }) { return 20 }
+        // A delayed kickoff is displayed under upcoming, but it still needs frequent
+        // polling to leave "延迟开球" as soon as ESPN starts the match.
+        if matches.contains(where: { $0.isKickoffDelayed }) { return 30 }
         if states.contains(.scheduled) { return 180 }
         return 600
     }
@@ -137,6 +142,7 @@ final class FootballLiveScheduler {
         return matches.contains {
             [.live, .halftime, .extraTime, .penalties, .scheduled, .suspended, .unknown].contains($0.state)
                 || $0.isLiveWindow()
+                || $0.isKickoffDelayed
         }
     }
 

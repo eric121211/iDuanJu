@@ -340,7 +340,7 @@ struct FootballLiveHomeView: View {
     }
 
     private var upcomingMatches: [FootballLiveMatch] {
-        visibleMatches.filter { $0.displayState(now: displayNow) == .scheduled }
+        visibleMatches.filter { $0.isUpcomingWindow(now: displayNow) }
     }
 
     private var finishedMatches: [FootballLiveMatch] {
@@ -350,7 +350,9 @@ struct FootballLiveHomeView: View {
     private var otherMatches: [FootballLiveMatch] {
         visibleMatches.filter {
             let state = $0.displayState(now: displayNow)
-            return ![.scheduled, .finished].contains(state) && !$0.isLiveWindow(now: displayNow)
+            return ![.scheduled, .finished].contains(state)
+                && !$0.isLiveWindow(now: displayNow)
+                && !$0.isUpcomingWindow(now: displayNow)
         }
     }
 
@@ -499,7 +501,7 @@ struct FootballLiveHomeView: View {
                                     matchFilterChip(.live, count: leagueMatches.filter {
                                         $0.isLiveWindow(now: displayNow)
                                     }.count)
-                                    matchFilterChip(.upcoming, count: leagueMatches.filter { $0.displayState(now: displayNow) == .scheduled }.count)
+                                    matchFilterChip(.upcoming, count: leagueMatches.filter { $0.isUpcomingWindow(now: displayNow) }.count)
                                     matchFilterChip(.finished, count: leagueMatches.filter { $0.displayState(now: displayNow) == .finished }.count)
                                 }
                             }
@@ -1130,7 +1132,7 @@ private enum FootballMatchListFilter: String, CaseIterable {
         switch self {
         case .all: return true
         case .live: return match.isLiveWindow(now: now)
-        case .upcoming: return match.displayState(now: now) == .scheduled
+        case .upcoming: return match.isUpcomingWindow(now: now)
         case .finished: return match.displayState(now: now) == .finished
         }
     }
@@ -1372,6 +1374,7 @@ struct FootballMatchCard: View {
 
     private func statusText(_ match: FootballLiveMatch) -> String {
         if isAwaitingData { return "等待数据" }
+        if match.isKickoffDelayed { return "延迟开球" }
         return switch displayState {
         case .scheduled: "未开始"
         case .live: match.interpolatedClock(now: now) ?? "进行中"
@@ -1537,6 +1540,7 @@ private struct FootballMatchScoreHero: View {
     }
 
     private var statusName: String {
+        if match.isKickoffDelayed { return "延迟开球" }
         switch displayState {
         case .scheduled: "未开始"
         case .live: "进行中"
