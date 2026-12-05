@@ -3457,7 +3457,7 @@ struct FootballMatchDetailView: View {
             $0.kind != .redCard && $0.kind != .penalty
         }
         // 普通黄牌/换人等仅用于补足首屏；若关键事件已超过 4 条，则全部关键事件仍完整显示。
-        let selectedEvents = keyEvents + supportingEvents.prefix(max(0, 4 - keyEvents.count))
+        let selectedEvents = keyEvents + Array(supportingEvents.prefix(max(0, 4 - keyEvents.count)))
         // 关键事件与补充事件合并后按比赛时间排序，时间缺失时维持原始相对顺序。
         let events = selectedEvents.enumerated().sorted { lhs, rhs in
             let left = lhs.element.elapsedSeconds
@@ -3466,7 +3466,7 @@ struct FootballMatchDetailView: View {
             if left != nil, right == nil { return true }
             if left == nil, right != nil { return false }
             return lhs.offset < rhs.offset
-        }.map(\\.element)
+        }.map(\.element)
 
         let hasLineup = !detail.players.isEmpty || detail.teamStatistics.contains {
             !($0.formation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
