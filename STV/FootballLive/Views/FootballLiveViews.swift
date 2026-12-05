@@ -3618,7 +3618,7 @@ struct FootballMatchDetailView: View {
     ) -> some View {
         VStack(alignment: alignment, spacing: 5) {
             HStack(spacing: 5) {
-                Text(eventFallback(event.kind))
+                Text(isSecondYellowRedCard(event) ? "两黄变一红" : eventFallback(event.kind))
                     .font(.caption.weight(.bold))
                     .foregroundStyle(eventColor(event.kind))
                 if let teamID = event.teamID {
@@ -3659,6 +3659,9 @@ struct FootballMatchDetailView: View {
             if names.count >= 2 { return ["进球 \(names[0])", "助攻 \(names[1])"] }
             return names.isEmpty ? subtitleFallback : ["进球 \(names[0])"]
         case .ownGoal, .yellowCard, .redCard:
+            if isSecondYellowRedCard(event) {
+                return ["第二张黄牌，罚下"] + (names.isEmpty ? [] : [names.joined(separator: " · ")])
+            }
             return names.isEmpty ? subtitleFallback : [names.joined(separator: " · ")]
         case .substitution:
             if let pair = substitutionNames(event) {
@@ -3727,6 +3730,14 @@ struct FootballMatchDetailView: View {
         case "right-footed shot": return "右脚射门"
         default: return detail
         }
+    }
+
+    private func isSecondYellowRedCard(_ event: FootballLiveEvent) -> Bool {
+        guard event.kind == .redCard, let description = event.description else { return false }
+        let normalized = description.lowercased()
+        return normalized.contains("second yellow") ||
+            normalized.contains("second booking") ||
+            normalized.contains("second caution")
     }
 
     private func eventColor(_ kind: FootballLiveEventKind) -> Color {
