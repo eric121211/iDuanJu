@@ -3444,7 +3444,30 @@ struct FootballMatchDetailView: View {
     }
 
     private func overviewSection(_ detail: FootballLiveMatchDetail) -> some View {
-        let events = Array(detail.events.filter { $0.kind != .other }.prefix(4))
+        let allEvents = detail.events.filter { $0.kind != .other }
+
+        // 概览必须完整保留决定比赛结果/人数的关键事件，不能被普通事件数量上限截断。
+        // 点球事件同时覆盖命中与未命中；进球、乌龙球、红牌（含两黄变一红）全部优先。
+        let keyEvents = allEvents.filter {
+            $0.kind == .goal || $0.kind == .ownGoal ||
+            $0.kind == .redCard || $0.kind == .penalty
+        }
+        let supportingEvents = allEvents.filter {
+            $0.kind != .goal && $0.kind != .ownGoal &&
+            $0.kind != .redCard && $0.kind != .penalty
+        }
+        // 普通黄牌/换人等仅用于补足首屏；若关键事件已超过 4 条，则全部关键事件仍完整显示。
+        let selectedEvents = keyEvents + supportingEvents.prefix(max(0, 4 - keyEvents.count))
+        // 关键事件与补充事件合并后按比赛时间排序，时间缺失时维持原始相对顺序。
+        let events = selectedEvents.enumerated().sorted { lhs, rhs in
+            let left = lhs.element.elapsedSeconds
+            let right = rhs.element.elapsedSeconds
+            if let left, let right, left != right { return left < right }
+            if left != nil, right == nil { return true }
+            if left == nil, right != nil { return false }
+            return lhs.offset < rhs.offset
+        }.map(\\.element)
+
         let hasLineup = !detail.players.isEmpty || detail.teamStatistics.contains {
             !($0.formation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         }
