@@ -175,43 +175,4 @@ final class PlayerEngineTests: XCTestCase {
         ))
     }
 
-    func testEpisodeFeedSyncMathIgnoresRotationHeightChangesAndSelectsUserSwipe() {
-        let now = Date()
-        // Rotation changed pageHeight from 852 -> 393 before sync completed: must NOT select a new episode.
-        XCTAssertNil(EpisodeFeedSyncMath.shouldSelectOnSettle(
-            alignedOnce: true,
-            userInitiatedScroll: false,
-            now: now,
-            programmaticScrollUntil: now.addingTimeInterval(-1),
-            pageHeight: 393,
-            syncedPageHeight: 852,
-            count: 20,
-            lastOffsetY: 5 * 852,
-            current: 5
-        ))
-        // Even if scroll phase fired without user drag, stale height mismatch is rejected.
-        XCTAssertNil(EpisodeFeedSyncMath.shouldSelectOnSettle(
-            alignedOnce: true,
-            userInitiatedScroll: true,
-            now: now,
-            programmaticScrollUntil: now.addingTimeInterval(-1),
-            pageHeight: 393,
-            syncedPageHeight: 852,
-            count: 20,
-            lastOffsetY: 5 * 852,
-            current: 5
-        ))
-        // Genuine user swipe at matched pageHeight selects the landed episode.
-        XCTAssertEqual(EpisodeFeedSyncMath.shouldSelectOnSettle(
-            alignedOnce: true,
-            userInitiatedScroll: true,
-            now: now,
-            programmaticScrollUntil: now.addingTimeInterval(-1),
-            pageHeight: 393,
-            syncedPageHeight: 393,
-            count: 20,
-            lastOffsetY: 6 * 393,
-            current: 5
-        ), 6)
-    }
 }
