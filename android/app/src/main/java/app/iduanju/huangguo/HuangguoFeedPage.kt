@@ -37,7 +37,7 @@ object CoverDecryptInterceptor : Interceptor {
         val orig = chain.request()
         val req = orig.newBuilder().apply {
             if (orig.header("User-Agent").isNullOrEmpty()) header("User-Agent", BROWSER_UA)
-            if (orig.header("Accept").isNullOrEmpty()) header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+            if (orig.header("Accept").isNullOrEmpty()) header("Accept", app.iduanju.data.CoverImageFormat.accept())
         }.build()
         val r = chain.proceed(req)
         val kind = CoverCrypto.kind(req.url.toString())

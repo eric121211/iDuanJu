@@ -208,9 +208,6 @@ enum FootballLivePluginBridge {
         guard let newEpisode else {
             throw ProviderError.upstream("重新匹配后未找到原线路，请换其他线路")
         }
-        if let line = fresh.detail.lines.first(where: { $0.episodes.contains(where: { $0.id == newEpisode.id }) }) {
-            FootballLiveLineStatusStore.shared.set(.available, eventID: match.providerEventID, lineID: line.name)
-        }
         return try await FootballLiveJSProvider.resolve(fresh.series, episode: newEpisode, pluginID: pluginID)
     }
 

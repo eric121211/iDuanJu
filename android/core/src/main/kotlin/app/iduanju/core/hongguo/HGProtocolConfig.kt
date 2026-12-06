@@ -41,19 +41,19 @@ data class HGProtocolConfig(
         private val UUID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
         val builtin = HGProtocolConfig(
-            configVersion = 3,
+            configVersion = 4,
             field21 = 369,
             appQuery = listOf(
-                "aid" to "8662", "app_name" to "novelread", "version_code" to "74532", "version_name" to "7.4.5.32",
-                "update_version_code" to "74532", "manifest_version_code" to "74532", "os" to "android", "ssmix" to "a",
+                "aid" to "8662", "app_name" to "novelread", "version_code" to "74732", "version_name" to "7.4.7.32",
+                "update_version_code" to "74732", "manifest_version_code" to "74732", "os" to "android", "ssmix" to "a",
                 "channel" to "update_64", "device_platform" to "android", "device_type" to "25053RT47C",
                 "device_brand" to "Redmi", "os_version" to "16", "os_api" to "36", "ac" to "wifi", "language" to "zh",
                 "host_abi" to "arm64-v8a",
             ),
-            preloadHosts = listOf("api5-normal-sinfonlinea.fqnovel.com", "api5-normal-sinfonlineb.fqnovel.com", "reading.snssdk.com"),
+            preloadHosts = listOf("reading.snssdk.com", "api5-normal-sinfonlinea.fqnovel.com", "api5-normal-sinfonlineb.fqnovel.com"),
             preloadPath = "/novel/player/multi_video_model/preload/v1",
             preloadDrScene = "preload",
-            preloadDeviceLevel = 2,
+            preloadDeviceLevel = 4,
             tabHosts = listOf("api5-normal-sinfonlineb.fqnovel.com", "api5-normal-hl.fqnovel.com", "api5-normal-lf.fqnovel.com"),
             tabPath = "/reading/bookapi/video_tab/multi_video_model/v1/",
             tabDeviceLevel = 1,
@@ -140,16 +140,33 @@ object HGProtocol {
     /** Blocking. Keeps the highest valid `configVersion`; never downgrades below the built-in one. */
     fun refresh(http: OkHttpClient, dir: File): Boolean {
         val client = http.newBuilder().callTimeout(6, TimeUnit.SECONDS).build()
+        val failures = mutableListOf<String>()
         for (u in URLS) {
             val text = try {
-                client.newCall(Request.Builder().url(u).header("Cache-Control", "no-cache").build()).execute().use { if (it.isSuccessful) it.body?.string() else null }
-            } catch (_: Exception) { null } ?: continue
-            val cfg = HGProtocolConfig.parse(text) ?: continue
+                client.newCall(Request.Builder().url(u).header("Cache-Control", "no-cache").build()).execute().use {
+                    if (it.isSuccessful) {
+                        it.body?.string().also { body -> if (body == null) failures += "空响应" }
+                    } else {
+                        failures += "HTTP ${it.code}"
+                        null
+                    }
+                }
+            } catch (e: Exception) {
+                failures += e.hgTlsFailure()?.description ?: "下载请求失败"
+                null
+            } ?: continue
+            val cfg = HGProtocolConfig.parse(text)
+            if (cfg == null) {
+                failures += "配置无效"
+                continue
+            }
             if (cfg.configVersion < current.configVersion) return false
             current = cfg
             try { dir.mkdirs(); File(dir, FILE).writeText(text) } catch (_: Exception) {}
             return true
         }
+        // Refresh is independent of foreground requests; never replace their failure with this one.
+        System.err.println("[HG] 协议配置下载未更新：${failures.distinct().joinToString("；")}")
         return false
     }
 

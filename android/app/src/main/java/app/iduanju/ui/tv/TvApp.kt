@@ -2,20 +2,41 @@ package app.iduanju.ui.tv
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import app.iduanju.ui.components.LocalReduceMotion
+import app.iduanju.ui.components.rememberSystemReduceMotion
 import app.iduanju.ui.tv.components.LocalTvOverlayHost
 import app.iduanju.ui.tv.components.TvOverlayHost
 import app.iduanju.ui.tv.components.TvOverlayLayer
@@ -38,7 +59,7 @@ private const val EXIT_HINT = "再按一次返回键退出"
  * 电视端根组合：侧栏 + 独立 NavHost + 弹层宿主 + 轻提示；根节点的预览按键按原型 app.js 的顺序分发。
  */
 @Composable
-fun TvApp(activity: ComponentActivity) {
+fun TvApp(activity: TvActivity) {
     val registry = remember { TvFocusRegistry() }
     val hooks = remember { TvKeyHooks() }
     val overlays = remember { TvOverlayHost(registry) }
@@ -55,9 +76,12 @@ fun TvApp(activity: ComponentActivity) {
             else -> backAtTabRoot(registry, nav, tab.current, exit)
         }
     }
-    BackHandler { back() }
+    SideEffect { activity.onBackKey = { dispatcher.preview(it, back) } }
+    DisposableEffect(activity) { onDispose { activity.onBackKey = null } }
     LaunchedEffect(tab.route) { exit.reset() }
     TvAppShell(TvAppModel(registry, hooks, overlays, toast, nav, tab.current, tab.isAtRoot, dispatcher, back))
+    // 在 NavHost 之后注册，系统返回也先处理弹层和当前页。
+    BackHandler(onBack = back)
 }
 
 private class TabState(val route: String, val current: String, val isAtRoot: Boolean)
@@ -68,8 +92,9 @@ private fun rememberTabState(nav: NavHostController): TabState {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: TvRoutes.HOME
     val isAtRoot = route in TvRoutes.TABS
-    val current = if (isAtRoot) route else TvMemoryHolder.lastTab
-    if (isAtRoot) TvMemoryHolder.lastTab = route
+    var lastTab by rememberSaveable { mutableStateOf(TvRoutes.HOME) }
+    val current = if (isAtRoot) route else lastTab
+    SideEffect { if (isAtRoot) lastTab = route }
     return remember(route, current) { TabState(route, current, isAtRoot) }
 }
 
@@ -82,15 +107,45 @@ private class TvAppModel(
 
 @Composable
 private fun TvAppShell(m: TvAppModel) {
+    val ctx = LocalContext.current
+    val showTouchExitPill = remember(ctx) { TvModePrefs.isTouchNonTvDevice(ctx) }
     CompositionLocalProvider(
         LocalTvRegistry provides m.registry, LocalTvHooks provides m.hooks,
         LocalTvOverlayHost provides m.overlays, LocalTvToast provides m.toast,
         LocalTvAtTabRoot provides m.isAtTabRoot,
+        LocalReduceMotion provides rememberSystemReduceMotion(),
     ) {
         Box(Modifier.fillMaxSize().onPreviewKeyEvent { m.dispatcher.preview(it) { m.back() } }) {
             TvAppBody(m)
             if (m.isAtTabRoot) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) { TvKeyHint() }
-            if (m.overlays.isShowing) TvOverlayLayer(m.overlays)
+            if (showTouchExitPill) {
+                Row(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 12.dp, end = 16.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xD916161C))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
+                        .clickable { TvModePrefs.switchToMobileUi(ctx) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    app.iduanju.ui.tv.components.TvIconView(
+                        app.iduanju.ui.tv.components.TvIcon.Close,
+                        tint = app.iduanju.ui.theme.IdjThemeColors.accent,
+                        size = 13.dp,
+                    )
+                    Text(
+                        "返回手机版",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            TvOverlayLayer(m.overlays)
             TvToastView(m.toast)
         }
     }
@@ -100,7 +155,7 @@ private fun TvAppShell(m: TvAppModel) {
 private fun TvAppBody(m: TvAppModel) {
     Row(Modifier.fillMaxSize()) {
         if (m.isAtTabRoot && m.registry.pageScope != null) {
-            TvRail(m.currentTab) { switchTab(m.nav, m.registry, it, focusContent = true) }
+            TvRail(m.currentTab) { switchTab(m.nav, m.registry, it) }
         }
         TvNavHost(m.nav, Modifier.weight(1f).fillMaxSize())
     }
@@ -109,22 +164,23 @@ private fun TvAppBody(m: TvAppModel) {
 /** Tab 根页面的返回：焦点不在侧栏 → 落到侧栏当前 Tab；不在首页 → 回首页并停在侧栏；否则再按一次退出。 */
 private fun backAtTabRoot(registry: TvFocusRegistry, nav: NavHostController, currentTab: String, exit: TvExitGuard) {
     if (registry.current?.catchAll !== RAIL_CATCH_ALL) {
-        registry.requestFocus(railKey(currentTab))
+        registry.returnFocusToRail(railKey(currentTab))
         return
     }
     if (currentTab != TvRoutes.HOME) {
-        switchTab(nav, registry, TvRoutes.HOME, focusContent = false)
+        switchTab(nav, registry, TvRoutes.HOME)
         return
     }
     exit.pressAgain()
 }
 
-/** 切换一级 Tab，保留各 Tab 的焦点与滚动位置；[focusContent] 为 false 时焦点停在侧栏的目标 Tab 上。 */
-fun switchTab(nav: NavHostController, registry: TvFocusRegistry, route: String, focusContent: Boolean) {
-    if (!focusContent) {
-        registry.skipInitialFocus = true
-        registry.pendingRailFocus = railKey(route)
-    }
+/** 切换一级 Tab，保留各 Tab 的记忆，焦点停在侧栏。 */
+private fun switchTab(nav: NavHostController, registry: TvFocusRegistry, route: String) {
+    val currentRoute = nav.currentDestination?.route ?: return
+    if (currentRoute == route || currentRoute !in TvRoutes.TABS) return
+    registry.pageScope?.isPageFocusRestoreCancelled = true
+    registry.skipInitialFocus = true
+    registry.pendingRailFocus = railKey(route)
     nav.navigate(route) {
         popUpTo(nav.graph.startDestinationId) { saveState = true }
         launchSingleTop = true
@@ -147,9 +203,4 @@ class TvExitGuard(private val activity: ComponentActivity, private val toast: Tv
         armedAt = now
         toast.show(EXIT_HINT)
     }
-}
-
-/** Activity 作用域：最近停留的一级 Tab，二级页返回后侧栏据此恢复当前项。 */
-object TvMemoryHolder {
-    var lastTab: String = TvRoutes.HOME
 }

@@ -96,6 +96,161 @@ class SyncMergeTest {
     }
 
     @Test
+    fun cloudWatchHistoryWithoutTimestampsPreservesCloudOrderAndLocalNewestRecord() {
+        val localNewest = WatchProgress(
+            seriesId = "com.iduanju.hongguo:900099",
+            title = "刚看的最新短剧",
+            cover = "https://img.example.com/newest.jpg",
+            episodeIndex = 2,
+            episodeNumber = 3,
+            seconds = 18.0,
+            duration = 60.0,
+            updatedAt = 1_765_000_500_000L,
+        )
+        val localPreviouslyWatched = WatchProgress(
+            seriesId = "com.iduanju.hongguo:800005",
+            title = "之前本机看过的第5部",
+            cover = "https://img.example.com/local5.jpg",
+            episodeIndex = 7,
+            episodeNumber = 8,
+            seconds = 42.0,
+            duration = 60.0,
+            updatedAt = 1_765_000_100_000L,
+        )
+
+        // Simulate 15 Hongguo PC web history items (`updatedAtMs = 0`) ordered newest (index 0) -> oldest (index 14)
+        val total = 15
+        val cloudItems = (0 until total).map { idx ->
+            val rawSid = "8000%02d".format(idx)
+            WatchProgress(
+                seriesId = "com.iduanju.hongguo:$rawSid",
+                title = "云端短剧#$idx",
+                cover = "https://img.example.com/c$idx.jpg",
+                episodeIndex = 0,
+                episodeNumber = 1,
+                seconds = 10.0,
+                duration = 60.0,
+                updatedAt = LibraryStore.cloudHistoryTimestampMs(0L, idx, total),
+            )
+        }
+
+        val (merged, _) = LibraryStore.mergeWatchHistoryState(
+            localItems = listOf(localNewest, localPreviouslyWatched),
+            localMeta = WatchHistoryMeta(deleted = mapOf("com.iduanju.hongguo:800012" to 1_765_000_200_000L)),
+            incomingItems = cloudItems,
+            incomingMeta = WatchHistoryMeta(),
+            preferIncomingSyntheticOrder = true,
+        )
+
+        // 1. Locally watched items stay at the very front/top in exact descending watch order (never pushed to bottom or cut off by take(10))
+        assertEquals("com.iduanju.hongguo:900099", merged[0].seriesId)
+        assertEquals("com.iduanju.hongguo:800005", merged[1].seriesId)
+        assertEquals(8, merged[1].episodeNumber)
+        assertTrue(merged.take(10).any { it.seriesId == "com.iduanju.hongguo:900099" })
+
+        // 2.Locally deleted item (800012) is not resurrected by un-timestamped cloud list
+        assertFalse(merged.any { it.seriesId == "com.iduanju.hongguo:800012" })
+
+        // 3. Remaining un-timestamped cloud items strictly preserve cloud newest-to-oldest order (0, 1, 2, 3, 4, 6, ..., 14) without inversion
+        val expectedCloudTail = (0 until total)
+            .filter { it != 5 && it != 12 }
+            .map { "com.iduanju.hongguo:8000%02d".format(it) }
+        assertEquals(expectedCloudTail, merged.drop(2).map { it.seriesId })
+
+        // 4. Re-syncing after re-watching 800014 on PC web (moving 800014 to cloud index 0) updates synthetic order cleanly
+        val reorderedRaw = listOf(14) + (0 until 14).toList()
+        val reorderedCloud = reorderedRaw.mapIndexed { idx, num ->
+            WatchProgress(
+                seriesId = "com.iduanju.hongguo:8000%02d".format(num),
+                title = "云端短剧#$num",
+                cover = "https://img.example.com/c$num.jpg",
+                episodeIndex = if (num == 14) 5 else 0,
+                episodeNumber = if (num == 14) 6 else 1,
+                seconds = 12.0,
+                duration = 60.0,
+                updatedAt = LibraryStore.cloudHistoryTimestampMs(0L, idx, reorderedRaw.size),
+            )
+        }
+        val (resynced, _) = LibraryStore.mergeWatchHistoryState(
+            localItems = merged,
+            localMeta = WatchHistoryMeta(deleted = mapOf("com.iduanju.hongguo:800012" to 1_765_000_200_000L)),
+            incomingItems = reorderedCloud,
+            incomingMeta = WatchHistoryMeta(),
+            preferIncomingSyntheticOrder = true,
+        )
+        assertEquals("com.iduanju.hongguo:900099", resynced[0].seriesId)
+        assertEquals("com.iduanju.hongguo:800005", resynced[1].seriesId)
+        assertEquals("com.iduanju.hongguo:800014", resynced[2].seriesId)
+        assertEquals(6, resynced[2].episodeNumber)
+    }
+
+    @Test
+    fun manualCloudSyncRestoresClearedHistoryWithEpisodesAndSurvivesWebDavMerge() {
+        val clearTs = 1_765_001_000_000L
+        val clearedMeta = WatchHistoryMeta(
+            deleted = mapOf(
+                "com.iduanju.hongguo:71001" to clearTs,
+                "com.iduanju.hongguo:71002" to clearTs,
+            ),
+            clearedAt = clearTs,
+        )
+        val cloudItems = listOf(
+            WatchProgress("com.iduanju.hongguo:71001", "剧甲", "https://img.example.com/1.jpg", 35, 36, 18.0, 60.0, 1_765_000_800_000L),
+            WatchProgress("com.iduanju.hongguo:71002", "剧乙", "https://img.example.com/2.jpg", 46, 47, 25.0, 60.0, 1_765_000_500_000L),
+        )
+
+        // Background sync (`restoreCleared = false`) continues honoring local clear tombstone
+        val (passiveMerged, _) = LibraryStore.mergeWatchHistoryState(
+            localItems = emptyList(),
+            localMeta = clearedMeta,
+            incomingItems = cloudItems,
+            incomingMeta = WatchHistoryMeta(),
+            preferIncomingSyntheticOrder = true,
+            restoreCleared = false,
+        )
+        assertTrue(passiveMerged.isEmpty())
+
+        // Manual sync (`restoreCleared = true`) restores cloud records with exact episodes and newest-first order
+        val (restored, restoredMeta) = LibraryStore.mergeWatchHistoryState(
+            localItems = emptyList(),
+            localMeta = clearedMeta,
+            incomingItems = cloudItems,
+            incomingMeta = WatchHistoryMeta(),
+            preferIncomingSyntheticOrder = true,
+            restoreCleared = true,
+        )
+        assertEquals(listOf("com.iduanju.hongguo:71001", "com.iduanju.hongguo:71002"), restored.map { it.seriesId })
+        assertEquals(listOf(36, 47), restored.map { it.episodeNumber })
+        assertNull(restoredMeta.deleted["com.iduanju.hongguo:71001"])
+        assertNull(restoredMeta.deleted["com.iduanju.hongguo:71002"])
+
+        // Subsequent WebDAV merge carrying the old clearTs must NOT wipe the restored items
+        val (afterWebDav, _) = LibraryStore.mergeWatchHistoryState(
+            localItems = restored,
+            localMeta = restoredMeta,
+            incomingItems = emptyList(),
+            incomingMeta = WatchHistoryMeta(clearedAt = clearTs),
+        )
+        assertEquals(listOf("com.iduanju.hongguo:71001", "com.iduanju.hongguo:71002"), afterWebDav.map { it.seriesId })
+        assertEquals(listOf(36, 47), afterWebDav.map { it.episodeNumber })
+
+        // Post-clear locally watched drama stays strictly above restored pre-clear cloud records
+        val localPostClear = WatchProgress("com.iduanju.hongguo:79999", "清空后新看", "", 4, 5, 10.0, 60.0, clearTs + 1L)
+        val (withLocal, _) = LibraryStore.mergeWatchHistoryState(
+            localItems = listOf(localPostClear),
+            localMeta = clearedMeta,
+            incomingItems = cloudItems,
+            incomingMeta = WatchHistoryMeta(),
+            preferIncomingSyntheticOrder = true,
+            restoreCleared = true,
+        )
+        assertEquals(
+            listOf("com.iduanju.hongguo:79999", "com.iduanju.hongguo:71001", "com.iduanju.hongguo:71002"),
+            withLocal.map { it.seriesId },
+        )
+    }
+
+    @Test
     fun musicMergePreservesNewerLoginAndRecentsAndHonorsLogout() {
         val tLocal = MusicTrack("t1", "歌1", "歌手1")
         val tRemote = MusicTrack("t2", "歌2", "歌手2")

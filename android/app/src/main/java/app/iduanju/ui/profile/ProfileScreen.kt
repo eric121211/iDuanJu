@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -65,6 +66,7 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
     var message by remember { mutableStateOf<String?>(null) }
     var loginPluginId by remember { mutableStateOf<String?>(null) }
     var confirmLogoutPlugin by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var editUpdateMirror by remember { mutableStateOf(false) }
     var backupBusy by remember { mutableStateOf(false) }
     // Most rows sit far above the footer that shows the outcome, so it is also announced as a toast.
     val notify: (String) -> Unit = { message = it; GlassToast.show(it, long = true) }
@@ -242,6 +244,13 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
             LinkRow("检查更新", ProfileIcons.update, trailing = if (up.checking) "检查中…" else up.currentVersion.joinToString(".")) {
                 scope.launch { up.manualCheck()?.let(notify) }
             }
+            RowDivider()
+            LinkRow(
+                "更新加速镜像",
+                ProfileIcons.update,
+                sub = "国内更新可配置 GitHub 镜像前缀，下载强制校验 SHA-256",
+                trailing = up.mirrorLabel,
+            ) { editUpdateMirror = true }
         }
     }
 
@@ -388,6 +397,42 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
             },
         )
     }
+
+    if (editUpdateMirror) {
+        var mirrorDraft by remember(ia.updater.mirrorPrefix) { mutableStateOf(ia.updater.mirrorPrefix) }
+        var mirrorErr by remember { mutableStateOf<String?>(null) }
+        GlassAlert(
+            onDismissRequest = { editUpdateMirror = false },
+            title = "更新加速镜像",
+            message = "留空则直连 GitHub；通过镜像下载安装包时会强制校验官方 SHA-256 与系统签名。",
+            actions = listOf(
+                DialogAction("保存", ButtonTone.Primary) {
+                    val err = ia.updater.setMirrorPrefix(mirrorDraft)
+                    if (err != null) {
+                        mirrorErr = err
+                    } else {
+                        editUpdateMirror = false
+                        notify(if (ia.updater.mirrorPrefix.isEmpty()) "已恢复直连 GitHub 更新" else "已保存更新加速镜像：${ia.updater.mirrorLabel}")
+                    }
+                },
+                DialogAction("取消") { editUpdateMirror = false },
+            ),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassTextField(
+                    value = mirrorDraft,
+                    onValueChange = { mirrorDraft = it; mirrorErr = null },
+                    placeholder = "https://gh-proxy.com/（留空直连）",
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassButton("直连", tone = ButtonTone.Glass, size = ButtonSize.Small) { mirrorDraft = ""; mirrorErr = null }
+                    GlassButton("gh-proxy.com", tone = ButtonTone.Glass, size = ButtonSize.Small) { mirrorDraft = "https://gh-proxy.com/"; mirrorErr = null }
+                    GlassButton("ghfast.top", tone = ButtonTone.Glass, size = ButtonSize.Small) { mirrorDraft = "https://ghfast.top/"; mirrorErr = null }
+                }
+                mirrorErr?.let { Text(it, color = c.accentWarm, fontSize = 12.sp) }
+            }
+        }
+    }
 }
 
 /** [Group] with the page gutter. */
@@ -519,22 +564,48 @@ internal fun CoverCell(title: String, cover: String, modifier: Modifier = Modifi
     }
 }
 
-/** 玻璃质感 + 通透度; its own scope so dragging the slider recomposes only these rows. */
+/** 玻璃质感 + 通透度 + 电视端模式切换; its own scope so dragging the slider recomposes only these rows. */
 @Composable
 private fun AppearanceRows() {
     val c = IdjThemeColors
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("玻璃质感", color = c.text, fontSize = 16.sp)
-        SegmentedTabs(GlassStyle.entries, GlassStylePref.style, { it.label }, { GlassStylePref.update(it) })
-        if (GlassStylePref.style == GlassStyle.LIQUID) {
-            val strength = GlassStylePref.strength
-            Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("通透度", color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                Text("${(strength * 100).roundToInt()}%", color = c.secondary, fontSize = 13.sp)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var confirmTvSwitch by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("玻璃质感", color = c.text, fontSize = 16.sp)
+            SegmentedTabs(GlassStyle.entries, GlassStylePref.style, { it.label }, { GlassStylePref.update(it) })
+            if (GlassStylePref.style == GlassStyle.LIQUID) {
+                val strength = GlassStylePref.strength
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("通透度", color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    Text("${(strength * 100).roundToInt()}%", color = c.secondary, fontSize = 13.sp)
+                }
+                GlassSlider(strength, { GlassStylePref.updateStrength(it) }, Modifier.testTag("profile.glass.strength"),
+                    label = "通透度", valueText = { "${(it * 100).roundToInt()}%" })
             }
-            GlassSlider(strength, { GlassStylePref.updateStrength(it) }, Modifier.testTag("profile.glass.strength"),
-                label = "通透度", valueText = { "${(it * 100).roundToInt()}%" })
         }
+        RowDivider()
+        LinkRow(
+            "切换为电视版界面",
+            Icons.Outlined.LiveTv,
+            sub = "横屏大字高对比焦点，适配电视与机顶盒遥控器",
+        ) {
+            confirmTvSwitch = true
+        }
+    }
+    if (confirmTvSwitch) {
+        GlassAlert(
+            onDismissRequest = { confirmTvSwitch = false },
+            title = "切换为电视版界面？",
+            message = "将进入横屏遥控器布局。在触屏手机/平板上可随时点击右上角「返回手机版」，或在「我的」页一键切回。",
+            actions = listOf(
+                DialogAction("进入电视版", ButtonTone.Primary) {
+                    confirmTvSwitch = false
+                    app.iduanju.ui.tv.TvModePrefs.switchToTvUi(ctx)
+                },
+                DialogAction("取消") { confirmTvSwitch = false },
+            ),
+        )
     }
 }
 

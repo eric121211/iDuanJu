@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
  */
 object Catalog {
     private const val DETAIL_TTL_MS = 5 * 60_000L
+    private val coverAlternatives = android.util.LruCache<String, List<String>>(512)
     private val previewHints = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
     private val channelHints = java.util.concurrent.ConcurrentHashMap<String, LiveKey>()
     private val detailCache = java.util.concurrent.ConcurrentHashMap<String, Pair<HGSeriesDetail, Long>>()
@@ -29,7 +30,11 @@ object Catalog {
 
     fun rememberPreview(sid: String, title: String, cover: String) {
         if (sid.isNotEmpty() && (title.isNotEmpty() || cover.isNotEmpty())) {
-            previewHints[sid] = title to cover
+            synchronized(previewHints) {
+                if (cover.isNotBlank()) coverAlternatives.put(sid, (listOf(cover) + coverAlternatives.get(sid).orEmpty()).distinct().take(3))
+                val old = previewHints[sid]
+                previewHints[sid] = title.ifBlank { old?.first.orEmpty() } to cover.ifBlank { old?.second.orEmpty() }
+            }
         }
     }
 
@@ -39,6 +44,8 @@ object Catalog {
     /** [number]'s channel: the one just tapped, else the one last watched under that number. */
     fun channel(sid: String, number: Int): LiveKey = channelHints.remove(sid)?.takeIf { it.number == number }
         ?: IdjApp.instance.library.progress(sid)?.takeIf { it.episodeNumber == number }?.let { LiveKey(number, it.episodeGroup, it.episodeTitle) } ?: LiveKey(number, "", "")
+
+    fun knownCovers(sid: String): List<String> = coverAlternatives.get(sid).orEmpty()
 
     fun peekCover(sid: String): String {
         previewHints[sid]?.second?.takeIf { it.isNotEmpty() }?.let { return it }
@@ -140,7 +147,12 @@ object Catalog {
                 isCMS(sid) -> MacCMS.detail(cmsSite(sid), sid)
                 PluginVideo.isPlugin(sid) -> friendly { plugin(sid).detail(sid) }
                 app.iduanju.core.huangguo.HuangguoClient.isHuangguo(sid) -> IdjApp.instance.huangguo.detail(sid)
-                TGVideo.isTG(sid) -> IdjApp.instance.tg.let { TGVideo.detail(it.client, sid, it.channel(sid.removePrefix("tg:").substringBefore(':'))) }
+                TGVideo.isTG(sid) -> {
+                    val app = IdjApp.instance
+                    val cached = app.tdlib.cachedPost(sid) ?: app.tg.findPost(sid)
+                    val ch = if (sid.startsWith("tg:")) app.tg.channel(sid.removePrefix("tg:").substringBefore(':')) else null
+                    TGVideo.detail(app.tg.client, sid, ch, cached)
+                }
                 else -> {
                     val hgPlugin = activeHongguoPlugin()
                     if (hgPlugin != null) {
@@ -183,7 +195,11 @@ object Catalog {
         isCMS(ep.vid) -> MacCMS.resolve(cmsSite(ep.vid), ep)
         PluginVideo.isPlugin(ep.vid) -> friendly { plugin(ep.vid).resolve(ep) }
         app.iduanju.core.huangguo.HuangguoClient.isHuangguo(ep.vid) -> IdjApp.instance.huangguo.resolve(ep)
-        TGVideo.isTG(ep.vid) -> TGVideo.resolve(IdjApp.instance.tg.client, ep)
+        TGVideo.isTG(ep.vid) -> {
+            val app = IdjApp.instance
+            val cached = app.tdlib.cachedPost(ep.vid) ?: app.tg.findPost(ep.vid)
+            TGVideo.resolve(app.tg.client, ep, cached)
+        }
         else -> {
             val hgPlugin = activeHongguoPlugin()
             if (hgPlugin != null) {

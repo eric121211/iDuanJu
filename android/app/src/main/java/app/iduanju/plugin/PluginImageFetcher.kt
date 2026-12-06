@@ -14,22 +14,46 @@ import coil.fetch.Fetcher
 import coil.fetch.SourceResult
 import coil.request.Options
 import app.iduanju.IdjApp
+import app.iduanju.data.readCoverBytes
+import app.iduanju.core.plugin.PluginImageHttp
 import app.iduanju.core.plugin.PluginMedia
 import app.iduanju.core.util.NetGuard
 import okio.Buffer
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import java.util.concurrent.TimeUnit
 
 /** Coil fetcher for `idjimg://` plugin image refs (iOS PluginMedia.load): allow-list per hop, allowed headers only, no cookies, ≤30 MB, transforms. */
 class PluginImageFetcher(private val ref: String, private val options: Options) : Fetcher {
     override suspend fun fetch(): FetchResult {
         val r = PluginMedia.parse(ref) ?: error("图片地址无效")
-        val policy = IdjApp.instance.plugins.mediaPolicy(r.plugin) ?: error("插件未启用")
-        fun check(u: okhttp3.HttpUrl) { if ((u.scheme != "https" && u.scheme != "http") || !policy.allows(u.host) || NetGuard.isIPLiteral(u.host) || NetGuard.resolvesToBlocked(u.host)) error("图片域名未授权：${u.host}") }
+        val store = IdjApp.instance.plugins
+        var policy = store.mediaPolicy(r.plugin) ?: error("插件未启用")
+        suspend fun check(u: okhttp3.HttpUrl) {
+            if ((u.scheme != "https" && u.scheme != "http") ||
+                u.encodedUsername.isNotEmpty() || u.encodedPassword.isNotEmpty() || NetGuard.isIPLiteral(u.host)) {
+                error("图片域名未授权：${u.host}")
+            }
+            if (!policy.allows(u.host)) {
+                val pName = store.manifest(r.plugin)?.name ?: r.plugin
+                val granted = app.iduanju.ui.components.DomainAuthHost.requestApprovalSuspend(
+                    pluginId = r.plugin,
+                    pluginName = pName,
+                    rawHost = u.host,
+                    isAlreadyAllowed = { store.mediaPolicy(r.plugin)?.allows(u.host) == true },
+                    onGrant = { ruleText -> store.addDomain(r.plugin, ruleText) },
+                )
+                if (granted) {
+                    policy = store.mediaPolicy(r.plugin) ?: policy
+                }
+            }
+            if (!policy.allows(u.host) || NetGuard.resolvesToBlocked(u.host)) {
+                error("图片域名未授权：${u.host}")
+            }
+        }
         var url = r.url.toHttpUrlOrNull() ?: error("图片地址无效")
         var bytes: ByteArray? = null
         for (hop in 0..5) {
             check(url)
+            val http = PluginImageHttp.clientForAuthorizedUrl(url)
             var next: String? = null
             var lastError: Exception? = null
             for (attempt in 0..2) {
@@ -37,7 +61,7 @@ class PluginImageFetcher(private val ref: String, private val options: Options) 
                 try {
                     val b = okhttp3.Request.Builder().url(url)
                         .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
-                        .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+                        .header("Accept", app.iduanju.data.CoverImageFormat.accept())
                     r.headers.forEach { (k, v) -> if (k.lowercase() in app.iduanju.core.plugin.PluginOut.allowedHeaders) b.header(k, v) }
                     var challenge = false
                     http.newCall(b.build()).execute().use { resp ->
@@ -46,9 +70,8 @@ class PluginImageFetcher(private val ref: String, private val options: Options) 
                             return@use
                         }
                         if (!resp.isSuccessful) error("图片 HTTP ${resp.code} · ${url.host}")
-                        val len = resp.body?.contentLength() ?: -1
-                        if (len > 30L shl 20) error("图片太大")
-                        val data = resp.body?.bytes() ?: error("图片响应为空")
+                        val body = resp.body ?: error("图片响应为空")
+                        val data = body.readCoverBytes()
                         val type = resp.header("Content-Type").orEmpty().lowercase()
                         val head = data.take(64).toByteArray().toString(Charsets.UTF_8).lowercase()
                         challenge = type.contains("text/html") || head.contains("<!doctype") || head.contains("<html")
@@ -107,10 +130,5 @@ class PluginImageFetcher(private val ref: String, private val options: Options) 
     class Factory : Fetcher.Factory<android.net.Uri> {
         override fun create(data: android.net.Uri, options: Options, imageLoader: ImageLoader): Fetcher? =
             if (data.scheme == "idjimg") PluginImageFetcher(data.toString(), options) else null
-    }
-
-    companion object {
-        private val http = okhttp3.OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).cookieJar(okhttp3.CookieJar.NO_COOKIES)
-            .callTimeout(20, TimeUnit.SECONDS).build()
     }
 }

@@ -64,7 +64,7 @@ enum FootballStatNames {
         "interceptions": "拦截", "totalclearance": "解围", "effectiveclearance": "解围成功",
         "clearances": "解围", "blockedshots": "封堵射门", "shotsblocked": "被封堵",
         "hitwoodwork": "击中门框", "freekicks": "任意球", "penalties": "点球",
-        "penaltygoals": "点球进球", "goalkicks": "门球", "throwins": "界外球",
+        "penaltygoals": "点球进球", "penaltykickgoals": "点球进球", "goalkicks": "门球", "throwins": "界外球",
         "duelswon": "对抗成功", "aerialswon": "争顶成功", "bigchancescreated": "绝佳机会",
         "expectedgoals": "预期进球", "expectedassists": "预期助攻",
         "possessionlost": "丢失球权", "ballrecoveries": "夺回球权",
