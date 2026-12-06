@@ -2149,33 +2149,6 @@ struct FootballMatchDetailView: View {
                 detailPinnedHeader
                 detailPinnedTabBar
             }
-            .background(alignment: .top) {
-                // 恢复旧版统一背景层级：比分卡与固定 Tab 共用同一背景，
-                // 直播保留淡红氛围，非直播保留暖色顶光。
-                ZStack {
-                    LinearGradient(colors: [STVTheme.bg, STVTheme.surface], startPoint: .top, endPoint: .bottom)
-                    if isLiveMatch {
-                        LinearGradient(
-                            colors: [Color.red.opacity(liveBackgroundBreath ? 0.12 : 0.04), .clear],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    } else {
-                        FootballWarmTopGlow()
-                    }
-                }
-                .task(id: isLiveMatch) {
-                    guard isLiveMatch, !reduceMotion else {
-                        liveBackgroundBreath = false
-                        return
-                    }
-                    withAnimation(.easeInOut(duration: 2).repeatForever(autoreverses: true)) {
-                        liveBackgroundBreath = true
-                    }
-                }
-                .ignoresSafeArea(edges: .top)
-            }
-
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
@@ -2352,13 +2325,45 @@ struct FootballMatchDetailView: View {
                 }
             }
         }
-        .background(alignment: .top) {
+        .background {
             ZStack(alignment: .top) {
-                STVTheme.surface
-                LinearGradient(colors: [STVTheme.bg, STVTheme.surface], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 180)
+                LinearGradient(
+                    colors: [STVTheme.bg, STVTheme.surface],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                if isLiveMatch {
+                    // 整个详情页共用同一张纵向衰减的氛围层，避免固定 Tab 与滚动内容之间出现色带。
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color.red.opacity(liveBackgroundBreath ? 0.075 : 0.025), location: 0),
+                            .init(color: Color.red.opacity(liveBackgroundBreath ? 0.035 : 0.012), location: 0.38),
+                            .init(color: Color.red.opacity(liveBackgroundBreath ? 0.010 : 0.003), location: 0.72),
+                            .init(color: .clear, location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                } else {
+                    FootballWarmTopGlow()
+                }
+            }
+            .task(id: "\(isLiveMatch):\(reduceMotion)") {
+                guard isLiveMatch, !reduceMotion else {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        liveBackgroundBreath = false
+                    }
+                    return
+                }
+                liveBackgroundBreath = false
+                withAnimation(.easeInOut(duration: 3.0).repeatForever(autoreverses: true)) {
+                    liveBackgroundBreath = true
+                }
             }
             .ignoresSafeArea(edges: .top)
+            .allowsHitTesting(false)
         }
         .toolbar(.hidden, for: .navigationBar)
         .onDisappear {
@@ -2961,7 +2966,8 @@ struct FootballMatchDetailView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(STVTheme.surface)
+        // 让页面统一背景连续透出；各内容卡片仍保留自身 surface / glass 层级。
+        .background(Color.clear)
         .accessibilityIdentifier("football.matchDataPanel")
     }
 
