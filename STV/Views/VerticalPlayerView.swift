@@ -400,7 +400,6 @@ struct PlayerScreen: View {
         .background(InteractivePopEnabler())
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
-        .statusBarHidden(landscape || !controlsVisible || panel == .danmaku)
         .persistentSystemOverlays(.hidden)
         .task(id: co.current) {
             guard !series.source.isLongVideo, suppliedDetail == nil, co.autoNextDrama,
