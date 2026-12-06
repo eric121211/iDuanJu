@@ -2725,6 +2725,11 @@ struct FootballMatchDetailView: View {
         VStack(spacing: 10) {
             ForEach(source.detail.lines) { line in
                 let isActive = inlineSource?.pluginID == source.pluginID && inlineLine?.id == line.id
+                let status = FootballLiveLineStatusStore.shared.status(
+                    eventID: currentMatch.providerEventID,
+                    lineID: line.name.isEmpty ? line.id : line.name
+                ) ?? .normal
+                let isLive = isActive && status == .normal
                 Button {
                     playLiveLine(line, source: source)
                 } label: {
@@ -2744,22 +2749,22 @@ struct FootballMatchDetailView: View {
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(STVTheme.text)
                                 .lineLimit(1)
-                            HStack(spacing: 5) {
-                                if isActive {
+                            HStack(spacing: 7) {
+                                if isLive {
                                     FootballLivePulseDot(size: 5)
                                 }
-                                Text(isActive ? "正在内嵌播放" : "点击直接播放")
-                                    .font(.system(size: 11, weight: isActive ? .semibold : .regular))
-                                    .foregroundStyle(isActive ? STVTheme.accent : STVTheme.tertiary)
-                                if !isActive,
-                                   let status = FootballLiveLineStatusStore.shared.status(
-                                       eventID: currentMatch.providerEventID,
-                                       lineID: line.name.isEmpty ? line.id : line.name
-                                   ) {
-                                    Text(status.rawValue)
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(status == .failed ? Color.red.opacity(0.85) : STVTheme.tertiary)
-                                }
+                                Text(isLive ? "正在直播" : "点击进入直播")
+                                    .font(.system(size: 11, weight: isLive ? .semibold : .regular))
+                                    .foregroundStyle(isLive ? STVTheme.accent : STVTheme.tertiary)
+                                Text(status.rawValue)
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(status == .abnormal ? Color.red : Color.green)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(
+                                        (status == .abnormal ? Color.red : Color.green).opacity(0.10),
+                                        in: Capsule()
+                                    )
                             }
                         }
                         Spacer(minLength: 6)
@@ -2794,12 +2799,7 @@ struct FootballMatchDetailView: View {
         guard !didSwipeDetailTab,
               ![.finished, .cancelled, .postponed].contains(currentMatch.state) else { return }
         guard !line.episodes.isEmpty else { return }
-        // 线路状态 v1：点击即标记解析中，后续由播放器回调回填可用/播放中/异常。
-        FootballLiveLineStatusStore.shared.set(
-            .resolving,
-            eventID: currentMatch.providerEventID,
-            lineID: line.name.isEmpty ? line.id : line.name
-        )
+        // 点击只改变当前选中/内嵌播放状态；线路健康状态只在起播成功或失败时更新。
         PlayLinePrefs.set(line.id, for: source.series)
         Catalog.primeDetail(source.detail, for: source.series)
         // 仅在首次打开播放器时记录进入前状态；切换线路不覆盖快照。
@@ -4790,11 +4790,12 @@ private struct FootballInlineLivePlayer: View {
                 scheduleControlsHide()
             }
         }
-        // 线路状态 v1 回填：起播成功 → 播放中；出现播放失败 → 异常（与自愈阶梯并存，失败后自愈成功会再次置播放中）。
+        // 线路健康状态与当前播放状态分离：成功起播标记正常，播放器报错标记异常。
+        // 自愈成功后 readyIndex 再次回调，会把线路从异常恢复为正常。
         .compatOnChange(of: coordinator.readyIndex) { ready in
             if ready != nil {
                 FootballLiveLineStatusStore.shared.set(
-                    .playing,
+                    .normal,
                     eventID: match.providerEventID,
                     lineID: line.name.isEmpty ? line.id : line.name
                 )
@@ -4803,7 +4804,7 @@ private struct FootballInlineLivePlayer: View {
         .compatOnChange(of: coordinator.errors) { errors in
             if errors.values.contains(where: { !$0.isEmpty }) {
                 FootballLiveLineStatusStore.shared.set(
-                    .failed,
+                    .abnormal,
                     eventID: match.providerEventID,
                     lineID: line.name.isEmpty ? line.id : line.name
                 )
