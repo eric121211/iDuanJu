@@ -18,11 +18,18 @@ final class StatusBarGate: ObservableObject {
         refreshAppearance()
     }
 
+    /// Refresh only windows belonging to foreground-active scenes. The root SwiftUI
+    /// view is the single owner of status-bar visibility; avoid waking background
+    /// scenes or every window for a player chrome transition.
     func refreshAppearance() {
-        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-            for win in scene.windows {
-                win.rootViewController?.setNeedsStatusBarAppearanceUpdate()
-            }
+        let scenes = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive }
+
+        for scene in scenes {
+            let window = scene.windows.first(where: \.isKeyWindow)
+                ?? scene.windows.first(where: { !$0.isHidden })
+            window?.rootViewController?.setNeedsStatusBarAppearanceUpdate()
         }
     }
 }
