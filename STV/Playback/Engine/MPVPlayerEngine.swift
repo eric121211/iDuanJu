@@ -34,7 +34,6 @@ final class MPVMetalView: UIView {
     var onResize: (() -> Void)?
     private var reportedDrawableSize = CGSize.zero
     var hasValidDrawableSize: Bool { reportedDrawableSize.width > 1 && reportedDrawableSize.height > 1 }
-    var currentDrawableSize: CGSize { reportedDrawableSize }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -97,7 +96,6 @@ final class MPVMetalView: UIView {
     private var refitTask: Task<Void, Never>?
     private var pendingVideoRefit = false
     private var voNeedsInitialRefit = true
-    private var refitMaskUntil: CFTimeInterval = 0
     private static let videoQueueKey = DispatchSpecificKey<Void>()
     private let videoQueue: DispatchQueue = {
         let q = DispatchQueue(label: "stv.mpv.video", qos: .userInitiated)
@@ -129,8 +127,6 @@ final class MPVMetalView: UIView {
             var accepting = true
             var awaitingStartFile = false
             var activeEntryID: Int64 = 0
-            var seekCount = 0
-            var pausedForCacheTransitions = 0
         }
         private let lock = NSLock()
         private var v = Values()
@@ -324,7 +320,6 @@ final class MPVMetalView: UIView {
         setOpt("sub-auto", "fuzzy")
         setOpt("demuxer-max-bytes", "64MiB")
         setOpt("demuxer-max-back-bytes", "16MiB")
-        setOpt("demuxer-seekable-cache", "yes")
         // Start as soon as there is something to show: short probe, no initial cache pause, small refill after a stall.
         setOpt("demuxer-lavf-analyzeduration", "2")
         setOpt("demuxer-lavf-o", "allowed_extensions=ALL")
@@ -389,9 +384,6 @@ final class MPVMetalView: UIView {
 
                 case MPV_EVENT_PLAYBACK_RESTART:
                     state.write { if $0.accepting { $0.playbackStarted = true } }
-
-                case MPV_EVENT_SEEK:
-                    state.write { if $0.accepting { $0.seekCount += 1 } }
 
                 case MPV_EVENT_END_FILE:
                     let end = event.data.assumingMemoryBound(to: mpv_event_end_file.self).pointee
@@ -481,9 +473,7 @@ final class MPVMetalView: UIView {
         }
         state.write { v in
             switch tag {
-            case 4:
-                if v.pausedForCache != val && v.accepting { v.pausedForCacheTransitions += 1 }
-                v.pausedForCache = val
+            case 4: v.pausedForCache = val
             case 5: v.paused = val
             case 11:
                 v.coreIdle = val
@@ -566,7 +556,6 @@ final class MPVMetalView: UIView {
         generation += 1
         let gen = generation
         mounted = false
-        refitMaskUntil = 0
         state.write { v in
             v.pausedForCache = false
             v.coreIdle = true
@@ -643,11 +632,7 @@ final class MPVMetalView: UIView {
         refreshTrackLists()
         if pendingVideoRefit || (voNeedsInitialRefit && hostView.hasValidDrawableSize) {
             voNeedsInitialRefit = false
-            if drawableNeedsRefit() {
-                scheduleVideoRefit()
-            } else {
-                pendingVideoRefit = false
-            }
+            scheduleVideoRefit()
         }
     }
 
@@ -707,7 +692,6 @@ final class MPVMetalView: UIView {
     func stop() {
         generation += 1
         refitTask?.cancel()
-        refitMaskUntil = 0
         suspendedForBackground = false
         resumeAfterBackground = false
         mounted = false
@@ -723,15 +707,6 @@ final class MPVMetalView: UIView {
         command(["stop"])
     }
 
-    private func drawableNeedsRefit() -> Bool {
-        let target = hostView.currentDrawableSize
-        guard target.width > 1, target.height > 1 else { return false }
-        guard let osdW = getIntProperty("osd-width"), let osdH = getIntProperty("osd-height"), osdW > 0, osdH > 0 else {
-            return true
-        }
-        return abs(CGFloat(osdW) - target.width) > 2 || abs(CGFloat(osdH) - target.height) > 2
-    }
-
     /// MPVKit's MoltenVK context reads the Metal drawable size when the video output is built.
     /// A rotation changes the layer but does not send MPV a resize event. Keep `contentsGravity`
     /// centred during the rotation animation, then quickly rebuild the VO once the layout settles,
@@ -745,18 +720,13 @@ final class MPVMetalView: UIView {
         pendingVideoRefit = false
         refitTask?.cancel()
         refitTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 200_000_000)
+            try? await Task.sleep(nanoseconds: 80_000_000)
             guard !Task.isCancelled, let self, !self.shuttingDown, !self.suspendedForBackground else { return }
             guard self.mounted else {
                 self.pendingVideoRefit = true
                 return
             }
-            guard self.drawableNeedsRefit() else { return }
             guard let handle = self.mpv else { return }
-            let wasPlaying = self.state.read { $0.playbackStarted && !$0.paused && !$0.pausedForCache }
-            if wasPlaying {
-                self.refitMaskUntil = CACurrentMediaTime() + 1.2
-            }
             let activeVid = self.getStringProperty("vid") ?? "auto"
             self.videoQueue.async { [weak self] in
                 guard let self, !self.shuttingDown else { return }
@@ -770,20 +740,10 @@ final class MPVMetalView: UIView {
     var duration: Double { cachedDuration }
     var bufferedUntil: Double { max(cachedTime, cachedBuffered) }
     var presentationSize: CGSize { cachedSize }
-    #if DEBUG
-    var debugSeekCount: Int { state.read { $0.seekCount } }
-    var debugPausedForCacheTransitions: Int { state.read { $0.pausedForCacheTransitions } }
-    var debugOutputSize: CGSize {
-        CGSize(width: getIntProperty("osd-width") ?? 0, height: getIntProperty("osd-height") ?? 0)
-    }
-    #endif
     var isWaiting: Bool {
-        let masked = CACurrentMediaTime() < refitMaskUntil
-        return state.read { v in
+        state.read { v in
             if v.paused || v.eofReached { return false }
-            if v.pausedForCache { return true }
-            if masked && v.playbackStarted { return false }
-            return v.coreIdle || !v.playbackStarted
+            return v.pausedForCache || v.coreIdle || !v.playbackStarted
         }
     }
     var hasRenderedFrame: Bool {
