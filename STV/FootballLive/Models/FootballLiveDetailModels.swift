@@ -81,17 +81,16 @@ enum FootballLiveStatisticValue {
     }
 }
 
-/// 线路状态标识 v1：状态只由真实播放行为回填（点击播放 → 解析中；重解析成功 → 可用；
-/// 起播成功 → 播放中；播放失败 → 异常），不做主动网络探测。带 TTL，避免陈旧状态长期占用展示位。
+/// 赛事直播线路健康状态：只区分正常/异常，不把解析过程或当前播放状态混入线路状态。
+/// 不主动探测线路；播放器成功起播后标记正常，播放失败后标记异常。
+/// 退出播放器不会清除异常，只有后续成功起播才恢复正常。
 @MainActor
 final class FootballLiveLineStatusStore {
     static let shared = FootballLiveLineStatusStore()
 
     enum Status: String {
-        case resolving = "解析中"
-        case available = "可用"
-        case playing = "播放中"
-        case failed = "异常"
+        case normal = "正常"
+        case abnormal = "异常"
     }
 
     private struct Entry {
@@ -99,9 +98,8 @@ final class FootballLiveLineStatusStore {
         var updatedAt: Date
     }
 
-    /// 状态记录上限：超出后丢弃过期记录，防止长会话内存增长。
+    /// 限制长会话内存占用；只淘汰最早更新的记录，不因退出播放器或时间经过而自动清除异常。
     private static let maxEntries = 256
-    private static let ttl: TimeInterval = 10 * 60
     private var entries: [String: Entry] = [:]
 
     private func key(eventID: String, lineID: String) -> String { "\(eventID)|\(lineID)" }
@@ -110,14 +108,17 @@ final class FootballLiveLineStatusStore {
         guard !eventID.isEmpty, !lineID.isEmpty else { return }
         entries[key(eventID: eventID, lineID: lineID)] = Entry(status: status, updatedAt: Date())
         if entries.count > Self.maxEntries {
-            let cutoff = Date().addingTimeInterval(-Self.ttl)
-            entries = entries.filter { $0.value.updatedAt > cutoff }
+            let oldestKeys = entries
+                .sorted { $0.value.updatedAt < $1.value.updatedAt }
+                .prefix(entries.count - Self.maxEntries)
+                .map(\.key)
+            for key in oldestKeys {
+                entries.removeValue(forKey: key)
+            }
         }
     }
 
     func status(eventID: String, lineID: String) -> Status? {
-        guard let entry = entries[key(eventID: eventID, lineID: lineID)],
-              Date().timeIntervalSince(entry.updatedAt) < Self.ttl else { return nil }
-        return entry.status
+        entries[key(eventID: eventID, lineID: lineID)]?.status
     }
 }
