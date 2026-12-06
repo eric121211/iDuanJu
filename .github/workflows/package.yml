@@ -3,6 +3,16 @@ name: package
 # Packaging only builds and uploads artifacts. Regression tests live in the separate validation workflows.
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Build target
+        type: choice
+        default: all
+        options:
+          - all
+          - ios
+          - android
+          - desktop
 
 permissions:
   contents: read
@@ -10,6 +20,7 @@ permissions:
 jobs:
   ios:
     name: unsigned iOS package
+    if: inputs.platform == 'all' || inputs.platform == 'ios'
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -55,6 +66,7 @@ jobs:
 
   apk:
     name: Android APK
+    if: inputs.platform == 'all' || inputs.platform == 'android'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -97,6 +109,7 @@ jobs:
 
   desktop-macos:
     name: PC macOS DMG
+    if: inputs.platform == 'all' || inputs.platform == 'desktop'
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -123,6 +136,7 @@ jobs:
 
   desktop-windows:
     name: PC Windows x64 ZIP
+    if: inputs.platform == 'all' || inputs.platform == 'desktop'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
