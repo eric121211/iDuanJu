@@ -110,7 +110,7 @@ struct ProfileView: View {
                 message = "播放缓存已清空"
             }
             maintenance("清空赛事缓存", "sportscourt") {
-                await FootballLiveCache().removeAll()
+                await FootballLiveStore.shared.clearCache()
                 await FootballLogoStore.shared.removeAll()
                 message = "赛事缓存已清空"
             }

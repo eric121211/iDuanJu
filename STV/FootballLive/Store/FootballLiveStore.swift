@@ -76,9 +76,16 @@ final class FootballLiveStore: ObservableObject {
     private var detailTaskTokens: [String: UUID] = [:]
     /// 同一场比赛的并发刷新合并成一个请求，避免下拉刷新与定时刷新重复请求。
     private var matchRefreshTasks: [String: Task<Void, Never>] = [:]
+    /// Pull-to-refresh invalidates every in-flight single-fixture response started
+    /// before the authoritative batch request.
+    private var matchRefreshEpoch: UInt64 = 0
+    /// While an authoritative pull batch is running, background single-fixture writes
+    /// are suppressed so they cannot beat the full-day response.
+    private var isAuthoritativeRefreshInProgress = false
     /// 每场直播比赛最近一次单场刷新时间，避免 20 秒调度周期内重复请求同一场。
     private var lastLiveSnapshotAttemptAt: [String: Date] = [:]
     private var activeCacheKey: String?
+    private var activeCacheDate: Date?
     /// 跨查询、跨日期保留每场比赛首次确认完场的时间，避免切换赛事/日期后重新计时。
     private var finishObservations: [String: Date] = [:]
 
@@ -97,6 +104,8 @@ final class FootballLiveStore: ObservableObject {
     }
 
     func load(leagueSlugs: [String], date: Date? = nil, forceRefresh: Bool = false, userInitiated: Bool = false) async {
+        // A background scheduler pass must not cancel the authoritative pull batch.
+        guard !isAuthoritativeRefreshInProgress || userInitiated else { return }
         generation &+= 1
         let requestGeneration = generation
         let matchRevisionsAtRequestStart = matchUpdateRevisions
@@ -123,6 +132,7 @@ final class FootballLiveStore: ObservableObject {
         let key = Self.makeCacheKey(slugs: slugs, date: date)
         let queryChanged = activeCacheKey != key
         activeCacheKey = key
+        activeCacheDate = date
         if queryChanged {
             if let snapshot = memorySnapshots[key] {
                 matches = snapshot.matches
@@ -321,6 +331,7 @@ final class FootballLiveStore: ObservableObject {
     /// `force` 跳过“刚整批刷新过就直接复用”的短路，用于整批结果明显滞后时对单场硬查一次。
     func refreshMatch(leagueSlug: String, eventID: String, date: Date? = nil, force: Bool = false) async {
         guard ESPNFootballProvider.isValidLeagueSlug(leagueSlug), ESPNFootballProvider.isValidEventID(eventID) else { return }
+        guard !isAuthoritativeRefreshInProgress else { return }
         let key = "\(leagueSlug)#\(eventID)"
         if let running = matchRefreshTasks[key] {
             await running.value
@@ -366,7 +377,8 @@ final class FootballLiveStore: ObservableObject {
     func refreshLiveMatches(
         leagueSlugs: [String]? = nil,
         force: Bool = false,
-        userInitiated: Bool = false
+        userInitiated: Bool = false,
+        includeUnconfirmed: Bool = false
     ) async {
         if userInitiated {
             userLoadingCount += 1
@@ -384,18 +396,24 @@ final class FootballLiveStore: ObservableObject {
         let liveStates: Set<FootballLiveMatchState> = [.live, .halftime, .extraTime, .penalties]
         let candidates = matches.filter { match in
             if let selectedSlugs, !selectedSlugs.contains(match.leagueSlug ?? "") { return false }
+            if includeUnconfirmed {
+                // Pull-to-refresh reconciles every fixture that has not reached a terminal
+                // state, including early kickoffs, postponed/cancelled rows and stale
+                // scheduled entries outside the normal kickoff window.
+                guard match.state != .finished else { return false }
+                return force || now.timeIntervalSince(lastLiveSnapshotAttemptAt[match.id] ?? .distantPast) >= cooldown
+            }
             let isDisplayedLive = liveStates.contains(match.displayState(now: now))
                 || match.isLiveWindow(now: now)
                 || match.isKickoffDelayed
                 || match.state == .suspended
                 || match.state == .unknown
             // Kickoff-window fixtures must enter the correction queue even before the
-            // 10s display grace elapses, so the first post-kickoff request is not delayed
-            // until the card visually flips to live.
+            // local kickoff so an early ESPN start is picked up promptly.
             let isKickoffWindow: Bool
             if match.state == .scheduled, let kickoff = match.kickoffAt {
                 let elapsed = now.timeIntervalSince(kickoff)
-                isKickoffWindow = elapsed >= -10 && elapsed <= 4 * 3600
+                isKickoffWindow = elapsed >= -5 * 60 && elapsed <= 4 * 3600
             } else {
                 isKickoffWindow = false
             }
@@ -433,10 +451,11 @@ final class FootballLiveStore: ObservableObject {
     }
 
     private func performRefreshMatch(leagueSlug: String, eventID: String) async {
+        let epoch = matchRefreshEpoch
         do {
             // 真正的单场接口：只拉这一场的轻量载荷（实测 ~7KB），不再整联赛 scoreboard 假装单场刷新。
             let snapshot = try await service.fetchMatchSnapshot(leagueSlug: leagueSlug, eventID: eventID)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, epoch == matchRefreshEpoch else { return }
             // 只更新当前查询里正在展示的比赛，避免把其他日期/联赛的数据写进活动快照。
             // 旧响应保护在 applySnapshot 内统一处理，不在这里丢弃合法的详情页刷新。
             guard applySnapshot(snapshot) else { return }
@@ -455,6 +474,18 @@ final class FootballLiveStore: ObservableObject {
                     ttl: Self.cacheTTL(for: matches),
                     now: now
                 )
+                if let activeCacheDate {
+                    let dateKey = Self.makeDateCacheKey(date: activeCacheDate)
+                    if dateKey != requestCacheKey {
+                        await cache.write(
+                            matches: matches,
+                            providerID: providerID,
+                            cacheKey: dateKey,
+                            ttl: Self.cacheTTL(for: matches),
+                            now: now
+                        )
+                    }
+                }
             }
         } catch is CancellationError {
             // Leave the last confirmed ESPN snapshot visible.
@@ -580,6 +611,57 @@ final class FootballLiveStore: ObservableObject {
 
     func cancelPendingRefresh() {
         generation &+= 1; refreshTask?.cancel(); refreshTask = nil; isLoading = false
+    }
+
+    /// Invalidate single-fixture responses started before an authoritative pull refresh.
+    private func cancelAllMatchRefreshes() {
+        matchRefreshEpoch &+= 1
+        for task in matchRefreshTasks.values { task.cancel() }
+        matchRefreshTasks.removeAll()
+    }
+
+    /// Pull-to-refresh is authoritative: cancel old single-fixture writes, replace the
+    /// whole day from ESPN, then reconcile every fixture that has not reached a terminal
+    /// state. This is intentionally stronger than background polling.
+    func reconcile(leagueSlugs: [String], date: Date?) async {
+        cancelAllMatchRefreshes()
+        let epoch = matchRefreshEpoch
+        isAuthoritativeRefreshInProgress = true
+        await load(leagueSlugs: leagueSlugs, date: date, forceRefresh: true, userInitiated: true)
+        isAuthoritativeRefreshInProgress = false
+        guard epoch == matchRefreshEpoch else { return }
+        await refreshLiveMatches(
+            leagueSlugs: leagueSlugs,
+            force: true,
+            userInitiated: true,
+            includeUnconfirmed: true
+        )
+    }
+
+    /// Clear both disk and in-memory caches so "clear cache" takes effect without a restart.
+    func clearCache() async {
+        cancelAllMatchRefreshes()
+        isAuthoritativeRefreshInProgress = false
+        generation &+= 1
+        refreshTask?.cancel(); refreshTask = nil
+        for task in detailTasks.values { task.cancel() }
+        detailTasks.removeAll(); detailTaskTokens.removeAll(); detailLoadingIDs.removeAll()
+        await cache.removeAll()
+        memorySnapshots.removeAll()
+        matches = []
+        matchDetails = [:]
+        detailErrors = [:]
+        matchUpdateRevisions.removeAll()
+        finishObservations.removeAll()
+        lastLiveSnapshotAttemptAt.removeAll()
+        activeCacheKey = nil
+        activeCacheDate = nil
+        lastReceivedAt = nil
+        lastError = nil
+        isStale = false
+        isLoading = false
+        isUserLoading = false
+        userLoadingCount = 0
     }
 
     func cancelDetail(eventID: String) {

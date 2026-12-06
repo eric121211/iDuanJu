@@ -53,11 +53,13 @@ final class FootballLiveScheduler {
             // Persisted live/overdue fixtures must not wait for the first timer tick.
             await store.refreshLiveMatches(leagueSlugs: slugs)
             var lastKickoffCorrectionAt = Date.distantPast
+            var lastFullScoreboardAt = Date()
             if Self.hasKickoffCorrectionCandidates(store.matches) {
                 // Single-event responses can lag right at kickoff; revalidate the full
                 // day once so a cached "scheduled" card can become live with its score.
                 await store.load(leagueSlugs: slugs, date: selectedDate, forceRefresh: true)
                 lastKickoffCorrectionAt = Date()
+                lastFullScoreboardAt = Date()
                 await store.refreshLiveMatches(leagueSlugs: slugs)
             }
             var failureStreak = 0
@@ -87,6 +89,13 @@ final class FootballLiveScheduler {
                    tickNow.timeIntervalSince(lastKickoffCorrectionAt) >= 60 {
                     await store.load(leagueSlugs: slugs, date: selectedDate, forceRefresh: true)
                     lastKickoffCorrectionAt = Date()
+                    lastFullScoreboardAt = Date()
+                } else if Self.hasActiveMatches(store.matches, now: tickNow),
+                          tickNow.timeIntervalSince(lastFullScoreboardAt) >= 300 {
+                    // Low-frequency backstop for live fixtures when the single-event
+                    // channel is throttled or its response is stale.
+                    await store.load(leagueSlugs: slugs, date: selectedDate, forceRefresh: true)
+                    lastFullScoreboardAt = Date()
                 }
                 // 自动轮询只刷新已缓存赛程中的单场动态状态，不重新下载整天的联赛赛程。
                 // 完整赛程仅在首次无缓存、缓存过期、开球纠偏或用户下拉强制刷新时请求。
@@ -129,6 +138,15 @@ final class FootballLiveScheduler {
             return kickoffPassed ? 20 : 180
         }
         return 600
+    }
+
+    /// Any fixture that is currently live or in a live window.
+    static func hasActiveMatches(_ matches: [FootballLiveMatch], now: Date = Date()) -> Bool {
+        matches.contains {
+            [.live, .halftime, .extraTime, .penalties].contains($0.displayState(now: now))
+                || $0.isLiveWindow(now: now)
+                || $0.isKickoffDelayed
+        }
     }
 
     /// A scheduled fixture whose kickoff has passed needs a full-day revalidation

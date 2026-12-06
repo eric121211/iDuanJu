@@ -154,6 +154,9 @@ struct FootballLiveHomeView: View {
     /// 左右滑切日期时排除的手势起点区域（联赛/分类/日期条三行，global→滚动坐标系）。
     @State private var swipeExclusionRows: [String: CGRect] = [:]
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
+    /// Keep the home date pinned to "today" across local midnight and timezone changes.
+    @State private var selectedDateFollowsToday = true
+    @State private var observedTimeZoneIdentifier = TimeZone.autoupdatingCurrent.identifier
     /// Time-driven display state and clock interpolation. Network polling stays independent.
     @State private var displayNow = Date()
     @State private var datePickerDraft = Calendar.current.startOfDay(for: Date())
@@ -473,7 +476,7 @@ struct FootballLiveHomeView: View {
                         // 点击立即强制重试；后台退避轮询照常进行，成功后提示自动消失。
                         if store.isStale {
                             Button {
-                                Task { await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true, userInitiated: true) }
+                                Task { await store.reconcile(leagueSlugs: selectedSlugs, date: queryDate) }
                             } label: {
                                 HStack(spacing: 5) {
                                     Image(systemName: "wifi.exclamationmark")
@@ -556,10 +559,9 @@ struct FootballLiveHomeView: View {
                     }
             )
             .refreshable {
-                await store.load(leagueSlugs: selectedSlugs, date: queryDate, forceRefresh: true, userInitiated: true)
-                // 整批结果可能对个别已开球场次滞后；手动刷新时把所有有效直播场次
-                // （含开球宽限后仍 scheduled 的比赛）都走一遍单场接口。
-                await store.refreshLiveMatches(leagueSlugs: selectedSlugs, force: true, userInitiated: true)
+                // Authoritative reconciliation: cancel older single writes, replace the
+                // full day, then hard-check every non-terminal fixture.
+                await store.reconcile(leagueSlugs: selectedSlugs, date: queryDate)
             }
 
             homeFixedHeader
@@ -629,7 +631,20 @@ struct FootballLiveHomeView: View {
             // Smooth kickoff transitions and locally interpolated match clocks without
             // tying them to network responses.
             while !Task.isCancelled {
-                if scenePhase == .active { displayNow = Date() }
+                let now = Date()
+                let timeZoneIdentifier = TimeZone.autoupdatingCurrent.identifier
+                let timeZoneChanged = timeZoneIdentifier != observedTimeZoneIdentifier
+                let localDayChanged = selectedDateFollowsToday
+                    && !Calendar.current.isDate(selectedDate, inSameDayAs: now)
+                if scenePhase == .active { displayNow = now }
+                if timeZoneChanged { observedTimeZoneIdentifier = timeZoneIdentifier }
+                if selectedDateFollowsToday, timeZoneChanged || localDayChanged {
+                    let today = Calendar.current.startOfDay(for: now)
+                    selectedDate = today
+                    dateStripAnchor = today
+                    datePickerDraft = today
+                    reloadSelection()
+                }
                 do {
                     try await Task.sleep(nanoseconds: 10_000_000_000)
                 } catch {
@@ -650,7 +665,10 @@ struct FootballLiveHomeView: View {
             }
         }
         // League tabs filter the already-loaded day snapshot locally; no ESPN request.
-        .onChange(of: selectedDate) { _ in reloadSelection() }
+        .onChange(of: selectedDate) { date in
+            selectedDateFollowsToday = Calendar.current.isDateInToday(date)
+            reloadSelection()
+        }
         .onChange(of: enabledLeagueSlugs) { _ in
             if selectedLeague != "all", !leagues.contains(where: { $0.slug == selectedLeague }) {
                 selectedLeague = "all"
