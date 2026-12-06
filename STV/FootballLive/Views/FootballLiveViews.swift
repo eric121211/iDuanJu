@@ -2727,7 +2727,7 @@ struct FootballMatchDetailView: View {
                 let isActive = inlineSource?.pluginID == source.pluginID && inlineLine?.id == line.id
                 let status = FootballLiveLineStatusStore.shared.status(
                     eventID: currentMatch.providerEventID,
-                    lineID: line.name.isEmpty ? line.id : line.name
+                    lineID: "\(source.pluginID)#\(line.id)"
                 ) ?? .normal
                 let isLive = isActive && status == .normal
                 Button {
@@ -4797,16 +4797,16 @@ private struct FootballInlineLivePlayer: View {
                 FootballLiveLineStatusStore.shared.set(
                     .normal,
                     eventID: match.providerEventID,
-                    lineID: line.name.isEmpty ? line.id : line.name
+                    lineID: "\(source.pluginID)#\(line.id)"
                 )
             }
         }
         .compatOnChange(of: coordinator.errors) { errors in
-            if errors.values.contains(where: { !$0.isEmpty }) {
+            if coordinator.readyIndex == nil, errors.values.contains(where: { !$0.isEmpty }) {
                 FootballLiveLineStatusStore.shared.set(
                     .abnormal,
                     eventID: match.providerEventID,
-                    lineID: line.name.isEmpty ? line.id : line.name
+                    lineID: "\(source.pluginID)#\(line.id)"
                 )
             }
         }
