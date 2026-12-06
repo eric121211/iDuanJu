@@ -33,7 +33,7 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
     /// Loads ESPN's complete soccer league directory. Directory references are expanded
     /// into league metadata with bounded concurrency and cached for seven days.
     func fetchLeagueCatalog(forceRefresh: Bool = false) async throws -> [FootballLeagueOption] {
-        let cacheKey = "football.live.espnLeagueCatalog.v3"
+        let cacheKey = "football.live.espnLeagueCatalog.v4"
         if !forceRefresh,
            let cachedData = UserDefaults.standard.data(forKey: cacheKey),
            let cachedAt = UserDefaults.standard.object(forKey: cacheKey + ".date") as? Date,
@@ -142,50 +142,8 @@ final class ESPNFootballProvider: FootballLiveScoreboardProviding, FootballLiveM
     }
 
     private static func region(for slug: String) -> String {
-        let prefix = slug.split(separator: ".").first.map(String.init) ?? slug
-        if ["uefa", "fifa", "afc", "caf", "concacaf", "conmebol", "ofc", "intl"].contains(prefix) {
-            return "洲际赛事 / 国家队"
-        }
-
-        // ESPN league slugs generally use a country/association prefix. Keep this
-        // mapping explicit and deterministic; ESPN's league endpoint does not expose
-        // a dependable country/continent field for every competition.
-        let europe: Set<String> = [
-            "eng", "esp", "ger", "ita", "fra", "ned", "por", "sco", "tur", "bel",
-            "gre", "aut", "sui", "ukr", "rus", "irl", "nir", "wal", "den", "swe",
-            "nor", "fin", "isl", "pol", "cze", "svk", "hun", "rou", "bul", "cro",
-            "srb", "svn", "bih", "mkd", "alb", "mne", "lux", "mlt", "cyp", "est",
-            "lat", "ltu", "geo", "arm", "aze", "isr", "kaz", "and", "far"
-        ]
-        let asia: Set<String> = [
-            "chn", "jpn", "kor", "ind", "tha", "ksa", "qat", "uae", "irn",
-            "irq", "uzb", "kgz", "tjk", "tkm", "hkg", "mac", "tpe", "idn", "mys",
-            "sgp", "vnm", "phl", "ban", "pak", "nep", "sri", "mng", "bhr", "oma",
-            "jor", "lib", "syr", "yem", "afg", "brn", "camb", "lao"
-        ]
-        let africa: Set<String> = [
-            "rsa", "egy", "mar", "nga", "gha", "tun", "sen", "alg", "ang", "cmr",
-            "civ", "cod", "cgo", "eth", "gab", "gam", "gui", "ken", "mali", "moz",
-            "nam", "niger", "rwa", "slo", "som", "ssd", "sudan", "tza", "uga",
-            "zam", "zim", "bfa", "ben", "bot", "bur", "cpv", "cha", "com", "les",
-            "mad", "maw", "mau", "sey", "swz", "tog"
-        ]
-        let northAmerica: Set<String> = [
-            "usa", "mex", "can", "crc", "hon", "jam", "pan", "gua", "slv", "cub",
-            "hai", "tri", "ber", "nca", "dom", "pur", "atg", "aru", "bah", "bar",
-            "blz", "dma", "grn", "skn", "lca", "vin"
-        ]
-        let southAmerica: Set<String> = [
-            "bra", "arg", "col", "chi", "uru", "ecu", "per", "par", "bol", "ven", "guy", "sur"
-        ]
-        let oceania: Set<String> = ["aus", "nzl", "fij", "png", "sol", "van", "samoa", "tah", "cal"]
-        if europe.contains(prefix) { return "欧洲" }
-        if asia.contains(prefix) { return "亚洲" }
-        if africa.contains(prefix) { return "非洲" }
-        if northAmerica.contains(prefix) { return "北美洲" }
-        if southAmerica.contains(prefix) { return "南美洲" }
-        if oceania.contains(prefix) { return "大洋洲" }
-        return "其他地区"
+        // 联赛地区由赛事直播插件配置提供；插件未安装时使用中性兜底。
+        return "Other"
     }
 
     func fetchScoreboard(leagueSlug: String, date: Date? = nil) async throws -> [FootballLiveMatch] {

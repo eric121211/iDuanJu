@@ -10,6 +10,45 @@ enum FootballLiveJSProvider {
         try await PluginRuntime.call(pluginID, "getStatus", ["protocol": protocolVersion]) as? [String: Any] ?? [:]
     }
 
+    /// 读取插件本地联赛目录；不触发 ESPN、88、JRS 或咪咕网络请求。
+    @MainActor
+    static func leagueCatalog(pluginID: String = FootballLivePluginBridge.pluginID) async -> [String: FootballLeaguePluginMetadata] {
+        guard let installed = PluginStore.snapshot(pluginID),
+              installed.enabled,
+              installed.manifest.type == .live,
+              installed.manifest.capabilities.contains("getLeagueCatalog") else { return [:] }
+        do {
+            let raw = try await PluginRuntime.call(
+                pluginID,
+                "getLeagueCatalog",
+                ["protocol": protocolVersion],
+                timeout: 2,
+                countWatchdog: false
+            )
+            let object = raw as? [String: Any] ?? [:]
+            guard object["schemaVersion"] as? Int == 1,
+                  let entries = object["leagues"] as? [[String: Any]] else { return [:] }
+            var result: [String: FootballLeaguePluginMetadata] = [:]
+            for item in entries {
+                let slug = PluginOut.s(item["slug"], max: 100)
+                let name = PluginOut.s(item["name"], max: 100)
+                let abbreviation = PluginOut.s(item["abbreviation"], max: 40)
+                let region = PluginOut.s(item["region"], max: 60)
+                let containsHan = name.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+                guard !slug.isEmpty, containsHan, !region.isEmpty else { continue }
+                result[slug] = FootballLeaguePluginMetadata(
+                    name: name,
+                    abbreviation: abbreviation,
+                    region: region
+                )
+            }
+            return result
+        } catch {
+            // 插件目录不可用时保留 ESPN 原名和默认地区，绝不阻断赛事加载。
+            return [:]
+        }
+    }
+
     private struct TeamLocalizationCacheValue {
         let chineseName: String?
     }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// ESPN 联赛名称与技术统计翻译；球队中文名统一由足球直播插件提供。
+/// 球队名称归一化与 ESPN 技术统计翻译；球队和联赛中文名称统一由足球直播插件提供。
 enum FootballTeamNameMap {
     /// 归一化名称：忽略大小写、重音、全半角与空格/标点差异。
     static func normalize(_ raw: String) -> String {
@@ -11,45 +11,35 @@ enum FootballTeamNameMap {
         return String(folded.filter { $0.isLetter || $0.isNumber }).lowercased()
     }
 
-    /// 联赛名翻译：先按完整名称匹配，再剥离 ESPN 常带的国别前缀后重试。
-    static func chineseLeagueName(for raw: String) -> String? {
-        if let value = FootballLeagueNameResource.payload.leagues[normalize(raw)] { return value }
-        let parts = raw.split(separator: " ", maxSplits: 1).map(String.init)
-        if parts.count == 2, leaguePrefixes.contains(parts[0].lowercased()) {
-            if let value = FootballLeagueNameResource.payload.leagues[normalize(parts[1])] { return value }
-        }
-        return nil
-    }
-
-    private static let leaguePrefixes: Set<String> = [
-        "english", "spanish", "german", "italian", "french", "dutch", "portuguese", "belgian",
-        "turkish", "scottish", "welsh", "irish", "northern", "brazilian", "argentine", "argentinian",
-        "american", "mexican", "japanese", "korean", "chinese", "australian", "saudi", "danish",
-        "norwegian", "swedish", "finnish", "icelandic", "greek", "swiss", "austrian", "czech",
-        "polish", "russian", "ukrainian", "romanian", "hungarian", "croatian", "serbian", "bulgarian",
-        "slovak", "slovenian", "bosnian", "albanian", "israeli", "cypriot", "egyptian", "moroccan",
-        "tunisian", "algerian", "nigerian", "ghanaian", "cameroonian", "ivorian", "indian", "thai",
-        "vietnamese", "indonesian", "malaysian", "emirati", "qatari", "iranian", "iraqi", "jordanian",
-        "uzbek", "kazakh", "belarusian", "canadian", "costa", "honduran", "panamanian", "paraguayan",
-        "uruguayan", "colombian", "chilean", "peruvian", "ecuadorian", "bolivian", "venezuelan",
-        "kenyan", "senegalese", "south"
-    ]
 }
 
-/// 随包分发的联赛中文名称数据，不包含球队映射。
-enum FootballLeagueNameResource {
-    struct Payload: Decodable {
-        var leagues: [String: String] = [:]
+/// 插件提供的联赛展示元数据。ESPN slug 仍是唯一联赛身份。
+struct FootballLeaguePluginMetadata: Sendable {
+    let name: String
+    let abbreviation: String
+    let region: String
+}
+
+/// 仅保存插件确认的展示名称，避免 App 随包维护第二套联赛翻译表。
+final class FootballLeagueLocalization: @unchecked Sendable {
+    static let shared = FootballLeagueLocalization()
+
+    private let lock = NSLock()
+    private var names: [String: String] = [:]
+
+    private init() {}
+
+    func update(_ catalog: [String: FootballLeaguePluginMetadata]) {
+        lock.lock()
+        defer { lock.unlock() }
+        names = catalog.mapValues { $0.name }
     }
 
-    static let payload: Payload = {
-        guard let url = Bundle.main.url(forResource: "football_leagues_zh", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode(Payload.self, from: data) else {
-            return Payload()
-        }
-        return decoded
-    }()
+    func name(for slug: String) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return names[slug]
+    }
 }
 
 /// ESPN 足球技术统计字段名 → 中文名（字段名按大小写、驼峰归一化后匹配）。
