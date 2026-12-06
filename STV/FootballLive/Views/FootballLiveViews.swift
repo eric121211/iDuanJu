@@ -1147,19 +1147,13 @@ struct FootballMatchCard: View {
         self.now = now
     }
 
-    /// 展示态：开球已过但接口仍是“未开始”时按进行中展示，与分组/计数保持同一判定。
     private var displayState: FootballLiveMatchState { match.displayState(now: now) }
 
     private var isLive: Bool {
         [.live, .halftime, .extraTime, .penalties].contains(displayState)
     }
 
-    private var isAwaitingData: Bool {
-        match.isAwaitingUpstreamConfirmation(now: now)
-    }
-
     private var statusColor: Color {
-        if isAwaitingData { return .orange }
         if isLive { return .red }
         switch displayState {
         case .finished: return STVTheme.secondary
@@ -1265,7 +1259,7 @@ struct FootballMatchCard: View {
             HStack(spacing: 5) {
                 // 固定预留红点槽位：非直播时只隐藏，不移除，避免日期切换/状态变化时文字与红点横向跳动。
                 ZStack {
-                    if isLive && !isAwaitingData {
+                    if isLive {
                         FootballLivePulseDot(size: 6)
                     }
                 }
@@ -1369,7 +1363,6 @@ struct FootballMatchCard: View {
     }
 
     private func scoreStatusText(_ match: FootballLiveMatch) -> String {
-        if isAwaitingData { return "已开球 · 等待数据" }
         return switch displayState {
         case .live: "直播中"
         case .halftime: "中场休息"
@@ -1381,7 +1374,6 @@ struct FootballMatchCard: View {
     }
 
     private func statusText(_ match: FootballLiveMatch) -> String {
-        if isAwaitingData { return "等待数据" }
         if match.isKickoffDelayed { return "延迟开球" }
         return switch displayState {
         case .scheduled: "未开始"

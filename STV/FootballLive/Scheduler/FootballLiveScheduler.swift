@@ -91,8 +91,8 @@ final class FootballLiveScheduler {
     static let sharedScoreboardFreshness: TimeInterval = 30
 
     static func refreshInterval(for matches: [FootballLiveMatch], now: Date = Date()) -> TimeInterval {
-        // 轮询节奏按展示态判定：接口停在“未开始”但开球时间已过的比赛按进行中频率刷新，
-        // 避免被固定 180s 间隔拖住，比分卡迟迟切不到直播态。
+        // 展示态完全以 ESPN 为准；但开球时间已过的 scheduled 仍要快速轮询，
+        // 让单场接口尽快把真实的 live/finished 状态取回来。
         let states = matches.map { $0.displayState(now: now) }
         if states.contains(where: { [.extraTime, .penalties].contains($0) }) { return 10 }
         if states.contains(.live) { return 20 }
@@ -103,7 +103,14 @@ final class FootballLiveScheduler {
         // A delayed kickoff is displayed under upcoming, but it still needs frequent
         // polling to leave "延迟开球" as soon as ESPN starts the match.
         if matches.contains(where: { $0.isKickoffDelayed }) { return 30 }
-        if states.contains(.scheduled) { return 180 }
+        if states.contains(.scheduled) {
+            let kickoffPassed = matches.contains {
+                guard $0.state == .scheduled, let kickoff = $0.kickoffAt else { return false }
+                let elapsed = now.timeIntervalSince(kickoff)
+                return elapsed >= 0 && elapsed <= 4 * 3600
+            }
+            return kickoffPassed ? 20 : 180
+        }
         return 600
     }
 

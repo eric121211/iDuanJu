@@ -107,15 +107,11 @@ struct FootballLiveMatch: Codable, Hashable, Identifiable, Sendable {
 }
 
 extension FootballLiveMatch {
-    /// 展示态：ESPN 的状态推进有延迟，开球时间已过但接口仍返回“未开始”时按进行中展示，
-    /// 避免出现「23:00 开球、23:32 仍显示未开始」。分组、计时、卡片徽章统一用这个判定，
-    /// 保证同一屏内计数与卡片永远不会互相矛盾。
-    /// 开球超过 4 小时仍无状态推进的不改写（多为延期/取消等数据异常，应显示原始状态）。
+    /// Display exactly what ESPN reports. The single-match refresh channel is responsible
+    /// for correcting a stale scheduled state after kickoff; the UI no longer flips a
+    /// scheduled match to live just because its kickoff time has passed.
     func displayState(now: Date = Date()) -> FootballLiveMatchState {
-        guard state == .scheduled, let kickoff = kickoffAt else { return state }
-        let elapsed = now.timeIntervalSince(kickoff)
-        guard elapsed >= 10, elapsed <= 4 * 3600 else { return state }
-        return .live
+        state
     }
 
     /// ESPN STATUS_DELAYED before kickoff: the fixture has not started, so it belongs
@@ -140,14 +136,6 @@ extension FootballLiveMatch {
     func isUpcomingWindow(now: Date = Date()) -> Bool {
         let current = displayState(now: now)
         return current == .scheduled || (current == .postponed && isKickoffDelayed)
-    }
-
-    /// ESPN still reports scheduled after the local kickoff grace window.
-    /// This is displayed as "kicked off, waiting for data", not as "not started".
-    func isAwaitingUpstreamConfirmation(now: Date = Date()) -> Bool {
-        guard state == .scheduled, let kickoff = kickoffAt else { return false }
-        let elapsed = now.timeIntervalSince(kickoff)
-        return elapsed >= 10 && elapsed <= 4 * 3600
     }
 
     /// Locally interpolate the match clock between ESPN polls so it advances smoothly
