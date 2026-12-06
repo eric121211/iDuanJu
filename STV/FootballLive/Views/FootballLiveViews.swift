@@ -510,7 +510,12 @@ struct FootballLiveHomeView: View {
                             LazyVStack(spacing: 12) {
                                 ForEach(matchSections) { section in
                                     matchSectionTitle(section.title, count: section.matches.count, live: section.isLive)
-                                    ForEach(section.matches) { match in matchLink(match) }
+                                    ForEach(section.matches) { match in
+                                        // Rebuild the card when ESPN advances its state so a
+                                        // moved fixture cannot keep rendering the old "未开始"
+                                        // snapshot after it has become live.
+                                        matchLink(match).id("\(match.id)|\(match.state.rawValue)")
+                                    }
                                 }
                             }
                         }

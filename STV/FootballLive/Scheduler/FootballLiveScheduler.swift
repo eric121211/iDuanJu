@@ -52,6 +52,14 @@ final class FootballLiveScheduler {
             await store.load(leagueSlugs: slugs, date: selectedDate)
             // Persisted live/overdue fixtures must not wait for the first timer tick.
             await store.refreshLiveMatches(leagueSlugs: slugs)
+            var lastKickoffCorrectionAt = Date.distantPast
+            if Self.hasKickoffCorrectionCandidates(store.matches) {
+                // Single-event responses can lag right at kickoff; revalidate the full
+                // day once so a cached "scheduled" card can become live with its score.
+                await store.load(leagueSlugs: slugs, date: selectedDate, forceRefresh: true)
+                lastKickoffCorrectionAt = Date()
+                await store.refreshLiveMatches(leagueSlugs: slugs)
+            }
             var failureStreak = 0
             while !Task.isCancelled {
                 guard self?.isVisible == true, self?.isForeground == true else { break }
@@ -71,8 +79,17 @@ final class FootballLiveScheduler {
                     try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 } catch { break }
                 guard !Task.isCancelled, self?.isVisible == true, self?.isForeground == true else { break }
+                // Kickoff correction: while ESPN still reports a kicked-off fixture as
+                // scheduled, revalidate the full day at most once a minute. Otherwise the
+                // cached card can stay "未开始" forever if the single-event response lags.
+                let tickNow = Date()
+                if Self.hasKickoffCorrectionCandidates(store.matches, now: tickNow),
+                   tickNow.timeIntervalSince(lastKickoffCorrectionAt) >= 60 {
+                    await store.load(leagueSlugs: slugs, date: selectedDate, forceRefresh: true)
+                    lastKickoffCorrectionAt = Date()
+                }
                 // 自动轮询只刷新已缓存赛程中的单场动态状态，不重新下载整天的联赛赛程。
-                // 完整赛程仅在首次无缓存、缓存过期或用户下拉强制刷新时请求。
+                // 完整赛程仅在首次无缓存、缓存过期、开球纠偏或用户下拉强制刷新时请求。
                 await store.refreshLiveMatches(leagueSlugs: slugs)
             }
         }
@@ -112,6 +129,16 @@ final class FootballLiveScheduler {
             return kickoffPassed ? 20 : 180
         }
         return 600
+    }
+
+    /// A scheduled fixture whose kickoff has passed needs a full-day revalidation
+    /// unless/until the upstream actually reports live/finished.
+    static func hasKickoffCorrectionCandidates(_ matches: [FootballLiveMatch], now: Date = Date()) -> Bool {
+        matches.contains {
+            guard $0.state == .scheduled, let kickoff = $0.kickoffAt else { return false }
+            let elapsed = now.timeIntervalSince(kickoff)
+            return elapsed >= 0 && elapsed <= 4 * 3600
+        }
     }
 
     /// 连续刷新失败时的轮询退避：30s → 60 → 120 → 240 → 300（封顶）。
