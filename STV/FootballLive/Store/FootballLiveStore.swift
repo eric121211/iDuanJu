@@ -353,6 +353,44 @@ final class FootballLiveStore: ObservableObject {
         matchRefreshTasks[key] = nil
     }
 
+    /// App 从后台恢复时，先强制校验当天整批比分，再补查仍错误停留在赛前状态的过时比赛。
+    /// 不显示用户手动刷新动画；只触碰赛事数据，不影响其他模块。
+    func refreshAfterForeground(leagueSlugs: [String], date: Date?) async {
+        cancelAllMatchRefreshes()
+        let epoch = matchRefreshEpoch
+        isAuthoritativeRefreshInProgress = true
+        await load(leagueSlugs: leagueSlugs, date: date, forceRefresh: true)
+        isAuthoritativeRefreshInProgress = false
+        guard epoch == matchRefreshEpoch else { return }
+
+        // 正常直播/临近开球赛事仍走原有单场动态刷新通道。
+        await refreshLiveMatches(leagueSlugs: leagueSlugs, force: true)
+        // 超过原 4 小时开球纠偏窗口的 stale scheduled 记录，整批接口若仍未纠正，
+        // 再逐场确认；限制在当前比赛日的 24 小时窗口内，避免刷新未来赛程。
+        await refreshOverdueScheduledMatches(leagueSlugs: leagueSlugs)
+    }
+
+    private func refreshOverdueScheduledMatches(leagueSlugs: [String], limit: Int = 6) async {
+        let now = Date()
+        let selectedSlugs = Set(leagueSlugs)
+        let candidates = matches.filter { match in
+            guard match.state == .scheduled,
+                  selectedSlugs.contains(match.leagueSlug ?? ""),
+                  let kickoff = match.kickoffAt else { return false }
+            let elapsed = now.timeIntervalSince(kickoff)
+            return elapsed > 4 * 3600 && elapsed <= 24 * 3600
+        }.sorted {
+            ($0.kickoffAt ?? .distantPast) < ($1.kickoffAt ?? .distantPast)
+        }
+
+        for match in candidates.prefix(limit) {
+            guard let slug = match.leagueSlug else { continue }
+            await refreshMatch(leagueSlug: slug, eventID: match.providerEventID,
+                               date: match.kickoffAt, force: true)
+            guard !Task.isCancelled else { return }
+        }
+    }
+
     /// 已过开球时间但仍标记为未开始的赛事，逐场硬查一次。
     /// 整批 scoreboard 可能整体被 CDN 缓存住：同一份响应里别的场次是新的，这一场却还是赛前状态，
     /// 只靠整批刷新永远纠正不过来（详情页能正常显示，正是因为它走的是这条单场通道）。
