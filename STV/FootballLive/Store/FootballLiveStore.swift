@@ -82,6 +82,8 @@ final class FootballLiveStore: ObservableObject {
     /// While an authoritative pull batch is running, background single-fixture writes
     /// are suppressed so they cannot beat the full-day response.
     private var isAuthoritativeRefreshInProgress = false
+    /// Allows the foreground reconciliation's own forced batch through the authoritative-write guard.
+    private var isForegroundReconciliationInProgress = false
     /// 每场直播比赛最近一次单场刷新时间，避免 20 秒调度周期内重复请求同一场。
     private var lastLiveSnapshotAttemptAt: [String: Date] = [:]
     private var activeCacheKey: String?
@@ -105,7 +107,7 @@ final class FootballLiveStore: ObservableObject {
 
     func load(leagueSlugs: [String], date: Date? = nil, forceRefresh: Bool = false, userInitiated: Bool = false) async {
         // A background scheduler pass must not cancel the authoritative pull batch.
-        guard !isAuthoritativeRefreshInProgress || userInitiated else { return }
+        guard !isAuthoritativeRefreshInProgress || userInitiated || isForegroundReconciliationInProgress else { return }
         generation &+= 1
         let requestGeneration = generation
         let matchRevisionsAtRequestStart = matchUpdateRevisions
@@ -359,7 +361,9 @@ final class FootballLiveStore: ObservableObject {
         cancelAllMatchRefreshes()
         let epoch = matchRefreshEpoch
         isAuthoritativeRefreshInProgress = true
+        isForegroundReconciliationInProgress = true
         await load(leagueSlugs: leagueSlugs, date: date, forceRefresh: true)
+        isForegroundReconciliationInProgress = false
         isAuthoritativeRefreshInProgress = false
         guard epoch == matchRefreshEpoch else { return }
 
