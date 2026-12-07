@@ -24,6 +24,9 @@ enum CoverCrypto {
     static func kind(for url: String) -> CoverKind {
         let l = url.lowercased()
         if l.contains("pic.drleao.cn") || l.contains("drleao.") || l.contains("qnlycc.") { return .aiAES }
+        // 2026-12 Huangguo AI covers moved to pic.tukqxb.cn; the body is still the same
+        // whole-body AES-128-CBC image (verified: 600x857 JPEG after decrypt with aiKey/aiIV).
+        if l.contains("tukqxb.cn") || l.contains("/api/media/r2-image") { return .aiAES }
         if l.contains("lkkwip.cn") || l.contains("/cf") && l.contains("/image/") { return .legacyXOR }
         // Relative legacy paths are absolutized before fetch; treat bare cf* as XOR.
         if url.hasPrefix("cf") || url.hasPrefix("hc") { return .legacyXOR }
