@@ -53,7 +53,7 @@ final class FootballLiveScheduler {
         }
         let slugs = leagueSlugs
         let selectedDate = date
-        let shouldReconcileForeground = needsForegroundReconciliation
+        let shouldReconcileForeground = needsForegroundReconciliation && Self.isToday(selectedDate)
         needsForegroundReconciliation = false
         loopTask = Task { [weak self, weak store] in
             guard let store else { return }
@@ -115,6 +115,17 @@ final class FootballLiveScheduler {
                 await store.refreshLiveMatches(leagueSlugs: slugs)
             }
         }
+    }
+
+    /// The app stores the selected local calendar day as a UTC date key.
+    /// Compare its UTC components with the device's current local-day components.
+    private static func isToday(_ date: Date?) -> Bool {
+        guard let date else { return true }
+        var utcCalendar = Calendar(identifier: .gregorian)
+        utcCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let selected = utcCalendar.dateComponents([.year, .month, .day], from: date)
+        let today = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        return selected.year == today.year && selected.month == today.month && selected.day == today.day
     }
 
     /// Refresh detailed commentary/events while a match is active; stop polling completed fixtures.
