@@ -355,24 +355,43 @@ private struct NavRootLifecycleObserver: UIViewControllerRepresentable {
             super.viewWillAppear(animated)
             if let coord = navigationController?.transitionCoordinator {
                 coord.animate(alongsideTransition: nil) { [weak self] ctx in
-                    DispatchQueue.main.async { self?.syncDepth(allowHeal: !ctx.isCancelled) }
+                    // Extract `isCancelled` synchronously: UIKit's `_UIViewControllerTransitionCoordinator`
+                    // holds an unretained `_mainContext` that is deallocated once the completion returns,
+                    // so capturing `ctx` into `DispatchQueue.main.async` crashes with SIGSEGV in objc_msgSend.
+                    let allowHeal = !ctx.isCancelled
+                    DispatchQueue.main.async {
+                        self?.syncDepth(allowHeal: allowHeal)
+                    }
                 }
-            } else { syncDepth(allowHeal: false) }
+            } else {
+                DispatchQueue.main.async { [weak self] in
+                    self?.syncDepth(allowHeal: false)
+                }
+            }
         }
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            DispatchQueue.main.async { [weak self] in self?.syncDepth(allowHeal: true) }
+            DispatchQueue.main.async { [weak self] in
+                self?.syncDepth(allowHeal: true)
+            }
         }
 
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
-            if (navigationController?.viewControllers.count ?? 1) > 1 { onAtRootChange?(false) }
+            let count = navigationController?.viewControllers.count ?? 1
+            if count > 1 {
+                DispatchQueue.main.async { [weak self] in
+                    self?.syncDepth(allowHeal: false)
+                }
+            }
         }
 
         override func viewDidDisappear(_ animated: Bool) {
             super.viewDidDisappear(animated)
-            syncDepth(allowHeal: false)
+            DispatchQueue.main.async { [weak self] in
+                self?.syncDepth(allowHeal: false)
+            }
         }
 
         func syncDepth(allowHeal: Bool) {
