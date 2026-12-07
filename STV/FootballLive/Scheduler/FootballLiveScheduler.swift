@@ -8,6 +8,7 @@ final class FootballLiveScheduler {
     private var date: Date?
     private var isVisible = false
     private var isForeground = true
+    private var needsForegroundReconciliation = false
 
     init(store: FootballLiveStore) { self.store = store }
 
@@ -28,6 +29,11 @@ final class FootballLiveScheduler {
     func setForeground(_ foreground: Bool) {
         guard isForeground != foreground else { return }
         isForeground = foreground
+        if foreground {
+            // iOS may suspend this scheduler for hours; mark the next visible run for
+            // an authoritative foreground reconciliation rather than trusting its old timer.
+            needsForegroundReconciliation = true
+        }
         restartIfNeeded()
     }
 
@@ -47,14 +53,21 @@ final class FootballLiveScheduler {
         }
         let slugs = leagueSlugs
         let selectedDate = date
+        let shouldReconcileForeground = needsForegroundReconciliation
+        needsForegroundReconciliation = false
         loopTask = Task { [weak self, weak store] in
             guard let store else { return }
-            await store.load(leagueSlugs: slugs, date: selectedDate)
-            // Persisted live/overdue fixtures must not wait for the first timer tick.
-            await store.refreshLiveMatches(leagueSlugs: slugs)
-            var lastKickoffCorrectionAt = Date.distantPast
+            if shouldReconcileForeground {
+                // Cached cards remain visible while the forced ESPN reconciliation runs.
+                await store.refreshAfterForeground(leagueSlugs: slugs, date: selectedDate)
+            } else {
+                await store.load(leagueSlugs: slugs, date: selectedDate)
+                // Persisted live/overdue fixtures must not wait for the first timer tick.
+                await store.refreshLiveMatches(leagueSlugs: slugs)
+            }
+            var lastKickoffCorrectionAt = Date()
             var lastFullScoreboardAt = Date()
-            if Self.hasKickoffCorrectionCandidates(store.matches) {
+            if !shouldReconcileForeground, Self.hasKickoffCorrectionCandidates(store.matches) {
                 // Single-event responses can lag right at kickoff; revalidate the full
                 // day once so a cached "scheduled" card can become live with its score.
                 await store.load(leagueSlugs: slugs, date: selectedDate, forceRefresh: true)
