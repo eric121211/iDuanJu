@@ -1,4 +1,27 @@
 import SwiftUI
+import UIKit
+
+/// Pure visibility & self-healing rules for the root tab navigation surfaces.
+enum RootTabNavVisibility {
+    static func shouldShowNav(pathIsEmpty: Bool, atRoot: Bool) -> Bool { pathIsEmpty && atRoot }
+    static func shouldHealStalePath(navStackCount: Int, pathIsEmpty: Bool, hasActiveTransition: Bool) -> Bool {
+        navStackCount <= 1 && !pathIsEmpty && !hasActiveTransition
+    }
+}
+import UIKit
+
+/// Pure visibility & self-healing rules for the root floating tab bar / navigation rail.
+enum RootTabNavVisibility {
+    static func shouldShowNav(pathIsEmpty: Bool, atRoot: Bool) -> Bool {
+        pathIsEmpty && atRoot
+    }
+
+    /// True when UIKit's `UINavigationController` has already settled at root (`count <= 1`),
+    /// no push/pop transition is in flight, yet SwiftUI's `NavigationPath` stayed non-empty (desync).
+    static func shouldHealStalePath(navStackCount: Int, pathIsEmpty: Bool, hasActiveTransition: Bool) -> Bool {
+        navStackCount <= 1 && !pathIsEmpty && !hasActiveTransition
+    }
+}
 
 private struct RootTabActiveKey: EnvironmentKey { static let defaultValue = true }
 extension EnvironmentValues {
@@ -28,6 +51,7 @@ struct RootTabView: View {
     @State private var tabDirection: CGFloat = 0
     @State private var mountedTabs: Set<Int>
     @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
+    @State private var atRoot = Array(repeating: true, count: 8)
     @State private var musicDragProgress: CGFloat = 0
     @Namespace private var musicPlayerNS
 
@@ -79,7 +103,7 @@ struct RootTabView: View {
         GeometryReader { geo in
             let metrics = LayoutMetrics(width: geo.size.width, height: geo.size.height)
             let navItems = Self.visibleItems(showTVBox: gate.showTVBoxTab, showFootballLive: gate.showFootballLiveTab, showMusic: gate.showMusicTab, showNovel: gate.showNovelTab)
-            let showNav = paths[tab].isEmpty
+            let showNav = RootTabNavVisibility.shouldShowNav(pathIsEmpty: paths[tab].isEmpty, atRoot: atRoot[tab])
             let showRail = showNav && metrics.useRail
             let showBottomBar = showNav && !metrics.useRail
             let rootBg = (tab == Self.musicTabId) ? YMTheme.base(colorScheme) : STVTheme.bg
@@ -115,21 +139,27 @@ struct RootTabView: View {
                     .background(rootBg.ignoresSafeArea())
                     .tint(STVTheme.accent)
                     .overlay(alignment: .bottom) {
-                        VStack(spacing: 10) {
-                            if !metrics.useRail && musicPlayer.shouldShowGlobalMiniBar && !playerExpanded {
-                                MusicMiniPlayerBar(playerNS: musicPlayerNS)
-                                    .padding(.horizontal, 14)
-                                    .padding(.bottom, showBottomBar ? 0 : 10)
-                                    .transition(DS.transition(.move(edge: .bottom).combined(with: .opacity), reduce: reduceMotion))
-                            }
-                            if showBottomBar {
+                        ZStack(alignment: .bottom) {
+                            // Keep GlassTabBar stably mounted on compact widths instead of tearing down /
+                            // re-inserting LiquidGlassGroup mid-swipe-back, which can leave the bar invisible on iOS 18/26.
+                            if !metrics.useRail {
                                 GlassTabBar(selection: $tab, items: navItems) { i in
                                     if i == tab { paths[i] = NavigationPath() }
                                 }
-                                .transition(DS.transition(.move(edge: .bottom).combined(with: .opacity), reduce: reduceMotion))
+                                .opacity(showBottomBar ? 1 : 0)
+                                .offset(y: showBottomBar ? 0 : (reduceMotion ? 0 : 96))
+                                .allowsHitTesting(showBottomBar)
+                                .accessibilityHidden(!showBottomBar)
+                                .animation(DS.motion(DS.select, reduce: reduceMotion), value: showBottomBar)
+                            }
+                            if !metrics.useRail && musicPlayer.shouldShowGlobalMiniBar && !playerExpanded {
+                                MusicMiniPlayerBar(playerNS: musicPlayerNS)
+                                    .padding(.horizontal, 14)
+                                    .padding(.bottom, showBottomBar ? 64 : 10)
+                                    .transition(DS.transition(.move(edge: .bottom).combined(with: .opacity), reduce: reduceMotion))
+                                    .animation(DS.motion(DS.select, reduce: reduceMotion), value: showBottomBar)
                             }
                         }
-                        .animation(DS.motion(DS.select, reduce: reduceMotion), value: showBottomBar)
                         .animation(DS.motion(DS.select, reduce: reduceMotion), value: musicPlayer.shouldShowGlobalMiniBar)
                     }
                     .overlay(alignment: .bottomTrailing) {
@@ -167,15 +197,16 @@ struct RootTabView: View {
                     .compatOnChange(of: colorScheme) { _ in
                         StatusBarGate.shared.refreshAppearance()
                     }
-                    Group {
-                        if showRail {
-                            GlassNavigationRail(selection: $tab, items: navItems, searchTag: Self.searchTabId) { i in
-                                if i == tab { paths[i] = NavigationPath() }
-                            }
-                            .transition(DS.transition(.move(edge: .leading).combined(with: .opacity), reduce: reduceMotion))
+                    if metrics.useRail {
+                        GlassNavigationRail(selection: $tab, items: navItems, searchTag: Self.searchTabId) { i in
+                            if i == tab { paths[i] = NavigationPath() }
                         }
+                        .opacity(showRail ? 1 : 0)
+                        .offset(x: showRail ? 0 : (reduceMotion ? 0 : -88))
+                        .allowsHitTesting(showRail)
+                        .accessibilityHidden(!showRail)
+                        .animation(DS.motion(DS.select, reduce: reduceMotion), value: showRail)
                     }
-                    .animation(DS.motion(DS.select, reduce: reduceMotion), value: showRail)
                 }
                 .clipShape(UnclippedOrRoundedShape(radius: rootCorner))
                 .scaleEffect(rootScale)
@@ -221,7 +252,16 @@ struct RootTabView: View {
         if mountedTabs.contains(idx) || tab == idx {
             let active = tab == idx
             let slideOffset: CGFloat = (active || reduceMotion) ? 0 : (idx == outgoingTab ? -tabDirection * 18 : tabDirection * 18)
-            Stack(path: $paths[idx], reserveBottomBar: reserveBottomBar, leadingRail: leadingRail, content: content)
+            Stack(
+                path: $paths[idx],
+                isActive: active,
+                reserveBottomBar: reserveBottomBar,
+                leadingRail: leadingRail,
+                onAtRootChange: { isAtRoot in
+                    if atRoot[idx] != isAtRoot { atRoot[idx] = isAtRoot }
+                },
+                content: content
+            )
                 .environment(\.rootTabActive, active)
                 .opacity(active ? 1 : 0)
                 .offset(x: slideOffset)
@@ -250,8 +290,10 @@ private struct UnclippedOrRoundedShape: Shape {
 private struct Stack<V: View>: View {
     @Environment(\.colorScheme) private var colorScheme
     @Binding var path: NavigationPath
+    var isActive: Bool = true
     var reserveBottomBar: Bool = true
     var leadingRail: CGFloat = 0
+    var onAtRootChange: (Bool) -> Void = { _ in }
     @ViewBuilder var content: V
     @Namespace private var ns
     var body: some View {
@@ -263,8 +305,88 @@ private struct Stack<V: View>: View {
                 .toolbarColorScheme(colorScheme, for: .navigationBar)
                 .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: reserveBottomBar ? GlassTabBar.clearance : 0) }
                 .routes()
-        }.environment(\.zoomNS, ns)
-        .environment(\.appNavigationPath, $path)
+        }.environment(\\.zoomNS, ns)
+        .environment(\\.appNavigationPath, $path)
+    }
+}
+
+/// Keeps each tab's navigation visibility synchronized with UIKit and repairs stale SwiftUI paths.
+private struct NavRootLifecycleObserver: UIViewControllerRepresentable {
+    let isActive: Bool
+    let pathIsEmpty: Bool
+    let onAtRootChange: (Bool) -> Void
+    let onHealStalePath: () -> Void
+
+    func makeUIViewController(context: Context) -> ObserverVC {
+        let vc = ObserverVC()
+        vc.pathIsEmpty = pathIsEmpty
+        vc.onAtRootChange = onAtRootChange
+        vc.onHealStalePath = onHealStalePath
+        return vc
+    }
+
+    func updateUIViewController(_ vc: ObserverVC, context: Context) {
+        let becameActive = !vc.wasActive && isActive
+        vc.wasActive = isActive
+        vc.pathIsEmpty = pathIsEmpty
+        vc.onAtRootChange = onAtRootChange
+        vc.onHealStalePath = onHealStalePath
+        if becameActive || (isActive && !pathIsEmpty) {
+            DispatchQueue.main.async { [weak vc] in vc?.syncDepth(allowHeal: becameActive) }
+        }
+    }
+
+    final class ObserverVC: UIViewController {
+        var wasActive = false
+        var pathIsEmpty = true
+        var onAtRootChange: ((Bool) -> Void)?
+        var onHealStalePath: (() -> Void)?
+        private var fgObserver: NSObjectProtocol?
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.isHidden = true
+            view.isUserInteractionEnabled = false
+            fgObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.syncDepth(allowHeal: true)
+            }
+        }
+
+        deinit { if let fgObserver { NotificationCenter.default.removeObserver(fgObserver) } }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            if let coord = navigationController?.transitionCoordinator {
+                coord.animate(alongsideTransition: nil) { [weak self] ctx in
+                    DispatchQueue.main.async { self?.syncDepth(allowHeal: !ctx.isCancelled) }
+                }
+            } else { syncDepth(allowHeal: false) }
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            DispatchQueue.main.async { [weak self] in self?.syncDepth(allowHeal: true) }
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            if (navigationController?.viewControllers.count ?? 1) > 1 { onAtRootChange?(false) }
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            syncDepth(allowHeal: false)
+        }
+
+        func syncDepth(allowHeal: Bool) {
+            guard let nav = navigationController else { return }
+            let count = nav.viewControllers.count
+            let hasTransition = nav.transitionCoordinator != nil
+            onAtRootChange?(count <= 1)
+            if allowHeal && RootTabNavVisibility.shouldHealStalePath(navStackCount: count, pathIsEmpty: pathIsEmpty, hasActiveTransition: hasTransition) {
+                onHealStalePath?()
+            }
+        }
     }
 }
 
