@@ -54,7 +54,9 @@ final class FootballLiveScheduler {
         let slugs = leagueSlugs
         let selectedDate = date
         let shouldReconcileForeground = needsForegroundReconciliation && Self.isToday(selectedDate)
-        needsForegroundReconciliation = false
+        if shouldReconcileForeground {
+            needsForegroundReconciliation = false
+        }
         loopTask = Task { [weak self, weak store] in
             guard let store else { return }
             if shouldReconcileForeground {
