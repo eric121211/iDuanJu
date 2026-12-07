@@ -304,9 +304,21 @@ private struct Stack<V: View>: View {
                 .toolbar(.hidden, for: .tabBar)
                 .toolbarColorScheme(colorScheme, for: .navigationBar)
                 .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: reserveBottomBar ? GlassTabBar.clearance : 0) }
+                .background(
+                    NavRootLifecycleObserver(
+                        isActive: isActive,
+                        pathIsEmpty: path.isEmpty,
+                        onAtRootChange: onAtRootChange,
+                        onHealStalePath: {
+                            if !path.isEmpty { path = NavigationPath() }
+                        }
+                    )
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
+                )
                 .routes()
-        }.environment(\\.zoomNS, ns)
-        .environment(\\.appNavigationPath, $path)
+        }.environment(\.zoomNS, ns)
+        .environment(\.appNavigationPath, $path)
     }
 }
 
