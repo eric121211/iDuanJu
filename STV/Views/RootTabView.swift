@@ -8,21 +8,6 @@ enum RootTabNavVisibility {
         navStackCount <= 1 && !pathIsEmpty && !hasActiveTransition
     }
 }
-import UIKit
-
-/// Pure visibility & self-healing rules for the root floating tab bar / navigation rail.
-enum RootTabNavVisibility {
-    static func shouldShowNav(pathIsEmpty: Bool, atRoot: Bool) -> Bool {
-        pathIsEmpty && atRoot
-    }
-
-    /// True when UIKit's `UINavigationController` has already settled at root (`count <= 1`),
-    /// no push/pop transition is in flight, yet SwiftUI's `NavigationPath` stayed non-empty (desync).
-    static func shouldHealStalePath(navStackCount: Int, pathIsEmpty: Bool, hasActiveTransition: Bool) -> Bool {
-        navStackCount <= 1 && !pathIsEmpty && !hasActiveTransition
-    }
-}
-
 private struct RootTabActiveKey: EnvironmentKey { static let defaultValue = true }
 extension EnvironmentValues {
     var rootTabActive: Bool {
