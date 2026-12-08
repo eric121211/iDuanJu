@@ -1423,7 +1423,17 @@ private struct FootballMatchScoreHero: View {
     let awayRank: Int?
     let detailEvents: [FootballLiveEvent]?
     private var shootoutScore: FootballLiveShootoutScore? {
-        FootballLiveShootoutScore.make(events: detailEvents ?? match.events, homeTeamID: match.homeTeam.id, awayTeamID: match.awayTeam.id)
+        let scoreboardAttempts = match.events.filter(\.isShootoutAttempt)
+        let detailAttempts = (detailEvents ?? []).filter(\.isShootoutAttempt)
+        // Detail may return an empty/partial event list; do not let it hide richer scoreboard events.
+        let preferredEvents = detailAttempts.count > scoreboardAttempts.count
+            ? (detailEvents ?? [])
+            : match.events
+        return FootballLiveShootoutScore.make(
+            events: preferredEvents,
+            homeTeamID: match.homeTeam.id,
+            awayTeamID: match.awayTeam.id
+        )
     }
     /// 排名徽章点击 → 完整积分榜页。
     var onOpenStandings: (() -> Void)? = nil
