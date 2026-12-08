@@ -1136,10 +1136,17 @@ struct FootballMatchCard: View {
                             )
                         }
                         if let shootout = match.shootoutScore {
-                            Text("点球 \(shootout.displayText)")
+                            let winnerName = shootout.home == shootout.away
+                                ? nil
+                                : (shootout.home > shootout.away ? match.homeTeam.displayName : match.awayTeam.displayName)
+                            let label = displayState == .finished
+                                ? winnerName.map { "点球 \(shootout.displayText) · \($0)胜" } ?? "点球 \(shootout.displayText)"
+                                : "点球 \(shootout.displayText)"
+                            Text(label)
                                 .font(.system(size: 10, weight: .medium).monospacedDigit())
                                 .foregroundStyle(STVTheme.secondary)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
                         // 无进行中时钟时（中场休息/中断/已完赛等）回显比赛日期与时间，保持卡片视觉平衡。
                         if footballLiveClockText(match, now: now) == nil, let dateText = matchDateText(match) {
@@ -1587,10 +1594,17 @@ private struct FootballMatchScoreHero: View {
                             .lineLimit(1)
                     }
                     if let shootout = shootoutScore {
-                        Text("点球 \(shootout.displayText)")
+                        let winnerName = shootout.home == shootout.away
+                            ? nil
+                            : (shootout.home > shootout.away ? match.homeTeam.displayName : match.awayTeam.displayName)
+                        let label = displayState == .finished
+                            ? winnerName.map { "点球 \(shootout.displayText) · \($0)胜" } ?? "点球 \(shootout.displayText)"
+                            : "点球 \(shootout.displayText)"
+                        Text(label)
                             .font(.system(size: 11, weight: .medium).monospacedDigit())
                             .foregroundStyle(onSurfaceTertiary)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                     if let clock = footballLiveClockText(match, now: displayNow) {
                         FootballLiveMinuteLabel(
