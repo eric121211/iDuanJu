@@ -267,7 +267,8 @@ enum ESPNFootballMapper {
         else { kind = .other }
         let periodNumber = value.period?.number
         let periodText = value.period?.displayValue?.lowercased() ?? ""
-        let isShootout = (periodNumber ?? 0) >= 5 || periodText.contains("shootout") || periodText.contains("penalt")
+        let isShootout = kind == .penalty &&
+            ((periodNumber ?? 0) >= 5 || periodText.contains("shootout") || periodText.contains("penalt"))
         let shootoutScored: Bool? = {
             guard isShootout else { return nil }
             if ["miss", "saved", "wide", "off target", "not scored"].contains(where: normalized.contains) { return false }
