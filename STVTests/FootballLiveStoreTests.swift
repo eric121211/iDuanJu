@@ -501,9 +501,10 @@ final class FootballLiveStoreTests: XCTestCase {
         }
         struct Stub: FootballLiveScoreboardProviding {
             let counter: Counter
+            let returnedMatch: FootballLiveMatch
             func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
                 await counter.increment()
-                return []
+                return [returnedMatch]
             }
         }
 
@@ -512,29 +513,39 @@ final class FootballLiveStoreTests: XCTestCase {
         let historicalDate = await MainActor.run {
             FootballLiveStore.localQueryDate(containing: Date().addingTimeInterval(-2 * 24 * 60 * 60))
         }
-        let cached = makeMatch("historical-missing-fixture", state: .scheduled)
+        let cachedA = makeMatch("historical-matched-fixture", state: .scheduled)
+        let cachedB = makeMatch("historical-missing-fixture", state: .scheduled)
+        var returned = makeMatch("historical-matched-fixture", state: .finished)
+        returned.homeScore = 2
+        returned.awayScore = 1
         let cache = FootballLiveCache(directory: directory)
         let cacheKey = await MainActor.run {
             FootballLiveStore.makeCacheKey(slugs: ["eng.1"], date: historicalDate)
         }
-        await cache.write(matches: [cached], providerID: "espn", cacheKey: cacheKey, ttl: 7 * 24 * 60 * 60)
+        await cache.write(matches: [cachedA, cachedB], providerID: "espn", cacheKey: cacheKey, ttl: 7 * 24 * 60 * 60)
 
         let counter = Counter()
         let store = await MainActor.run {
-            FootballLiveStore(service: ESPNFootballService(provider: Stub(counter: counter)), cache: cache)
+            FootballLiveStore(
+                service: ESPNFootballService(provider: Stub(counter: counter, returnedMatch: returned)),
+                cache: cache
+            )
         }
         await store.load(leagueSlugs: ["eng.1"], date: historicalDate)
 
         let first = await store.refreshHistoricalCachedStatusesIfNeeded(leagueSlugs: ["eng.1"], date: historicalDate)
         let second = await store.refreshHistoricalCachedStatusesIfNeeded(leagueSlugs: ["eng.1"], date: historicalDate)
         let snapshot = await MainActor.run { store.matches }
-
-        XCTAssertFalse(first, "未匹配到待校准赛事时不能记为成功")
-        XCTAssertFalse(second, "部分/空响应不得触发 15 分钟成功冷却")
         let requestCount = await counter.value
+
+        XCTAssertFalse(first, "只返回部分待校准赛事时不能记为成功")
+        XCTAssertFalse(second, "部分响应不得触发 15 分钟成功冷却")
         XCTAssertEqual(requestCount, 2, "下一次进入时应允许重试")
-        XCTAssertEqual(snapshot.count, 1, "校准失败不得增删缓存赛程")
-        XCTAssertEqual(snapshot.first?.state, .scheduled, "未匹配到的赛事应保持缓存状态")
+        XCTAssertEqual(snapshot.count, 2, "校准不得增删缓存赛程")
+        XCTAssertEqual(snapshot.first(where: { $0.id == cachedA.id })?.state, .finished,
+                       "已匹配赛事可以更新")
+        XCTAssertEqual(snapshot.first(where: { $0.id == cachedB.id })?.state, .scheduled,
+                       "未匹配赛事应保留原状态")
         await store.cancelPendingRefresh()
     }
 
