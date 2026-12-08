@@ -472,7 +472,9 @@ final class FootballLiveStore: ObservableObject {
             lastReceivedAt = receivedAt
             lastBatchScoreboardAt = receivedAt
             lastError = nil
-            isStale = false
+            // A partial historical response may improve matched fixtures, but the cache
+            // is not fully reconciled until every required event ID is present.
+            isStale = !requiredFixturesMatched
             storeMemorySnapshot(snapshot, key: key, savedAt: receivedAt)
             await cache.write(
                 matches: snapshot,
