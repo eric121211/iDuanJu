@@ -389,7 +389,8 @@ enum ESPNFootballDetailMapper {
                 }(),
                 isPenalty: play.penaltyKick ?? false, isOwnGoal: play.ownGoal ?? false,
                 periodNumber: play.period?.number,
-                isShootoutAttempt: Self.isShootoutPeriod(play.period) || eventTypeText.contains("shootout"),
+                isShootoutAttempt: kind == .penalty &&
+                    (Self.isShootoutPeriod(play.period) || eventTypeText.contains("shootout")),
                 shootoutScored: Self.shootoutOutcome(description: eventTypeText, scoringPlay: play.scoringPlay, period: play.period)
             )
         }
