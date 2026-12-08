@@ -60,9 +60,9 @@ final class FootballLiveScheduler {
             guard let store else { return }
             if shouldReconcileForeground {
                 // Cached cards remain visible while the ESPN batch status reconciliation runs.
-                await store.refreshAfterForeground(leagueSlugs: slugs, date: selectedDate)
-                // 若页面切换/再次进入后台导致本轮被取消，保留标记供下一次可见运行补做。
-                if !Task.isCancelled {
+                let reconciled = await store.refreshAfterForeground(leagueSlugs: slugs, date: selectedDate)
+                // 只有批量状态校准成功才清除标记；任务取消或网络失败都留待轮询重试。
+                if reconciled, !Task.isCancelled {
                     self?.needsForegroundReconciliation = false
                 }
             } else {
@@ -85,7 +85,9 @@ final class FootballLiveScheduler {
                 guard self?.isVisible == true, self?.isForeground == true else { break }
                 // 完场等不再变化的日期直接沿用已加载数据，不再重复请求；
                 // 直播/未开始的赛程继续轮询以刷新比分与状态。
-                guard Self.needsPolling(store.matches) else { break }
+                let needsStatusRetry = self?.needsForegroundReconciliation == true
+                    && Self.isToday(selectedDate)
+                guard Self.needsPolling(store.matches) || needsStatusRetry else { break }
                 // 连续失败说明 ESPN 限流或网络不可用：指数退避，避免固定 30s 重试
                 // 与多级子请求叠加把限流窗口无限拉长（比分卡冻结 15-30 分钟的根源）。
                 if store.lastError != nil { failureStreak += 1 } else { failureStreak = 0 }
@@ -99,6 +101,15 @@ final class FootballLiveScheduler {
                     try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 } catch { break }
                 guard !Task.isCancelled, self?.isVisible == true, self?.isForeground == true else { break }
+                // 后台恢复校准若遇到网络/ESPN 临时失败，沿用退避周期重试整联赛批量状态；
+                // 这条路径不受单场 4 小时纠偏窗口限制。
+                if self?.needsForegroundReconciliation == true, Self.isToday(selectedDate) {
+                    let reconciled = await store.refreshAfterForeground(leagueSlugs: slugs, date: selectedDate)
+                    if reconciled, !Task.isCancelled {
+                        self?.needsForegroundReconciliation = false
+                    }
+                }
+                guard !Task.isCancelled else { break }
                 // Kickoff correction: while ESPN still reports a kicked-off fixture as
                 // scheduled, revalidate the full day at most once a minute. Otherwise the
                 // cached card can stay "未开始" forever if the single-event response lags.
