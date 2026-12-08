@@ -452,7 +452,8 @@ enum ESPNFootballDetailMapper {
     private static func shootoutOutcome(description: String, scoringPlay: Bool?, period: ESPNFootballDetailDTO.PlayPeriod?) -> Bool? {
         guard isShootoutPeriod(period) || description.contains("shootout") else { return nil }
         if ["miss", "saved", "wide", "off target", "not scored"].contains(where: description.contains) { return false }
-        if scoringPlay == true || ["scored", "converted", "made", "penalty goal"].contains(where: description.contains) { return true }
+        if let scoringPlay { return scoringPlay }
+        if ["scored", "converted", "made", "penalty goal"].contains(where: description.contains) { return true }
         return nil
     }
 
