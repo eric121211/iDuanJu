@@ -494,6 +494,49 @@ final class FootballLiveStoreTests: XCTestCase {
         await store.cancelPendingRefresh()
     }
 
+    func testHistoricalPartialScoreboardResponseRemainsRetryable() async throws {
+        actor Counter {
+            private(set) var value = 0
+            func increment() { value += 1 }
+        }
+        struct Stub: FootballLiveScoreboardProviding {
+            let counter: Counter
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
+                await counter.increment()
+                return []
+            }
+        }
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let historicalDate = await MainActor.run {
+            FootballLiveStore.localQueryDate(containing: Date().addingTimeInterval(-2 * 24 * 60 * 60))
+        }
+        let cached = makeMatch("historical-missing-fixture", state: .scheduled)
+        let cache = FootballLiveCache(directory: directory)
+        let cacheKey = await MainActor.run {
+            FootballLiveStore.makeCacheKey(slugs: ["eng.1"], date: historicalDate)
+        }
+        await cache.write(matches: [cached], providerID: "espn", cacheKey: cacheKey, ttl: 7 * 24 * 60 * 60)
+
+        let counter = Counter()
+        let store = await MainActor.run {
+            FootballLiveStore(service: ESPNFootballService(provider: Stub(counter: counter)), cache: cache)
+        }
+        await store.load(leagueSlugs: ["eng.1"], date: historicalDate)
+
+        let first = await store.refreshHistoricalCachedStatusesIfNeeded(leagueSlugs: ["eng.1"], date: historicalDate)
+        let second = await store.refreshHistoricalCachedStatusesIfNeeded(leagueSlugs: ["eng.1"], date: historicalDate)
+        let snapshot = await MainActor.run { store.matches }
+
+        XCTAssertFalse(first, "未匹配到待校准赛事时不能记为成功")
+        XCTAssertFalse(second, "部分/空响应不得触发 15 分钟成功冷却")
+        XCTAssertEqual(await counter.value, 2, "下一次进入时应允许重试")
+        XCTAssertEqual(snapshot.count, 1, "校准失败不得增删缓存赛程")
+        XCTAssertEqual(snapshot.first?.state, .scheduled, "未匹配到的赛事应保持缓存状态")
+        await store.cancelPendingRefresh()
+    }
+
     func testHistoricalFinishedFixturesWithCompleteScoresSkipStatusRequest() async throws {
         actor Counter {
             private(set) var value = 0
