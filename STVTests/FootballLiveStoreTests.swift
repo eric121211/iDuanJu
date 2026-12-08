@@ -531,7 +531,8 @@ final class FootballLiveStoreTests: XCTestCase {
 
         XCTAssertFalse(first, "未匹配到待校准赛事时不能记为成功")
         XCTAssertFalse(second, "部分/空响应不得触发 15 分钟成功冷却")
-        XCTAssertEqual(await counter.value, 2, "下一次进入时应允许重试")
+        let requestCount = await counter.value
+        XCTAssertEqual(requestCount, 2, "下一次进入时应允许重试")
         XCTAssertEqual(snapshot.count, 1, "校准失败不得增删缓存赛程")
         XCTAssertEqual(snapshot.first?.state, .scheduled, "未匹配到的赛事应保持缓存状态")
         await store.cancelPendingRefresh()
