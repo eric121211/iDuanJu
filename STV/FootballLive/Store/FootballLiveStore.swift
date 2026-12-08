@@ -775,6 +775,7 @@ final class FootballLiveStore: ObservableObject {
         detailTasks.removeAll(); detailTaskTokens.removeAll(); detailLoadingIDs.removeAll()
         await cache.removeAll()
         memorySnapshots.removeAll()
+        historicalStatusReconciledAt.removeAll()
         matches = []
         matchDetails = [:]
         detailErrors = [:]
@@ -808,6 +809,48 @@ final class FootballLiveStore: ObservableObject {
               Date().timeIntervalSince(receivedAt) < FootballLiveScheduler.sharedScoreboardFreshness,
               let current = matches.first(where: { $0.providerEventID == eventID }) else { return false }
         return current.displayState() == current.state
+    }
+
+    /// Historical cache reconciliation is deliberately throttled per league/date query.
+    /// A successful pass is remembered for 15 minutes; failures remain retryable.
+    private var historicalStatusReconciledAt: [String: Date] = [:]
+
+    /// 校准历史日期的缓存状态：先由 load() 展示缓存，再按需请求每个联赛一次批量 scoreboard。
+    /// 完赛且比分完整/已取消的比赛不请求；不触发赛程重载或单场轮询。
+    @discardableResult
+    func refreshHistoricalCachedStatusesIfNeeded(leagueSlugs: [String], date: Date?) async -> Bool {
+        guard !Task.isCancelled, let date,
+              date < Self.localQueryDate(containing: Date()) else { return false }
+
+        var seenSlugs = Set<String>()
+        let slugs = leagueSlugs.filter {
+            ESPNFootballProvider.isValidLeagueSlug($0) && seenSlugs.insert($0).inserted
+        }
+        guard !slugs.isEmpty else { return false }
+        let key = Self.makeCacheKey(slugs: slugs, date: date)
+        guard activeCacheKey == key, !matches.isEmpty else { return false }
+
+        let needsCalibration = matches.contains { match in
+            switch match.state {
+            case .scheduled, .live, .halftime, .extraTime, .penalties, .suspended, .postponed, .unknown:
+                return true
+            case .finished:
+                return match.homeScore == nil || match.awayScore == nil
+            case .cancelled:
+                return false
+            }
+        }
+        guard needsCalibration else { return true }
+
+        let now = Date()
+        if let lastSuccess = historicalStatusReconciledAt[key],
+           now.timeIntervalSince(lastSuccess) < 15 * 60 {
+            return true
+        }
+
+        let reconciled = await refreshCachedMatchStatuses(leagueSlugs: slugs, date: date)
+        if reconciled { historicalStatusReconciledAt[key] = Date() }
+        return reconciled
     }
 
     /// 每次整批数据只把球队交给插件批量映射；未命中时沿用当前快照中已确认的中文名。
