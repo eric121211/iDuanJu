@@ -56,14 +56,15 @@ final class FootballLiveScheduler {
         // 只在真实的后台→前台恢复时做当天批量状态校准。
         // 首次进入/冷启动仍走原有 load 与直播刷新路径，不额外改变赛程加载行为。
         let shouldReconcileForeground = Self.isToday(selectedDate) && needsForegroundReconciliation
-        if shouldReconcileForeground {
-            needsForegroundReconciliation = false
-        }
         loopTask = Task { [weak self, weak store] in
             guard let store else { return }
             if shouldReconcileForeground {
                 // Cached cards remain visible while the ESPN batch status reconciliation runs.
                 await store.refreshAfterForeground(leagueSlugs: slugs, date: selectedDate)
+                // 若页面切换/再次进入后台导致本轮被取消，保留标记供下一次可见运行补做。
+                if !Task.isCancelled {
+                    self?.needsForegroundReconciliation = false
+                }
             } else {
                 await store.load(leagueSlugs: slugs, date: selectedDate)
                 // Persisted live/overdue fixtures must not wait for the first timer tick.
