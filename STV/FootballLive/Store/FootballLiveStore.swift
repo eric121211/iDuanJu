@@ -88,6 +88,8 @@ final class FootballLiveStore: ObservableObject {
     private var lastLiveSnapshotAttemptAt: [String: Date] = [:]
     private var activeCacheKey: String?
     private var activeCacheDate: Date?
+    /// Timestamp of the last successful full-league scoreboard, distinct from single-match updates.
+    private var lastBatchScoreboardAt: Date?
     /// 跨查询、跨日期保留每场比赛首次确认完场的时间，避免切换赛事/日期后重新计时。
     private var finishObservations: [String: Date] = [:]
 
@@ -136,6 +138,7 @@ final class FootballLiveStore: ObservableObject {
         activeCacheKey = key
         activeCacheDate = date
         if queryChanged {
+            lastBatchScoreboardAt = nil
             if let snapshot = memorySnapshots[key] {
                 matches = snapshot.matches
                 lastReceivedAt = snapshot.savedAt
@@ -218,7 +221,8 @@ final class FootballLiveStore: ObservableObject {
                 // 整批与单场刷新共用同一个写入入口，避免两套合并逻辑产生状态分歧。
                 self.apply(localizedFetched, source: .batch, revisionsAtRequestStart: matchRevisionsAtRequestStart)
                 let now = Date()
-                self.lastReceivedAt = now; self.isStale = false; self.isLoading = false; self.refreshTask = nil
+                self.lastReceivedAt = now; self.lastBatchScoreboardAt = now
+                self.isStale = false; self.isLoading = false; self.refreshTask = nil
                 self.storeMemorySnapshot(self.matches, key: key, savedAt: now)
                 await self.cache.write(matches: self.matches, providerID: self.providerID, cacheKey: key,
                                        ttl: Self.cacheTTL(for: self.matches), now: now)
@@ -381,8 +385,8 @@ final class FootballLiveStore: ObservableObject {
         defer { statusRefreshInProgressKeys.remove(key) }
 
         // 刚刚由 load() 从网络取得的整批数据已经足够新，不要立即重复请求。
-        if let lastReceivedAt,
-           Date().timeIntervalSince(lastReceivedAt) < FootballLiveScheduler.sharedScoreboardFreshness {
+        if let lastBatchScoreboardAt,
+           Date().timeIntervalSince(lastBatchScoreboardAt) < FootballLiveScheduler.sharedScoreboardFreshness {
             return
         }
 
@@ -442,6 +446,7 @@ final class FootballLiveStore: ObservableObject {
             // 缺失比赛保留原样，绝不因批量响应不完整而从缓存列表删除。
             let snapshot = matches
             lastReceivedAt = receivedAt
+            lastBatchScoreboardAt = receivedAt
             lastError = nil
             isStale = false
             storeMemorySnapshot(snapshot, key: key, savedAt: receivedAt)
@@ -774,6 +779,7 @@ final class FootballLiveStore: ObservableObject {
         activeCacheKey = nil
         activeCacheDate = nil
         lastReceivedAt = nil
+        lastBatchScoreboardAt = nil
         lastError = nil
         isStale = false
         isLoading = false
