@@ -138,6 +138,7 @@ final class FootballLiveStoreTests: XCTestCase {
         XCTAssertNil(otherQuery)
     }
 
+    @MainActor
     func testForegroundStatusReconciliationFinishesCachedFixtureBeyondFourHourWindow() async throws {
         actor Counter {
             private(set) var value = 0
