@@ -425,6 +425,14 @@ final class FootballLiveStore: ObservableObject {
                 }
                 updated.sourceUpdatedAt = incoming.sourceUpdatedAt ?? updated.sourceUpdatedAt
                 updated.receivedAt = max(updated.receivedAt, incoming.receivedAt)
+                if updated.state == .finished {
+                    updated.finishedAt = finishObservations[updated.id]
+                        ?? current.finishedAt
+                        ?? incoming.finishedAt
+                        ?? incoming.receivedAt
+                } else if updated.state != .unknown {
+                    updated.finishedAt = nil
+                }
                 matches[index] = updated
                 matchUpdateRevisions[updated.id, default: 0] &+= 1
                 recordFinishObservation(updated)
