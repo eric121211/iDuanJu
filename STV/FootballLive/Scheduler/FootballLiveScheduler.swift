@@ -9,9 +9,6 @@ final class FootballLiveScheduler {
     private var isVisible = false
     private var isForeground = true
     private var needsForegroundReconciliation = false
-    /// A cold launch starts in the foreground, so it may never receive a background→foreground
-    /// transition. Reconcile the selected local day on its first visible activation instead.
-    private var hasReconciledTodayForCurrentSelection = false
 
     init(store: FootballLiveStore) { self.store = store }
 
@@ -20,7 +17,6 @@ final class FootballLiveScheduler {
         guard self.leagueSlugs != leagueSlugs || self.date != date else { return }
         self.leagueSlugs = leagueSlugs
         self.date = date
-        hasReconciledTodayForCurrentSelection = false
         restartIfNeeded()
     }
 
@@ -43,9 +39,6 @@ final class FootballLiveScheduler {
 
     func stop() {
         isVisible = false
-        // Leaving the sports tab ends this visible activation. Re-entering it should
-        // reconcile today's cached status again, even if the app stayed foregrounded.
-        hasReconciledTodayForCurrentSelection = false
         loopTask?.cancel()
         loopTask = nil
         store.cancelPendingRefresh()
@@ -60,14 +53,11 @@ final class FootballLiveScheduler {
         }
         let slugs = leagueSlugs
         let selectedDate = date
-        // Reconcile on the first visible activation of today's selection as well as
-        // after returning from suspension. A cold launch has isForeground == true already,
-        // so relying only on setForeground(false→true) misses the overnight case.
-        let shouldReconcileForeground = Self.isToday(selectedDate)
-            && (needsForegroundReconciliation || !hasReconciledTodayForCurrentSelection)
+        // 只在真实的后台→前台恢复时做当天批量状态校准。
+        // 首次进入/冷启动仍走原有 load 与直播刷新路径，不额外改变赛程加载行为。
+        let shouldReconcileForeground = Self.isToday(selectedDate) && needsForegroundReconciliation
         if shouldReconcileForeground {
             needsForegroundReconciliation = false
-            hasReconciledTodayForCurrentSelection = true
         }
         loopTask = Task { [weak self, weak store] in
             guard let store else { return }
