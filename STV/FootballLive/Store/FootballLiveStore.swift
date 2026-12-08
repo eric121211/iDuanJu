@@ -355,43 +355,108 @@ final class FootballLiveStore: ObservableObject {
         matchRefreshTasks[key] = nil
     }
 
-    /// App 从后台恢复时，先强制校验当天整批比分，再补查仍错误停留在赛前状态的过时比赛。
-    /// 不显示用户手动刷新动画；只触碰赛事数据，不影响其他模块。
+    /// 冷启动或从后台恢复进入当天赛事页：
+    /// 先展示/加载赛程，再用 ESPN 整联赛 scoreboard 批量校准动态状态。
+    /// 命中旧缓存时不强制重载赛程列表，也不把所有比赛拆成单场请求。
     func refreshAfterForeground(leagueSlugs: [String], date: Date?) async {
-        cancelAllMatchRefreshes()
-        let epoch = matchRefreshEpoch
-        isAuthoritativeRefreshInProgress = true
-        isForegroundReconciliationInProgress = true
-        await load(leagueSlugs: leagueSlugs, date: date, forceRefresh: true)
-        isForegroundReconciliationInProgress = false
-        isAuthoritativeRefreshInProgress = false
-        guard epoch == matchRefreshEpoch else { return }
-
-        // 正常直播/临近开球赛事仍走原有单场动态刷新通道。
-        await refreshLiveMatches(leagueSlugs: leagueSlugs, force: true)
-        // 超过原 4 小时开球纠偏窗口的 stale scheduled 记录，整批接口若仍未纠正，
-        // 再逐场确认；限制在当前比赛日的 24 小时窗口内，避免刷新未来赛程。
-        await refreshOverdueScheduledMatches(leagueSlugs: leagueSlugs)
+        await load(leagueSlugs: leagueSlugs, date: date)
+        await refreshCachedMatchStatuses(leagueSlugs: leagueSlugs, date: date)
+        // 保留原有直播、临近开球及 4 小时内纠偏通道。
+        await refreshLiveMatches(leagueSlugs: leagueSlugs)
     }
 
-    private func refreshOverdueScheduledMatches(leagueSlugs: [String], limit: Int = 6) async {
-        let now = Date()
-        let selectedSlugs = Set(leagueSlugs)
-        let candidates = matches.filter { match in
-            guard match.state == .scheduled,
-                  selectedSlugs.contains(match.leagueSlug ?? ""),
-                  let kickoff = match.kickoffAt else { return false }
-            let elapsed = now.timeIntervalSince(kickoff)
-            return elapsed > 4 * 3600 && elapsed <= 24 * 3600
-        }.sorted {
-            ($0.kickoffAt ?? .distantPast) < ($1.kickoffAt ?? .distantPast)
+    /// 只通过每个联赛一次批量 scoreboard 核对当前缓存比赛。
+    /// 仅按 ESPN event ID 更新已有比赛的动态字段；不新增/删除/重排赛程，
+    /// 也不覆盖球队、联赛、赛事事件和统计等静态/详情数据。
+    func refreshCachedMatchStatuses(leagueSlugs: [String], date: Date?) async {
+        var seenSlugs = Set<String>()
+        let slugs = leagueSlugs.filter {
+            ESPNFootballProvider.isValidLeagueSlug($0) && seenSlugs.insert($0).inserted
+        }
+        guard !slugs.isEmpty else { return }
+        let key = Self.makeCacheKey(slugs: slugs, date: date)
+        guard activeCacheKey == key, !matches.isEmpty,
+              !isAuthoritativeRefreshInProgress else { return }
+
+        // 刚刚由 load() 从网络取得的整批数据已经足够新，不要立即重复请求。
+        if let lastReceivedAt,
+           Date().timeIntervalSince(lastReceivedAt) < FootballLiveScheduler.sharedScoreboardFreshness {
+            return
         }
 
-        for match in candidates.prefix(limit) {
-            guard let slug = match.leagueSlug else { continue }
-            await refreshMatch(leagueSlug: slug, eventID: match.providerEventID,
-                               date: match.kickoffAt, force: true)
-            guard !Task.isCancelled else { return }
+        let revisionsAtRequestStart = matchUpdateRevisions
+        do {
+            let fetched = try await service.fetchScoreboards(leagueSlugs: slugs, date: date)
+            try Task.checkCancellation()
+            // 用户可能在请求期间切换日期/联赛；旧查询响应不得写入新页面。
+            guard activeCacheKey == key, !matches.isEmpty else { return }
+
+            let fetchedByEventID = Dictionary(
+                fetched.map { ($0.providerEventID, $0) },
+                uniquingKeysWith: { _, latest in latest }
+            )
+            let receivedAt = Date()
+            for index in matches.indices {
+                let current = matches[index]
+                guard let incoming = fetchedByEventID[current.providerEventID] else { continue }
+                // 请求开始后完成的单场更新优先，不能被较早启动的批量响应覆盖。
+                guard matchUpdateRevisions[current.id, default: 0]
+                    <= revisionsAtRequestStart[current.id, default: 0] else { continue }
+                guard !Self.isStale(
+                    state: incoming.state,
+                    elapsedSeconds: incoming.elapsedSeconds,
+                    receivedAt: incoming.receivedAt,
+                    against: current
+                ) else { continue }
+
+                var updated = current
+                if let kickoff = incoming.kickoffAt { updated.kickoffAt = kickoff }
+                if let score = incoming.homeScore { updated.homeScore = score }
+                if let score = incoming.awayScore { updated.awayScore = score }
+                if incoming.state != .unknown {
+                    updated.state = incoming.state
+                    if let number = incoming.periodNumber { updated.periodNumber = number }
+                    if incoming.period != .unknown { updated.period = incoming.period }
+                    if let elapsed = incoming.elapsedSeconds { updated.elapsedSeconds = elapsed }
+                    if let clock = incoming.displayClock { updated.displayClock = clock }
+                    if let status = incoming.rawStatus { updated.rawStatus = status }
+                }
+                updated.sourceUpdatedAt = incoming.sourceUpdatedAt ?? updated.sourceUpdatedAt
+                updated.receivedAt = max(updated.receivedAt, incoming.receivedAt)
+                matches[index] = updated
+                matchUpdateRevisions[updated.id, default: 0] &+= 1
+                recordFinishObservation(updated)
+            }
+
+            // 即使部分联赛没有返回，也只更新成功返回且匹配到的比赛；
+            // 缺失比赛保留原样，绝不因批量响应不完整而从缓存列表删除。
+            let snapshot = matches
+            lastReceivedAt = receivedAt
+            lastError = nil
+            isStale = false
+            storeMemorySnapshot(snapshot, key: key, savedAt: receivedAt)
+            await cache.write(
+                matches: snapshot,
+                providerID: providerID,
+                cacheKey: key,
+                ttl: Self.cacheTTL(for: snapshot),
+                now: receivedAt
+            )
+            let dateKey = Self.makeDateCacheKey(date: date)
+            if dateKey != key {
+                await cache.write(
+                    matches: snapshot,
+                    providerID: providerID,
+                    cacheKey: dateKey,
+                    ttl: Self.cacheTTL(for: snapshot),
+                    now: receivedAt
+                )
+            }
+        } catch is CancellationError {
+            // 日期切换或页面退出时保留现有缓存。
+        } catch {
+            lastError = String(describing: error)
+            isStale = !matches.isEmpty
         }
     }
 
