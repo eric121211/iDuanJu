@@ -1135,6 +1135,12 @@ struct FootballMatchCard: View {
                                 color: statusColor
                             )
                         }
+                        if let shootout = match.shootoutScore {
+                            Text("点球 \(shootout.displayText)")
+                                .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                .foregroundStyle(STVTheme.secondary)
+                                .lineLimit(1)
+                        }
                         // 无进行中时钟时（中场休息/中断/已完赛等）回显比赛日期与时间，保持卡片视觉平衡。
                         if footballLiveClockText(match, now: now) == nil, let dateText = matchDateText(match) {
                             Text(dateText)
@@ -1408,6 +1414,10 @@ private struct FootballMatchScoreHero: View {
     /// 两队当前联赛排名（来自 summary 自带积分榜快照），nil 不显示徽章。
     let homeRank: Int?
     let awayRank: Int?
+    let detailEvents: [FootballLiveEvent]?
+    private var shootoutScore: FootballLiveShootoutScore? {
+        FootballLiveShootoutScore.make(events: detailEvents ?? match.events, homeTeamID: match.homeTeam.id, awayTeamID: match.awayTeam.id)
+    }
     /// 排名徽章点击 → 完整积分榜页。
     var onOpenStandings: (() -> Void)? = nil
     /// 队徽/队名点击 → 球队页。
@@ -1423,6 +1433,7 @@ private struct FootballMatchScoreHero: View {
         isLightSurface: Bool = false,
         homeRank: Int? = nil,
         awayRank: Int? = nil,
+        detailEvents: [FootballLiveEvent]? = nil,
         onOpenStandings: (() -> Void)? = nil,
         onOpenTeam: ((FootballLiveTeam) -> Void)? = nil
     ) {
@@ -1434,6 +1445,7 @@ private struct FootballMatchScoreHero: View {
         self.isLightSurface = isLightSurface
         self.homeRank = homeRank
         self.awayRank = awayRank
+        self.detailEvents = detailEvents
         self.onOpenStandings = onOpenStandings
         self.onOpenTeam = onOpenTeam
     }
@@ -1572,6 +1584,12 @@ private struct FootballMatchScoreHero: View {
                             .font(.system(size: 39, weight: .bold, design: .rounded).monospacedDigit())
                             .foregroundStyle(onSurfacePrimary)
                             .minimumScaleFactor(0.8)
+                            .lineLimit(1)
+                    }
+                    if let shootout = shootoutScore {
+                        Text("点球 \(shootout.displayText)")
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundStyle(onSurfaceTertiary)
                             .lineLimit(1)
                     }
                     if let clock = footballLiveClockText(match, now: displayNow) {
@@ -3436,6 +3454,7 @@ struct FootballMatchDetailView: View {
             isLightSurface: true,
             homeRank: detail?.teamRanks[currentMatch.homeTeam.id],
             awayRank: detail?.teamRanks[currentMatch.awayTeam.id],
+            detailEvents: detail?.events,
             onOpenStandings: { openStandings() },
             onOpenTeam: { team in openTeamPage(team) }
         )
@@ -3628,7 +3647,9 @@ struct FootballMatchDetailView: View {
 
     private func eventTimelineMarker(_ event: FootballLiveEvent) -> some View {
         VStack(spacing: 5) {
-            Text(event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—")
+            Text(event.isShootoutAttempt
+                 ? "第\(event.shootoutRound ?? 1)轮"
+                 : (event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—"))
                 .font(.caption2.weight(.bold).monospacedDigit())
                 .foregroundStyle(STVTheme.tertiary)
                 .lineLimit(1)
@@ -3688,6 +3709,11 @@ struct FootballMatchDetailView: View {
     private func eventDetailLines(_ event: FootballLiveEvent) -> [String] {
         let names = event.playerNames
         let subtitleFallback = [eventSubtitle(event)].compactMap { $0 }
+        if event.isShootoutAttempt {
+            let result = event.shootoutScored.map { $0 ? "点球命中" : "点球未进" } ?? "点球结果待确认"
+            return ["第\(event.shootoutRound ?? 1)轮 · \(result)"] +
+                (names.isEmpty ? subtitleFallback : [names.joined(separator: " · ")])
+        }
         switch event.kind {
         case .goal:
             if names.count >= 2 { return ["进球 \(names[0])", "助攻 \(names[1])"] }
