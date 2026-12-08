@@ -415,28 +415,14 @@ final class FootballLiveStore: ObservableObject {
                     against: current
                 ) else { continue }
 
-                var updated = current
-                if let kickoff = incoming.kickoffAt { updated.kickoffAt = kickoff }
-                if let score = incoming.homeScore { updated.homeScore = score }
-                if let score = incoming.awayScore { updated.awayScore = score }
-                if incoming.state != .unknown {
-                    updated.state = incoming.state
-                    if let number = incoming.periodNumber { updated.periodNumber = number }
-                    if incoming.period != .unknown { updated.period = incoming.period }
-                    if let elapsed = incoming.elapsedSeconds { updated.elapsedSeconds = elapsed }
-                    if let clock = incoming.displayClock { updated.displayClock = clock }
-                    if let status = incoming.rawStatus { updated.rawStatus = status }
-                }
-                updated.sourceUpdatedAt = incoming.sourceUpdatedAt ?? updated.sourceUpdatedAt
-                updated.receivedAt = max(updated.receivedAt, incoming.receivedAt)
-                if updated.state == .finished {
-                    updated.finishedAt = finishObservations[updated.id]
-                        ?? current.finishedAt
-                        ?? incoming.finishedAt
-                        ?? incoming.receivedAt
-                } else if updated.state != .unknown {
-                    updated.finishedAt = nil
-                }
+                // 后台状态校准与完整 scoreboard load 共用同一套动态字段及完赛时间合并规则。
+                // mergingScoreboardUpdate 只合并 scoreboard 字段，current 的球队/联赛/事件/统计等内容保留。
+                let scoreboardMerged = current.mergingScoreboardUpdate(incoming)
+                let updated = Self.recordingFinishObservation(
+                    [scoreboardMerged],
+                    previous: [current],
+                    known: finishObservations
+                ).first ?? scoreboardMerged
                 matches[index] = updated
                 matchUpdateRevisions[updated.id, default: 0] &+= 1
                 recordFinishObservation(updated)
