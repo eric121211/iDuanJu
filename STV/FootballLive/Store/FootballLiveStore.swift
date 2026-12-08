@@ -383,7 +383,7 @@ final class FootballLiveStore: ObservableObject {
     /// 仅按 ESPN event ID 更新已有比赛的动态字段；不新增/删除/重排赛程，
     /// 也不覆盖球队、联赛、赛事事件和统计等静态/详情数据。
     @discardableResult
-    func refreshCachedMatchStatuses(leagueSlugs: [String], date: Date?) async -> Bool {
+    func refreshCachedMatchStatuses(leagueSlugs: [String], date: Date?, requiredEventIDs: Set<String>? = nil) async -> Bool {
         guard !Task.isCancelled else { return false }
         var seenSlugs = Set<String>()
         let slugs = leagueSlugs.filter {
@@ -397,7 +397,8 @@ final class FootballLiveStore: ObservableObject {
         defer { statusRefreshInProgressKeys.remove(key) }
 
         // 刚刚由 load() 从网络取得的整批数据已经足够新，不要立即重复请求。
-        if let lastBatchScoreboardAt,
+        if requiredEventIDs == nil,
+           let lastBatchScoreboardAt,
            Date().timeIntervalSince(lastBatchScoreboardAt) < FootballLiveScheduler.sharedScoreboardFreshness {
             return true
         }
@@ -416,6 +417,12 @@ final class FootballLiveStore: ObservableObject {
                 fetched.map { ($0.providerEventID, $0) },
                 uniquingKeysWith: { _, latest in latest }
             )
+            // Historical calibration is successful only when every cached fixture
+            // that required correction is represented in this batch response.
+            // Partial responses may still improve matched fixtures, but remain retryable.
+            let requiredFixturesMatched = requiredEventIDs.map {
+                $0.isSubset(of: Set(fetchedByEventID.keys))
+            } ?? true
             let receivedAt = Date()
             for index in matches.indices {
                 let current = matches[index]
@@ -484,7 +491,7 @@ final class FootballLiveStore: ObservableObject {
                     now: receivedAt
                 )
             }
-            return true
+            return requiredFixturesMatched
         } catch is CancellationError {
             // 日期切换或页面退出时保留现有缓存。
             return false
@@ -846,17 +853,17 @@ final class FootballLiveStore: ObservableObject {
         let key = Self.makeCacheKey(slugs: slugs, date: date)
         guard activeCacheKey == key, !matches.isEmpty else { return false }
 
-        let needsCalibration = matches.contains { match in
+        let requiredEventIDs = Set(matches.compactMap { match -> String? in
             switch match.state {
             case .scheduled, .live, .halftime, .extraTime, .penalties, .suspended, .postponed, .unknown:
-                return true
+                return match.providerEventID
             case .finished:
-                return match.homeScore == nil || match.awayScore == nil
+                return match.homeScore == nil || match.awayScore == nil ? match.providerEventID : nil
             case .cancelled:
-                return false
+                return nil
             }
-        }
-        guard needsCalibration else { return true }
+        })
+        guard !requiredEventIDs.isEmpty else { return true }
 
         let now = Date()
         if let lastSuccess = historicalStatusReconciledAt[key],
@@ -864,7 +871,11 @@ final class FootballLiveStore: ObservableObject {
             return true
         }
 
-        let reconciled = await refreshCachedMatchStatuses(leagueSlugs: slugs, date: date)
+        let reconciled = await refreshCachedMatchStatuses(
+            leagueSlugs: slugs,
+            date: date,
+            requiredEventIDs: requiredEventIDs
+        )
         if reconciled { historicalStatusReconciledAt[key] = Date() }
         return reconciled
     }
