@@ -126,6 +126,9 @@ struct FootballLiveMatch: Codable, Hashable, Identifiable, Sendable {
     var finishedAt: Date? = nil
     /// 赛季标签（如 "2026-27"），取自 scoreboard 的 season.slug；首页比分卡展示用。
     var seasonLabel: String? = nil
+    /// ESPN 直接给出的点球大战比分（仅点球决胜比赛存在）；比从事件统计更可靠。
+    var homeShootoutScore: Int? = nil
+    var awayShootoutScore: Int? = nil
 }
 
 extension FootballLiveMatch {
@@ -187,9 +190,12 @@ extension FootballLiveMatch {
         [.live, .halftime, .extraTime, .penalties].contains(state)
     }
 
-    /// ESPN 明确提供的点球大战逐轮结果；不从常规点球或总比分反推。
+    /// 点球大战比分优先使用 ESPN 的官方 shootoutScore；缺失时才从明确结果的射门事件统计。
     var shootoutScore: FootballLiveShootoutScore? {
-        FootballLiveShootoutScore.make(events: events, homeTeamID: homeTeam.id, awayTeamID: awayTeam.id)
+        if let home = homeShootoutScore, let away = awayShootoutScore {
+            return FootballLiveShootoutScore(home: home, away: away)
+        }
+        return FootballLiveShootoutScore.make(events: events, homeTeamID: homeTeam.id, awayTeamID: awayTeam.id)
     }
 
     /// 单场 scoreboard 快照只覆盖实际返回的字段；缺失字段不清空已有有效比分/时钟。
@@ -209,6 +215,8 @@ extension FootballLiveMatch {
         }
         updated.venueName = snapshot.venueName ?? updated.venueName
         updated.venueCity = snapshot.venueCity ?? updated.venueCity
+        if let home = snapshot.homeShootoutScore { updated.homeShootoutScore = home }
+        if let away = snapshot.awayShootoutScore { updated.awayShootoutScore = away }
         updated.receivedAt = max(updated.receivedAt, snapshot.receivedAt)
         return updated
     }
@@ -219,6 +227,8 @@ extension FootballLiveMatch {
         if incoming.kickoffAt == nil { merged.kickoffAt = kickoffAt }
         if incoming.homeScore == nil { merged.homeScore = homeScore }
         if incoming.awayScore == nil { merged.awayScore = awayScore }
+        if incoming.homeShootoutScore == nil { merged.homeShootoutScore = homeShootoutScore }
+        if incoming.awayShootoutScore == nil { merged.awayShootoutScore = awayShootoutScore }
         if incoming.state == .unknown {
             merged.state = state
             merged.periodNumber = incoming.periodNumber ?? periodNumber
@@ -259,6 +269,8 @@ struct FootballLiveMatchSnapshot: Sendable {
     var venueCity: String?
     var rawStatus: String?
     var receivedAt: Date
+    var homeShootoutScore: Int? = nil
+    var awayShootoutScore: Int? = nil
 }
 
 enum FootballLiveDateParser {

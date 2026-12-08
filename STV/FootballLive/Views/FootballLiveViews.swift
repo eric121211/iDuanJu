@@ -1423,6 +1423,10 @@ private struct FootballMatchScoreHero: View {
     let awayRank: Int?
     let detailEvents: [FootballLiveEvent]?
     private var shootoutScore: FootballLiveShootoutScore? {
+        // 官方 shootoutScore 最可靠，优先于事件统计（细则可能只包含命中）。
+        if let home = match.homeShootoutScore, let away = match.awayShootoutScore {
+            return FootballLiveShootoutScore(home: home, away: away)
+        }
         let scoreboardAttempts = match.events.filter(\.isShootoutAttempt)
         let detailAttempts = (detailEvents ?? []).filter(\.isShootoutAttempt)
         // Detail may return an empty/partial event list; do not let it hide richer scoreboard events.

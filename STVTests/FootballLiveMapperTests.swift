@@ -657,4 +657,58 @@ final class FootballLiveMapperTests: XCTestCase {
         XCTAssertEqual(detail.events.map(\.kind), [.goal, .goal])
     }
 
+    func testScoreboardMapsExplicitShootoutFlagAndOfficialPenaltyScore() throws {
+        let payload = try decode(#"""
+        {"leagues":[],"events":[{
+          "id":"401937011","date":"2026-12-07T16:00Z",
+          "competitions":[{
+            "status":{"clock":5820.0,"displayClock":"97'","period":5,"type":{"name":"STATUS_FINAL_PEN","state":"post","completed":true}},
+            "competitors":[
+              {"homeAway":"home","score":"2","shootoutScore":4,"team":{"id":"18767","displayName":"Spain U17"}},
+              {"homeAway":"away","score":"2","shootoutScore":3,"team":{"id":"8412","displayName":"Argentina U17"}}
+            ],
+            "details":[
+              {"type":{"text":"Penalty - Scored"},"team":{"id":"18767"},"scoringPlay":true,"penaltyKick":true,"shootout":true,"clock":{"displayValue":"91'"}},
+              {"type":{"text":"Penalty - Scored"},"team":{"id":"8412"},"scoringPlay":true,"penaltyKick":true,"shootout":true,"clock":{"displayValue":"92'"}}
+            ]
+          }]
+        }]}
+        """#)
+        let match = try XCTUnwrap(
+            ESPNFootballMapper.map(payload, receivedAt: Date(), leagueSlug: "fifa.world.u17").first
+        )
+
+        XCTAssertEqual(match.homeShootoutScore, 4)
+        XCTAssertEqual(match.awayShootoutScore, 3)
+        XCTAssertEqual(match.shootoutScore?.displayText, "4:3", "官方 shootoutScore 应直接展示")
+        XCTAssertEqual(match.events.filter(\.isShootoutAttempt).count, 2,
+                       "没有 period 时也必须识别 ESPN 的 shootout 标记")
+    }
+
+    func testDetailSummaryMapsTopLevelShootoutShots() throws {
+        let json = #"""
+        {"shootout":[
+          {"id":"8412","team":"Argentina U17","shots":[
+            {"id":"s1","player":"A","shotNumber":1,"didScore":true},
+            {"id":"s2","player":"B","shotNumber":2,"didScore":false}
+          ]},
+          {"id":"18767","team":"Spain U17","shots":[
+            {"id":"s3","player":"C","shotNumber":1,"didScore":true},
+            {"id":"s4","player":"D","shotNumber":2,"didScore":true}
+          ]}
+        ]}
+        """#
+        let dto = try JSONDecoder().decode(ESPNFootballDetailDTO.self, from: Data(json.utf8))
+        let detail = ESPNFootballDetailMapper.map(dto, eventID: "401937011")
+        let attempts = detail.events.filter(\.isShootoutAttempt)
+
+        XCTAssertEqual(attempts.count, 4, "summary 的顶层 shootout 应映射为事件")
+        XCTAssertEqual(attempts.first?.periodNumber, 5)
+        XCTAssertEqual(detail.events.first(where: { $0.id == "shootout-s2" })?.shootoutScored, false)
+        XCTAssertEqual(
+            FootballLiveShootoutScore.make(events: detail.events, homeTeamID: "18767", awayTeamID: "8412")?.displayText,
+            "2:1"
+        )
+    }
+
 }

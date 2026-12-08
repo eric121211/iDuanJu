@@ -9,8 +9,10 @@ struct ESPNFootballDetailDTO: Decodable {
     var commentary: Commentary?
     var gameInfo: GameInfo?
     var standings: Standings?
+    /// 点球大战逐队逐脚结果；summary 的 keyEvents/plays 通常不包含点球大战。
+    var shootout: [ShootoutTeam]?
 
-    private enum CodingKeys: String, CodingKey { case header, boxscore, plays, keyEvents, rosters, commentary, gameInfo, standings }
+    private enum CodingKeys: String, CodingKey { case header, boxscore, plays, keyEvents, rosters, commentary, gameInfo, standings, shootout }
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         header = try? container.decode(Header.self, forKey: .header)
@@ -21,6 +23,21 @@ struct ESPNFootballDetailDTO: Decodable {
         commentary = try? container.decode(Commentary.self, forKey: .commentary)
         gameInfo = try? container.decode(GameInfo.self, forKey: .gameInfo)
         standings = try? container.decode(Standings.self, forKey: .standings)
+        shootout = try? container.decode([ShootoutTeam].self, forKey: .shootout)
+    }
+
+    struct ShootoutTeam: Decodable {
+        var id: String?
+        var team: String?
+        var shots: [ShootoutShot]?
+    }
+
+    struct ShootoutShot: Decodable {
+        var id: String?
+        var playerId: String?
+        var player: String?
+        var shotNumber: Int?
+        var didScore: Bool?
     }
 
     /// summary 自带的积分榜快照：只需从中取两队的当前名次。
@@ -154,6 +171,7 @@ struct ESPNFootballDetailDTO: Decodable {
         var yellowCard: Bool?
         var penaltyKick: Bool?
         var ownGoal: Bool?
+        var shootout: Bool?
         var period: PlayPeriod?
     }
     struct PlayPeriod: Decodable { var number: Int?; var displayValue: String? }
@@ -231,7 +249,9 @@ enum ESPNFootballDetailMapper {
             venueName: competition.venue?.fullName,
             venueCity: nil,
             rawStatus: statusType?.name ?? statusType?.state,
-            receivedAt: receivedAt
+            receivedAt: receivedAt,
+            homeShootoutScore: home.shootoutScore?.value,
+            awayShootoutScore: away.shootoutScore?.value
         )
     }
 
@@ -330,7 +350,7 @@ enum ESPNFootballDetailMapper {
         // keyEvents 与 plays 覆盖范围不同：合并后按事件 ID 去重，避免遗漏换人等事件。
         let sourceEvents = (dto.keyEvents ?? []) + (dto.plays ?? [])
         var seenEventKeys = Set<String>()
-        let events = sourceEvents.enumerated().compactMap { index, play -> FootballLiveEvent? in
+        var events = sourceEvents.enumerated().compactMap { index, play -> FootballLiveEvent? in
             let description = play.text ?? play.type?.text ?? play.type?.name
             guard let description, !description.isEmpty else { return nil }
             let normalized = description.lowercased()
@@ -390,10 +410,12 @@ enum ESPNFootballDetailMapper {
                 isPenalty: play.penaltyKick ?? false, isOwnGoal: play.ownGoal ?? false,
                 periodNumber: play.period?.number,
                 isShootoutAttempt: kind == .penalty &&
-                    (Self.isShootoutPeriod(play.period) || eventTypeText.contains("shootout")),
+                    (Self.isShootoutPeriod(play.period) || play.shootout == true || eventTypeText.contains("shootout")),
                 shootoutScored: Self.shootoutOutcome(description: eventTypeText, scoringPlay: play.scoringPlay, period: play.period)
             )
         }
+        // summary 的 keyEvents/plays 通常不含点球大战；官方另有 shootout 列表。
+        events.append(contentsOf: Self.shootoutEvents(from: dto.shootout, existing: events))
 
         let commentary = (dto.commentary?.items ?? []).enumerated().compactMap { index, item -> FootballLiveCommentary? in
             guard let text = item.text, !text.isEmpty else { return nil }
@@ -441,6 +463,35 @@ enum ESPNFootballDetailMapper {
             commentary: commentary, receivedAt: receivedAt,
             teamRanks: Self.teamRanks(from: dto.standings)
         )
+    }
+
+    /// 将 summary 顶层的点球大战逐脚结果转换为时间轴事件；已有同队同轮事件时跳过，避免重复。
+    private static func shootoutEvents(
+        from teams: [ESPNFootballDetailDTO.ShootoutTeam]?,
+        existing: [FootballLiveEvent]
+    ) -> [FootballLiveEvent] {
+        var existingKeys = Set(existing.filter(\.isShootoutAttempt).map {
+            "\($0.teamID ?? "")#\($0.shootoutRound ?? 0)"
+        })
+        var result: [FootballLiveEvent] = []
+        for (teamOrder, team) in (teams ?? []).enumerated() {
+            guard let teamID = team.id else { continue }
+            for shot in team.shots ?? [] {
+                guard let didScore = shot.didScore else { continue }
+                let round = shot.shotNumber ?? 1
+                guard existingKeys.insert("\(teamID)#\(round)").inserted else { continue }
+                let id = shot.id.map { "shootout-\($0)" } ?? "shootout-\(teamID)-\(round)-\(teamOrder)"
+                result.append(FootballLiveEvent(
+                    id: id, kind: .penalty,
+                    description: didScore ? "Penalty - Scored" : "Penalty - Missed",
+                    elapsedSeconds: nil, displayClock: nil, teamID: teamID,
+                    playerNames: shot.player.map { [$0] } ?? [],
+                    isPenalty: true, isOwnGoal: false, periodNumber: 5,
+                    isShootoutAttempt: true, shootoutScored: didScore, shootoutRound: round
+                ))
+            }
+        }
+        return result
     }
 
     private static func isShootoutPeriod(_ period: ESPNFootballDetailDTO.PlayPeriod?) -> Bool {

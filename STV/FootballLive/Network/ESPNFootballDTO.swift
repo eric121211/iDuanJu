@@ -73,6 +73,8 @@ struct ESPNFootballScoreboardDTO: Decodable {
         var id: String?
         var homeAway: String?
         var score: FlexibleInt?
+        /// 点球大战比分；仅点球决胜比赛返回。
+        var shootoutScore: FlexibleInt?
         var team: Team?
         var statistics: [Statistic]?
     }
@@ -100,6 +102,8 @@ struct ESPNFootballScoreboardDTO: Decodable {
         var penaltyKick: Bool?
         var ownGoal: Bool?
         var scoringPlay: Bool?
+        /// ESPN 明确标记该事件属于点球大战；部分赛事不返回 period。
+        var shootout: Bool?
         var athletesInvolved: [Athlete]?
         var period: DetailPeriod?
     }
@@ -203,7 +207,9 @@ enum ESPNFootballMapper {
                 homeStatistics: mapStatistics(home.statistics), awayStatistics: mapStatistics(away.statistics),
                 venueName: venue?.fullName, venueCity: venue?.address?.city,
                 rawStatus: statusType?.name ?? rawState, sourceUpdatedAt: nil, receivedAt: receivedAt,
-                seasonLabel: seasonLabel(from: league?.season?.slug)
+                seasonLabel: seasonLabel(from: league?.season?.slug),
+                homeShootoutScore: home.shootoutScore?.value,
+                awayShootoutScore: away.shootoutScore?.value
             )
         }
     }
@@ -236,7 +242,9 @@ enum ESPNFootballMapper {
             venueName: competition.venue?.fullName,
             venueCity: competition.venue?.address?.city,
             rawStatus: statusType?.name ?? statusType?.state,
-            receivedAt: receivedAt
+            receivedAt: receivedAt,
+            homeShootoutScore: home.shootoutScore?.value,
+            awayShootoutScore: away.shootoutScore?.value
         )
     }
 
@@ -258,7 +266,8 @@ enum ESPNFootballMapper {
         let normalized = (description ?? "").lowercased()
         let periodNumber = value.period?.number
         let periodText = value.period?.displayValue?.lowercased() ?? ""
-        let isShootout = (periodNumber ?? 0) >= 5 ||
+        let isShootout = value.shootout == true ||
+            (periodNumber ?? 0) >= 5 ||
             periodText.contains("shootout") || periodText.contains("penalt") ||
             normalized.contains("shootout")
 
