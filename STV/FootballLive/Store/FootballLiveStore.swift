@@ -88,6 +88,9 @@ final class FootballLiveStore: ObservableObject {
     private var lastLiveSnapshotAttemptAt: [String: Date] = [:]
     private var activeCacheKey: String?
     private var activeCacheDate: Date?
+    /// Changes whenever the selected query changes, including A→B→A transitions.
+    /// Prevents an old status-only response from being accepted after switching back to the same cache key.
+    private var activeQueryRevision: UInt64 = 0
     /// Timestamp of the last successful full-league scoreboard, distinct from single-match updates.
     private var lastBatchScoreboardAt: Date?
     /// 跨查询、跨日期保留每场比赛首次确认完场的时间，避免切换赛事/日期后重新计时。
@@ -138,6 +141,7 @@ final class FootballLiveStore: ObservableObject {
         activeCacheKey = key
         activeCacheDate = date
         if queryChanged {
+            activeQueryRevision &+= 1
             lastBatchScoreboardAt = nil
             if let snapshot = memorySnapshots[key] {
                 matches = snapshot.matches
@@ -249,7 +253,10 @@ final class FootballLiveStore: ObservableObject {
         guard !slugs.isEmpty else { return }
         let key = Self.makeCacheKey(slugs: slugs, date: date)
         guard activeCacheKey != key, let snapshot = memorySnapshots[key] else { return }
+        activeQueryRevision &+= 1
         activeCacheKey = key
+        activeCacheDate = date
+        lastBatchScoreboardAt = nil
         matches = snapshot.matches
         lastReceivedAt = snapshot.savedAt
         isStale = false
@@ -391,11 +398,14 @@ final class FootballLiveStore: ObservableObject {
         }
 
         let revisionsAtRequestStart = matchUpdateRevisions
+        let queryRevisionAtRequestStart = activeQueryRevision
         do {
             let fetched = try await service.fetchScoreboards(leagueSlugs: slugs, date: date)
             try Task.checkCancellation()
-            // 用户可能在请求期间切换日期/联赛；旧查询响应不得写入新页面。
-            guard activeCacheKey == key, !matches.isEmpty, !fetched.isEmpty else { return }
+            // 同时校验 query revision，防止今天→明天→今天后旧请求因 cache key 相同而误写。
+            guard activeCacheKey == key,
+                  activeQueryRevision == queryRevisionAtRequestStart,
+                  !matches.isEmpty, !fetched.isEmpty else { return }
 
             let fetchedByEventID = Dictionary(
                 fetched.map { ($0.providerEventID, $0) },
@@ -751,6 +761,7 @@ final class FootballLiveStore: ObservableObject {
         cancelAllMatchRefreshes()
         isAuthoritativeRefreshInProgress = false
         generation &+= 1
+        activeQueryRevision &+= 1
         refreshTask?.cancel(); refreshTask = nil
         for task in detailTasks.values { task.cancel() }
         detailTasks.removeAll(); detailTaskTokens.removeAll(); detailLoadingIDs.removeAll()
