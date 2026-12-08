@@ -369,32 +369,35 @@ final class FootballLiveStore: ObservableObject {
     /// 冷启动或从后台恢复进入当天赛事页：
     /// 先展示/加载赛程，再用 ESPN 整联赛 scoreboard 批量校准动态状态。
     /// 命中旧缓存时不强制重载赛程列表，也不把所有比赛拆成单场请求。
-    func refreshAfterForeground(leagueSlugs: [String], date: Date?) async {
+    @discardableResult
+    func refreshAfterForeground(leagueSlugs: [String], date: Date?) async -> Bool {
         await load(leagueSlugs: leagueSlugs, date: date)
-        await refreshCachedMatchStatuses(leagueSlugs: leagueSlugs, date: date)
+        let reconciled = await refreshCachedMatchStatuses(leagueSlugs: leagueSlugs, date: date)
         // 保留原有直播、临近开球及 4 小时内纠偏通道。
         await refreshLiveMatches(leagueSlugs: leagueSlugs)
+        return reconciled
     }
 
     /// 只通过每个联赛一次批量 scoreboard 核对当前缓存比赛。
     /// 仅按 ESPN event ID 更新已有比赛的动态字段；不新增/删除/重排赛程，
     /// 也不覆盖球队、联赛、赛事事件和统计等静态/详情数据。
-    func refreshCachedMatchStatuses(leagueSlugs: [String], date: Date?) async {
+    @discardableResult
+    func refreshCachedMatchStatuses(leagueSlugs: [String], date: Date?) async -> Bool {
         var seenSlugs = Set<String>()
         let slugs = leagueSlugs.filter {
             ESPNFootballProvider.isValidLeagueSlug($0) && seenSlugs.insert($0).inserted
         }
-        guard !slugs.isEmpty else { return }
+        guard !slugs.isEmpty else { return false }
         let key = Self.makeCacheKey(slugs: slugs, date: date)
         guard activeCacheKey == key, !matches.isEmpty,
               !isAuthoritativeRefreshInProgress,
-              statusRefreshInProgressKeys.insert(key).inserted else { return }
+              statusRefreshInProgressKeys.insert(key).inserted else { return false }
         defer { statusRefreshInProgressKeys.remove(key) }
 
         // 刚刚由 load() 从网络取得的整批数据已经足够新，不要立即重复请求。
         if let lastBatchScoreboardAt,
            Date().timeIntervalSince(lastBatchScoreboardAt) < FootballLiveScheduler.sharedScoreboardFreshness {
-            return
+            return true
         }
 
         let revisionsAtRequestStart = matchUpdateRevisions
@@ -405,7 +408,7 @@ final class FootballLiveStore: ObservableObject {
             // 同时校验 query revision，防止今天→明天→今天后旧请求因 cache key 相同而误写。
             guard activeCacheKey == key,
                   activeQueryRevision == queryRevisionAtRequestStart,
-                  !matches.isEmpty, !fetched.isEmpty else { return }
+                  !matches.isEmpty, !fetched.isEmpty else { return false }
 
             let fetchedByEventID = Dictionary(
                 fetched.map { ($0.providerEventID, $0) },
@@ -463,11 +466,14 @@ final class FootballLiveStore: ObservableObject {
                     now: receivedAt
                 )
             }
+            return true
         } catch is CancellationError {
             // 日期切换或页面退出时保留现有缓存。
+            return false
         } catch {
             lastError = String(describing: error)
             isStale = !matches.isEmpty
+            return false
         }
     }
 
