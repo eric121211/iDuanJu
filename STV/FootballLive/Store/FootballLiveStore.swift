@@ -82,8 +82,8 @@ final class FootballLiveStore: ObservableObject {
     /// While an authoritative pull batch is running, background single-fixture writes
     /// are suppressed so they cannot beat the full-day response.
     private var isAuthoritativeRefreshInProgress = false
-    /// Allows the foreground reconciliation's own forced batch through the authoritative-write guard.
-    private var isForegroundReconciliationInProgress = false
+    /// Prevent duplicate status-only scoreboard requests for the same active date/league query.
+    private var statusRefreshInProgressKeys: Set<String> = []
     /// 每场直播比赛最近一次单场刷新时间，避免 20 秒调度周期内重复请求同一场。
     private var lastLiveSnapshotAttemptAt: [String: Date] = [:]
     private var activeCacheKey: String?
@@ -107,7 +107,7 @@ final class FootballLiveStore: ObservableObject {
 
     func load(leagueSlugs: [String], date: Date? = nil, forceRefresh: Bool = false, userInitiated: Bool = false) async {
         // A background scheduler pass must not cancel the authoritative pull batch.
-        guard !isAuthoritativeRefreshInProgress || userInitiated || isForegroundReconciliationInProgress else { return }
+        guard !isAuthoritativeRefreshInProgress || userInitiated else { return }
         generation &+= 1
         let requestGeneration = generation
         let matchRevisionsAtRequestStart = matchUpdateRevisions
@@ -376,7 +376,9 @@ final class FootballLiveStore: ObservableObject {
         guard !slugs.isEmpty else { return }
         let key = Self.makeCacheKey(slugs: slugs, date: date)
         guard activeCacheKey == key, !matches.isEmpty,
-              !isAuthoritativeRefreshInProgress else { return }
+              !isAuthoritativeRefreshInProgress,
+              statusRefreshInProgressKeys.insert(key).inserted else { return }
+        defer { statusRefreshInProgressKeys.remove(key) }
 
         // 刚刚由 load() 从网络取得的整批数据已经足够新，不要立即重复请求。
         if let lastReceivedAt,
