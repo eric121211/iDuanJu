@@ -3647,9 +3647,7 @@ struct FootballMatchDetailView: View {
 
     private func eventTimelineMarker(_ event: FootballLiveEvent) -> some View {
         VStack(spacing: 5) {
-            Text(event.isShootoutAttempt
-                 ? "第\(event.shootoutRound ?? 1)轮"
-                 : (event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—"))
+            Text(eventClockText(event))
                 .font(.caption2.weight(.bold).monospacedDigit())
                 .foregroundStyle(STVTheme.tertiary)
                 .lineLimit(1)
@@ -3673,6 +3671,20 @@ struct FootballMatchDetailView: View {
         .accessibilityElement(children: .combine)
     }
 
+    private func eventClockText(_ event: FootballLiveEvent) -> String {
+        if event.isShootoutAttempt { return "第\(event.shootoutRound ?? 1)轮" }
+        let extraTimeOffset = event.periodNumber == 3 ? 90 : (event.periodNumber == 4 ? 105 : 0)
+        if extraTimeOffset > 0, let clock = event.displayClock,
+           let minute = Int(clock.prefix(while: \.isNumber)), minute < 90,
+           let range = clock.range(of: String(minute)) {
+            return clock.replacingCharacters(in: range, with: String(minute + extraTimeOffset))
+        }
+        if extraTimeOffset > 0, let seconds = event.elapsedSeconds, seconds < 90 * 60 {
+            return "\(seconds / 60 + extraTimeOffset)′"
+        }
+        return event.displayClock ?? event.elapsedSeconds.map { "\($0 / 60)′" } ?? "—"
+    }
+
     private func eventCard(
         _ event: FootballLiveEvent,
         alignment: HorizontalAlignment,
@@ -3688,6 +3700,11 @@ struct FootballMatchDetailView: View {
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(STVTheme.secondary)
                         .lineLimit(1)
+                }
+                if let period = event.periodNumber, (3...4).contains(period), !event.isShootoutAttempt {
+                    Text("加时赛")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(STVTheme.tertiary)
                 }
             }
 
