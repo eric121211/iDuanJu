@@ -540,6 +540,8 @@ final class FootballLiveStoreTests: XCTestCase {
 
         XCTAssertFalse(first, "只返回部分待校准赛事时不能记为成功")
         XCTAssertFalse(second, "部分响应不得触发 15 分钟成功冷却")
+        let staleAfterPartial = await MainActor.run { store.isStale }
+        XCTAssertTrue(staleAfterPartial, "部分响应后缓存仍应标记为 stale")
         XCTAssertEqual(requestCount, 2, "下一次进入时应允许重试")
         XCTAssertEqual(snapshot.count, 2, "校准不得增删缓存赛程")
         XCTAssertEqual(snapshot.first(where: { $0.id == cachedA.id })?.state, .finished,
