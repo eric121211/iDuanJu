@@ -43,6 +43,9 @@ final class FootballLiveScheduler {
 
     func stop() {
         isVisible = false
+        // Leaving the sports tab ends this visible activation. Re-entering it should
+        // reconcile today's cached status again, even if the app stayed foregrounded.
+        hasReconciledTodayForCurrentSelection = false
         loopTask?.cancel()
         loopTask = nil
         store.cancelPendingRefresh()
