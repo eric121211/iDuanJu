@@ -395,7 +395,7 @@ final class FootballLiveStore: ObservableObject {
             let fetched = try await service.fetchScoreboards(leagueSlugs: slugs, date: date)
             try Task.checkCancellation()
             // 用户可能在请求期间切换日期/联赛；旧查询响应不得写入新页面。
-            guard activeCacheKey == key, !matches.isEmpty else { return }
+            guard activeCacheKey == key, !matches.isEmpty, !fetched.isEmpty else { return }
 
             let fetchedByEventID = Dictionary(
                 fetched.map { ($0.providerEventID, $0) },
