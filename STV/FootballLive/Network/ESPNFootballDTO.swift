@@ -275,10 +275,9 @@ enum ESPNFootballMapper {
         let shootoutScored: Bool? = {
             guard isShootout else { return nil }
             if ["miss", "saved", "wide", "off target", "not scored"].contains(where: normalized.contains) { return false }
-            // ESPN 的 scoringPlay 对点球事件是最直接的命中/未命中信号；
-            // false 只在已确认属于点球大战时解释为未进，不影响常规比赛事件。
-            if let scoringPlay = value.scoringPlay { return scoringPlay }
             if ["scored", "converted", "made", "penalty goal"].contains(where: normalized.contains) { return true }
+            // 文本未明确命中/未进时，再使用 ESPN 的 scoringPlay 标记。
+            if let scoringPlay = value.scoringPlay { return scoringPlay }
             return nil
         }()
         return FootballLiveEvent(
