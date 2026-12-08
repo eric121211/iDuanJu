@@ -91,8 +91,9 @@ final class FootballLiveScheduler {
                 // 连续失败说明 ESPN 限流或网络不可用：指数退避，避免固定 30s 重试
                 // 与多级子请求叠加把限流窗口无限拉长（比分卡冻结 15-30 分钟的根源）。
                 if store.lastError != nil { failureStreak += 1 } else { failureStreak = 0 }
-                let base = store.isStale ? Self.backoffDelay(for: failureStreak)
-                                         : Self.refreshInterval(for: store.matches)
+                let base = needsStatusRetry || store.isStale
+                    ? Self.backoffDelay(for: failureStreak)
+                    : Self.refreshInterval(for: store.matches)
                 // 未开始时段轮询间隔最长 180s，而开球常发生在休眠途中；
                 // 把休眠截止到最近一场开球后约 10s，比分卡即可在开球后尽快切到直播态，
                 // 不必等完这轮最长 3 分钟的休眠才纠正状态与比分。
