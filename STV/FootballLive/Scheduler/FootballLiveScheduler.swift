@@ -69,7 +69,7 @@ final class FootballLiveScheduler {
         loopTask = Task { [weak self, weak store] in
             guard let store else { return }
             if shouldReconcileForeground {
-                // Cached cards remain visible while the forced ESPN reconciliation runs.
+                // Cached cards remain visible while the ESPN batch status reconciliation runs.
                 await store.refreshAfterForeground(leagueSlugs: slugs, date: selectedDate)
             } else {
                 await store.load(leagueSlugs: slugs, date: selectedDate)
