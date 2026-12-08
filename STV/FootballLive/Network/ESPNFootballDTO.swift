@@ -253,26 +253,32 @@ enum ESPNFootballMapper {
         }
     }
 
-    private static func mapEvent(_ value: ESPNFootballScoreboardDTO.Detail, fallbackID: String) -> FootballLiveEvent {
+    static func mapEvent(_ value: ESPNFootballScoreboardDTO.Detail, fallbackID: String) -> FootballLiveEvent {
         let description = value.type?.text
         let normalized = (description ?? "").lowercased()
+        let periodNumber = value.period?.number
+        let periodText = value.period?.displayValue?.lowercased() ?? ""
+        let isShootout = (periodNumber ?? 0) >= 5 ||
+            periodText.contains("shootout") || periodText.contains("penalt") ||
+            normalized.contains("shootout")
+
         let kind: FootballLiveEventKind
         if value.ownGoal == true { kind = .ownGoal }
-        else if value.penaltyKick == true { kind = .penalty }
+        else if isShootout || value.penaltyKick == true || normalized.contains("penalty") { kind = .penalty }
         else if value.redCard == true || normalized.contains("red card") { kind = .redCard }
         else if value.yellowCard == true || normalized.contains("yellow card") { kind = .yellowCard }
         else if normalized.contains("no goal") { kind = .other }
         else if value.scoringPlay == true || normalized.contains("goal") { kind = .goal }
         else if normalized.contains("substitution") { kind = .substitution }
         else { kind = .other }
-        let periodNumber = value.period?.number
-        let periodText = value.period?.displayValue?.lowercased() ?? ""
-        let isShootout = kind == .penalty &&
-            ((periodNumber ?? 0) >= 5 || periodText.contains("shootout") || periodText.contains("penalt"))
+
         let shootoutScored: Bool? = {
             guard isShootout else { return nil }
             if ["miss", "saved", "wide", "off target", "not scored"].contains(where: normalized.contains) { return false }
-            if value.scoringPlay == true || ["scored", "converted", "made", "penalty goal"].contains(where: normalized.contains) { return true }
+            // ESPN 的 scoringPlay 对点球事件是最直接的命中/未命中信号；
+            // false 只在已确认属于点球大战时解释为未进，不影响常规比赛事件。
+            if let scoringPlay = value.scoringPlay { return scoringPlay }
+            if ["scored", "converted", "made", "penalty goal"].contains(where: normalized.contains) { return true }
             return nil
         }()
         return FootballLiveEvent(
