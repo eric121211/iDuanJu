@@ -101,7 +101,9 @@ struct ESPNFootballScoreboardDTO: Decodable {
         var ownGoal: Bool?
         var scoringPlay: Bool?
         var athletesInvolved: [Athlete]?
+        var period: DetailPeriod?
     }
+    struct DetailPeriod: Decodable { var number: Int?; var displayValue: String? }
 
     struct DetailType: Decodable {
         var text: String?
@@ -170,8 +172,14 @@ enum ESPNFootballMapper {
                 completed: statusType?.completed
             )
             let period = matchPeriod(state: state, number: periodNumber)
-            let eventModels = (competition.details ?? []).enumerated().map { index, detail in
+            var eventModels = (competition.details ?? []).enumerated().map { index, detail in
                 mapEvent(detail, fallbackID: "\(event.id)-\(index)")
+            }
+            var shootoutAttemptsByTeam: [String: Int] = [:]
+            for index in eventModels.indices where eventModels[index].isShootoutAttempt {
+                guard let teamID = eventModels[index].teamID else { continue }
+                shootoutAttemptsByTeam[teamID, default: 0] += 1
+                eventModels[index].shootoutRound = shootoutAttemptsByTeam[teamID]
             }
             let homeTeam = FootballLiveTeam(id: homeID, name: homeName,
                 shortName: homeDTO.shortDisplayName, abbreviation: homeDTO.abbreviation,
@@ -257,11 +265,21 @@ enum ESPNFootballMapper {
         else if value.scoringPlay == true || normalized.contains("goal") { kind = .goal }
         else if normalized.contains("substitution") { kind = .substitution }
         else { kind = .other }
+        let periodNumber = value.period?.number
+        let periodText = value.period?.displayValue?.lowercased() ?? ""
+        let isShootout = (periodNumber ?? 0) >= 5 || periodText.contains("shootout") || periodText.contains("penalt")
+        let shootoutScored: Bool? = {
+            guard isShootout else { return nil }
+            if ["miss", "saved", "wide", "off target", "not scored"].contains(where: normalized.contains) { return false }
+            if value.scoringPlay == true || ["scored", "converted", "made", "penalty goal"].contains(where: normalized.contains) { return true }
+            return nil
+        }()
         return FootballLiveEvent(
             id: fallbackID, kind: kind, description: description,
             elapsedSeconds: value.clock?.value.map { Int($0) }, displayClock: value.clock?.displayValue,
             teamID: value.team?.id, playerNames: (value.athletesInvolved ?? []).compactMap(\.displayName),
-            isPenalty: value.penaltyKick ?? false, isOwnGoal: value.ownGoal ?? false
+            isPenalty: value.penaltyKick ?? false, isOwnGoal: value.ownGoal ?? false,
+            periodNumber: periodNumber, isShootoutAttempt: isShootout, shootoutScored: shootoutScored
         )
     }
 
