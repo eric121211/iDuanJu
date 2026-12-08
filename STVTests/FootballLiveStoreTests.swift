@@ -203,8 +203,10 @@ final class FootballLiveStoreTests: XCTestCase {
         XCTAssertEqual(snapshot.first?.awayScore, 1)
         XCTAssertEqual(snapshot.first?.rawStatus, "Full Time")
         XCTAssertNotNil(snapshot.first?.finishedAt)
-        XCTAssertEqual(await foregroundCounter.value, 1, "应按联赛请求一次批量 scoreboard")
-        XCTAssertEqual(await initialCounter.value, 1, "恢复时应复用缓存赛程，而非重新下载赛程")
+        let foregroundRequestCount = await foregroundCounter.value
+        let initialRequestCount = await initialCounter.value
+        XCTAssertEqual(foregroundRequestCount, 1, "应按联赛请求一次批量 scoreboard")
+        XCTAssertEqual(initialRequestCount, 1, "恢复时应复用缓存赛程，而非重新下载赛程")
         await resumedStore.cancelPendingRefresh()
     }
 
