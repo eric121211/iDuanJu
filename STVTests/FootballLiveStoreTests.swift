@@ -853,4 +853,54 @@ final class FootballLivePluginSeriesBridgeTests: XCTestCase {
         XCTAssertNil(FootballLivePluginBridge.makeSeries(for: makeMatch(eventID: "bad/id")))
         XCTAssertNil(FootballLivePluginBridge.makeSeries(for: makeMatch(leagueSlug: nil)))
     }
+    
+    func testPenaltyShootoutScoreCountsOnlyExplicitShootoutOutcomes() {
+        let events = [
+            FootballLiveEvent(
+                id: "home-1", kind: .penalty, description: "Penalty scored",
+                elapsedSeconds: nil, displayClock: nil, teamID: "home", playerNames: ["Home Player"],
+                isPenalty: true, isOwnGoal: false, periodNumber: 5,
+                isShootoutAttempt: true, shootoutScored: true, shootoutRound: 1
+            ),
+            FootballLiveEvent(
+                id: "away-1", kind: .penalty, description: "Penalty saved",
+                elapsedSeconds: nil, displayClock: nil, teamID: "away", playerNames: ["Away Player"],
+                isPenalty: true, isOwnGoal: false, periodNumber: 5,
+                isShootoutAttempt: true, shootoutScored: false, shootoutRound: 1
+            ),
+            FootballLiveEvent(
+                id: "home-regular", kind: .penalty, description: "Penalty scored in extra time",
+                elapsedSeconds: 6_300, displayClock: "105′", teamID: "home", playerNames: ["Home Player"],
+                isPenalty: true, isOwnGoal: false, periodNumber: 3,
+                isShootoutAttempt: false, shootoutScored: nil
+            )
+        ]
+
+        let score = FootballLiveShootoutScore.make(
+            events: events,
+            homeTeamID: "home",
+            awayTeamID: "away"
+        )
+
+        XCTAssertEqual(score?.home, 1)
+        XCTAssertEqual(score?.away, 0)
+        XCTAssertEqual(score?.displayText, "1:0")
+    }
+
+    func testPenaltyShootoutScoreIsHiddenWhenOutcomeIsUnknown() {
+        let events = [
+            FootballLiveEvent(
+                id: "home-1", kind: .penalty, description: "Penalty",
+                elapsedSeconds: nil, displayClock: nil, teamID: "home", playerNames: [],
+                isPenalty: true, isOwnGoal: false, periodNumber: 5,
+                isShootoutAttempt: true, shootoutScored: nil, shootoutRound: 1
+            )
+        ]
+
+        XCTAssertNil(FootballLiveShootoutScore.make(
+            events: events,
+            homeTeamID: "home",
+            awayTeamID: "away"
+        ))
+    }
 }
