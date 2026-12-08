@@ -432,7 +432,23 @@ final class FootballLiveStore: ObservableObject {
 
                 // 后台状态校准与完整 scoreboard load 共用同一套动态字段及完赛时间合并规则。
                 // mergingScoreboardUpdate 只合并 scoreboard 字段，current 的球队/联赛/事件/统计等内容保留。
-                let scoreboardMerged = current.mergingScoreboardUpdate(incoming)
+                var scoreboardMerged = current.mergingScoreboardUpdate(incoming)
+                // Status-only reconciliation must never replace cached identity, localized teams,
+                // competition labels, venue, events, or statistics with partial scoreboard payloads.
+                scoreboardMerged.id = current.id
+                scoreboardMerged.providerID = current.providerID
+                scoreboardMerged.providerEventID = current.providerEventID
+                scoreboardMerged.leagueSlug = current.leagueSlug
+                scoreboardMerged.competition = current.competition
+                scoreboardMerged.competitionDisplayName = current.competitionDisplayName
+                scoreboardMerged.homeTeam = current.homeTeam
+                scoreboardMerged.awayTeam = current.awayTeam
+                scoreboardMerged.events = current.events
+                scoreboardMerged.homeStatistics = current.homeStatistics
+                scoreboardMerged.awayStatistics = current.awayStatistics
+                scoreboardMerged.venueName = current.venueName
+                scoreboardMerged.venueCity = current.venueCity
+                scoreboardMerged.seasonLabel = current.seasonLabel
                 let updated = Self.recordingFinishObservation(
                     [scoreboardMerged],
                     previous: [current],
