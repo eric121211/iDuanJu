@@ -549,6 +549,124 @@ final class FootballLiveStoreTests: XCTestCase {
         await store.cancelPendingRefresh()
     }
 
+    func testHistoricalStatusRequestFailureCanRetryAndClearStaleState() async throws {
+        actor RetryProvider: FootballLiveScoreboardProviding {
+            private(set) var requestCount = 0
+            let updated: FootballLiveMatch
+
+            init(updated: FootballLiveMatch) { self.updated = updated }
+
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
+                requestCount += 1
+                if requestCount == 1 {
+                    throw NSError(domain: "HistoricalStatusTest", code: -1)
+                }
+                return [updated]
+            }
+        }
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let historicalDate = await MainActor.run {
+            FootballLiveStore.localQueryDate(containing: Date().addingTimeInterval(-2 * 24 * 60 * 60))
+        }
+        let cached = makeMatch("retry-fixture", state: .scheduled)
+        var updated = makeMatch("retry-fixture", state: .finished)
+        updated.homeScore = 2
+        updated.awayScore = 0
+        let cache = FootballLiveCache(directory: directory)
+        let cacheKey = await MainActor.run {
+            FootballLiveStore.makeCacheKey(slugs: ["eng.1"], date: historicalDate)
+        }
+        await cache.write(matches: [cached], providerID: "espn", cacheKey: cacheKey, ttl: 7 * 24 * 60 * 60)
+
+        let provider = RetryProvider(updated: updated)
+        let store = await MainActor.run {
+            FootballLiveStore(service: ESPNFootballService(provider: provider), cache: cache)
+        }
+        await store.load(leagueSlugs: ["eng.1"], date: historicalDate)
+
+        let first = await store.refreshHistoricalCachedStatusesIfNeeded(leagueSlugs: ["eng.1"], date: historicalDate)
+        let staleAfterFailure = await MainActor.run { store.isStale }
+        let second = await store.refreshHistoricalCachedStatusesIfNeeded(leagueSlugs: ["eng.1"], date: historicalDate)
+        let finalState = await MainActor.run { (store.matches.first?.state, store.isStale) }
+        let requestCount = await provider.requestCount
+
+        XCTAssertFalse(first, "网络失败不能记录成功冷却")
+        XCTAssertTrue(staleAfterFailure, "网络失败后缓存应保持 stale")
+        XCTAssertTrue(second, "下一次调用应能重试并成功")
+        XCTAssertEqual(requestCount, 2)
+        XCTAssertEqual(finalState.0, .finished)
+        XCTAssertFalse(finalState.1, "完整校准成功后应清除 stale")
+        await store.cancelPendingRefresh()
+    }
+
+    func testHistoricalStatusResponseIsDiscardedAfterDateSwitch() async throws {
+        actor ControlledProvider: FootballLiveScoreboardProviding {
+            private var pending: CheckedContinuation<[FootballLiveMatch], Error>?
+            private var startedWaiters: [CheckedContinuation<Void, Never>] = []
+
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
+                try await withCheckedThrowingContinuation { continuation in
+                    pending = continuation
+                    let waiters = startedWaiters
+                    startedWaiters.removeAll()
+                    waiters.forEach { $0.resume() }
+                }
+            }
+
+            func waitForRequestToStart() async {
+                if pending != nil { return }
+                await withCheckedContinuation { startedWaiters.append($0) }
+            }
+
+            func release(with matches: [FootballLiveMatch]) {
+                pending?.resume(returning: matches)
+                pending = nil
+            }
+        }
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let historicalDateA = await MainActor.run {
+            FootballLiveStore.localQueryDate(containing: Date().addingTimeInterval(-2 * 24 * 60 * 60))
+        }
+        let historicalDateB = await MainActor.run {
+            FootballLiveStore.localQueryDate(containing: Date().addingTimeInterval(-3 * 24 * 60 * 60))
+        }
+        let cachedA = makeMatch("date-a-fixture", state: .scheduled)
+        let cachedB = makeMatch("date-b-fixture", state: .scheduled)
+        let cache = FootballLiveCache(directory: directory)
+        let keyA = await MainActor.run {
+            FootballLiveStore.makeCacheKey(slugs: ["eng.1"], date: historicalDateA)
+        }
+        let keyB = await MainActor.run {
+            FootballLiveStore.makeCacheKey(slugs: ["eng.1"], date: historicalDateB)
+        }
+        await cache.write(matches: [cachedA], providerID: "espn", cacheKey: keyA, ttl: 7 * 24 * 60 * 60)
+        await cache.write(matches: [cachedB], providerID: "espn", cacheKey: keyB, ttl: 7 * 24 * 60 * 60)
+
+        let provider = ControlledProvider()
+        let store = await MainActor.run {
+            FootballLiveStore(service: ESPNFootballService(provider: provider), cache: cache)
+        }
+        await store.load(leagueSlugs: ["eng.1"], date: historicalDateA)
+        let oldRequest = Task {
+            await store.refreshHistoricalCachedStatusesIfNeeded(leagueSlugs: ["eng.1"], date: historicalDateA)
+        }
+        await provider.waitForRequestToStart()
+
+        // Switching dates changes the active query revision even if the old request is still in flight.
+        await store.load(leagueSlugs: ["eng.1"], date: historicalDateB)
+        await provider.release(with: [makeMatch("date-a-fixture", state: .finished)])
+        let oldResult = await oldRequest.value
+        let activeSnapshot = await MainActor.run { store.matches.map(\.id) }
+
+        XCTAssertFalse(oldResult, "旧日期响应应被丢弃")
+        XCTAssertEqual(activeSnapshot, [cachedB.id], "旧日期响应不得污染新日期缓存")
+        await store.cancelPendingRefresh()
+    }
+
     func testHistoricalFinishedFixturesWithCompleteScoresSkipStatusRequest() async throws {
         actor Counter {
             private(set) var value = 0
