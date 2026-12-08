@@ -56,6 +56,7 @@ final class FootballLiveScheduler {
         // 只在真实的后台→前台恢复时做当天批量状态校准。
         // 首次进入/冷启动仍走原有 load 与直播刷新路径，不额外改变赛程加载行为。
         let shouldReconcileForeground = Self.isToday(selectedDate) && needsForegroundReconciliation
+        let isHistoricalDate = Self.isHistorical(selectedDate)
         loopTask = Task { [weak self, weak store] in
             guard let store else { return }
             if shouldReconcileForeground {
@@ -67,12 +68,18 @@ final class FootballLiveScheduler {
                 }
             } else {
                 await store.load(leagueSlugs: slugs, date: selectedDate)
-                // Persisted live/overdue fixtures must not wait for the first timer tick.
-                await store.refreshLiveMatches(leagueSlugs: slugs)
+                if isHistoricalDate {
+                    // Historical dates get one status-only batch after cached cards are visible.
+                    // Do not run today's live polling/single-fixture correction loop on old dates.
+                    await store.refreshHistoricalCachedStatusesIfNeeded(leagueSlugs: slugs, date: selectedDate)
+                } else {
+                    // Persisted live/overdue fixtures must not wait for the first timer tick.
+                    await store.refreshLiveMatches(leagueSlugs: slugs)
+                }
             }
             var lastKickoffCorrectionAt = Date()
             var lastFullScoreboardAt = Date()
-            if !shouldReconcileForeground, Self.hasKickoffCorrectionCandidates(store.matches) {
+            if !shouldReconcileForeground, !isHistoricalDate, Self.hasKickoffCorrectionCandidates(store.matches) {
                 // Single-event responses can lag right at kickoff; revalidate the full
                 // day once so a cached "scheduled" card can become live with its score.
                 await store.load(leagueSlugs: slugs, date: selectedDate, forceRefresh: true)
@@ -83,6 +90,7 @@ final class FootballLiveScheduler {
             var failureStreak = 0
             while !Task.isCancelled {
                 guard self?.isVisible == true, self?.isForeground == true else { break }
+                if isHistoricalDate { break }
                 // 完场等不再变化的日期直接沿用已加载数据，不再重复请求；
                 // 直播/未开始的赛程继续轮询以刷新比分与状态。
                 let needsStatusRetry = self?.needsForegroundReconciliation == true
@@ -143,6 +151,12 @@ final class FootballLiveScheduler {
         let selected = utcCalendar.dateComponents([.year, .month, .day], from: date)
         let today = Calendar.current.dateComponents([.year, .month, .day], from: Date())
         return selected.year == today.year && selected.month == today.month && selected.day == today.day
+    }
+
+    /// Historical selection is compared using the same local-day/UTC-key convention as Store.
+    private static func isHistorical(_ date: Date?) -> Bool {
+        guard let date else { return false }
+        return date < FootballLiveStore.localQueryDate(containing: Date())
     }
 
     /// Refresh detailed commentary/events while a match is active; stop polling completed fixtures.
