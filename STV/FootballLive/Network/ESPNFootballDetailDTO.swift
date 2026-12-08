@@ -154,7 +154,9 @@ struct ESPNFootballDetailDTO: Decodable {
         var yellowCard: Bool?
         var penaltyKick: Bool?
         var ownGoal: Bool?
+        var period: PlayPeriod?
     }
+    struct PlayPeriod: Decodable { var number: Int?; var displayValue: String? }
     struct PlayType: Decodable { var text: String?; var name: String? }
     struct PlayClock: Decodable { var value: Double?; var displayValue: String? }
     struct Participant: Decodable { var athlete: Athlete? }
@@ -385,7 +387,10 @@ enum ESPNFootballDetailMapper {
                         ? (play.athletesInvolved ?? []).compactMap { $0.displayName ?? $0.fullName }
                         : participantNames
                 }(),
-                isPenalty: play.penaltyKick ?? false, isOwnGoal: play.ownGoal ?? false
+                isPenalty: play.penaltyKick ?? false, isOwnGoal: play.ownGoal ?? false,
+                periodNumber: play.period?.number,
+                isShootoutAttempt: Self.isShootoutPeriod(play.period) || eventTypeText.contains("shootout"),
+                shootoutScored: Self.shootoutOutcome(description: eventTypeText, scoringPlay: play.scoringPlay, period: play.period)
             )
         }
 
@@ -403,6 +408,13 @@ enum ESPNFootballDetailMapper {
             if left == nil, right != nil { return false }
             return lhs.offset < rhs.offset
         }.map(\.element)
+
+        var shootoutAttemptsByTeam: [String: Int] = [:]
+        for index in orderedEvents.indices where orderedEvents[index].isShootoutAttempt {
+            guard let teamID = orderedEvents[index].teamID else { continue }
+            shootoutAttemptsByTeam[teamID, default: 0] += 1
+            orderedEvents[index].shootoutRound = shootoutAttemptsByTeam[teamID]
+        }
 
         // ESPN 有时只返回同一球员的两条 Yellow Card，不提供独立 redCard 标记。
         // 按比赛时间排序后，同队同一球员再次领黄牌即按两黄罚下显示红牌。
@@ -428,6 +440,19 @@ enum ESPNFootballDetailMapper {
             commentary: commentary, receivedAt: receivedAt,
             teamRanks: Self.teamRanks(from: dto.standings)
         )
+    }
+
+    private static func isShootoutPeriod(_ period: ESPNFootballDetailDTO.PlayPeriod?) -> Bool {
+        (period?.number ?? 0) >= 5 ||
+            (period?.displayValue?.lowercased().contains("shootout") ?? false) ||
+            (period?.displayValue?.lowercased().contains("penalt") ?? false)
+    }
+
+    private static func shootoutOutcome(description: String, scoringPlay: Bool?, period: ESPNFootballDetailDTO.PlayPeriod?) -> Bool? {
+        guard isShootoutPeriod(period) || description.contains("shootout") else { return nil }
+        if ["miss", "saved", "wide", "off target", "not scored"].contains(where: description.contains) { return false }
+        if scoringPlay == true || ["scored", "converted", "made", "penalty goal"].contains(where: description.contains) { return true }
+        return nil
     }
 
     /// 积分榜快照条目有序，条目下标即名次；只需本场的两支球队。
