@@ -411,7 +411,13 @@ final class FootballLiveStore: ObservableObject {
             // 同时校验 query revision，防止今天→明天→今天后旧请求因 cache key 相同而误写。
             guard activeCacheKey == key,
                   activeQueryRevision == queryRevisionAtRequestStart,
-                  !matches.isEmpty, !fetched.isEmpty else { return false }
+                  !matches.isEmpty else { return false }
+            guard !fetched.isEmpty else {
+                // An empty scoreboard is not a successful reconciliation; keep the
+                // cached snapshot visible and mark it stale so the caller can retry.
+                isStale = true
+                return false
+            }
 
             let fetchedByEventID = Dictionary(
                 fetched.map { ($0.providerEventID, $0) },
