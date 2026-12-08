@@ -366,8 +366,8 @@ final class FootballLiveStore: ObservableObject {
         matchRefreshTasks[key] = nil
     }
 
-    /// 冷启动或从后台恢复进入当天赛事页：
-    /// 先展示/加载赛程，再用 ESPN 整联赛 scoreboard 批量校准动态状态。
+    /// 从后台恢复当天赛事页时：
+    /// 先展示/读取已有赛程，再用 ESPN 整联赛 scoreboard 批量校准动态状态。
     /// 命中旧缓存时不强制重载赛程列表，也不把所有比赛拆成单场请求。
     @discardableResult
     func refreshAfterForeground(leagueSlugs: [String], date: Date?) async -> Bool {
