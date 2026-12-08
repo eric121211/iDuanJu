@@ -903,4 +903,41 @@ final class FootballLivePluginSeriesBridgeTests: XCTestCase {
             awayTeamID: "away"
         ))
     }
+
+    func testScoreboardMapperRecognizesShootoutPenaltyFromPeriodAndText() {
+        let scored = ESPNFootballScoreboardDTO.Detail(
+            type: .init(text: "Penalty"),
+            clock: nil,
+            team: .init(id: "home"),
+            redCard: nil,
+            yellowCard: nil,
+            penaltyKick: nil,
+            ownGoal: nil,
+            scoringPlay: true,
+            athletesInvolved: nil,
+            period: .init(number: 5, displayValue: "Penalty Shootout")
+        )
+        let missed = ESPNFootballScoreboardDTO.Detail(
+            type: .init(text: "Penalty missed"),
+            clock: nil,
+            team: .init(id: "away"),
+            redCard: nil,
+            yellowCard: nil,
+            penaltyKick: nil,
+            ownGoal: nil,
+            scoringPlay: false,
+            athletesInvolved: nil,
+            period: .init(number: 5, displayValue: "Penalty Shootout")
+        )
+
+        let homeEvent = ESPNFootballMapper.mapEvent(scored, fallbackID: "home-penalty")
+        let awayEvent = ESPNFootballMapper.mapEvent(missed, fallbackID: "away-penalty")
+
+        XCTAssertEqual(homeEvent.kind, .penalty)
+        XCTAssertTrue(homeEvent.isShootoutAttempt)
+        XCTAssertEqual(homeEvent.shootoutScored, true)
+        XCTAssertEqual(awayEvent.kind, .penalty)
+        XCTAssertTrue(awayEvent.isShootoutAttempt)
+        XCTAssertEqual(awayEvent.shootoutScored, false)
+    }
 }
