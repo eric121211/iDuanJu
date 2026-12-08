@@ -138,6 +138,76 @@ final class FootballLiveStoreTests: XCTestCase {
         XCTAssertNil(otherQuery)
     }
 
+    func testForegroundStatusReconciliationFinishesCachedFixtureBeyondFourHourWindow() async throws {
+        actor Counter {
+            private(set) var value = 0
+            func increment() { value += 1 }
+        }
+        struct Stub: FootballLiveScoreboardProviding {
+            let result: [FootballLiveMatch]
+            let counter: Counter
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
+                await counter.increment()
+                return result
+            }
+        }
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let now = Date()
+        let today = FootballLiveStore.localQueryDate(containing: now)
+
+        var cachedFixture = makeMatch("401879227", state: .scheduled)
+        cachedFixture.providerEventID = "401879227"
+        cachedFixture.leagueSlug = "eng.1"
+        cachedFixture.kickoffAt = now.addingTimeInterval(-5 * 3600)
+        cachedFixture.receivedAt = now.addingTimeInterval(-60)
+
+        let initialCounter = Counter()
+        let initialStore = await MainActor.run {
+            FootballLiveStore(
+                service: ESPNFootballService(provider: Stub(result: [cachedFixture], counter: initialCounter)),
+                cache: FootballLiveCache(directory: directory)
+            )
+        }
+        await initialStore.load(leagueSlugs: ["eng.1"], date: today)
+        await initialStore.cancelPendingRefresh()
+
+        var finishedFixture = cachedFixture
+        finishedFixture.state = .finished
+        finishedFixture.homeScore = 3
+        finishedFixture.awayScore = 1
+        finishedFixture.rawStatus = "Full Time"
+        finishedFixture.receivedAt = now
+
+        let foregroundCounter = Counter()
+        let resumedStore = await MainActor.run {
+            FootballLiveStore(
+                service: ESPNFootballService(provider: Stub(result: [finishedFixture], counter: foregroundCounter)),
+                cache: FootballLiveCache(directory: directory)
+            )
+        }
+
+        // 先从 7 天赛程缓存恢复，不重新下载整份赛程。
+        await resumedStore.load(leagueSlugs: ["eng.1"], date: today)
+        let cachedState = await MainActor.run { resumedStore.matches.first?.state }
+        XCTAssertEqual(cachedState, .scheduled)
+
+        // 后台恢复的批量状态校准不受原有 4 小时单场纠偏窗口限制。
+        await resumedStore.refreshCachedMatchStatuses(leagueSlugs: ["eng.1"], date: today)
+        let snapshot = await MainActor.run { resumedStore.matches }
+        XCTAssertEqual(snapshot.count, 1, "状态校准不得新增或删除赛程")
+        XCTAssertEqual(snapshot.first?.state, .finished)
+        XCTAssertEqual(snapshot.first?.homeScore, 3)
+        XCTAssertEqual(snapshot.first?.awayScore, 1)
+        XCTAssertEqual(snapshot.first?.rawStatus, "Full Time")
+        XCTAssertNotNil(snapshot.first?.finishedAt)
+        XCTAssertEqual(await foregroundCounter.value, 1, "应按联赛请求一次批量 scoreboard")
+        XCTAssertEqual(await initialCounter.value, 1, "恢复时应复用缓存赛程，而非重新下载赛程")
+        await resumedStore.cancelPendingRefresh()
+    }
+
     func testCacheCleanupRemovesEntriesOlderThanRetentionWindow() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
