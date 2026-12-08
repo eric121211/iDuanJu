@@ -440,6 +440,100 @@ final class FootballLiveStoreTests: XCTestCase {
         XCTAssertEqual(mergedAcrossQueries.first?.finishedAt, firstSeen)
     }
 
+    func testHistoricalCachedScheduledFixtureIsReconciledOnceWithoutReloadingSchedule() async throws {
+        actor Counter {
+            private(set) var value = 0
+            func increment() { value += 1 }
+        }
+        struct Stub: FootballLiveScoreboardProviding {
+            let counter: Counter
+            let updated: FootballLiveMatch
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
+                await counter.increment()
+                return [updated]
+            }
+        }
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let historicalDate = await MainActor.run {
+            FootballLiveStore.localQueryDate(containing: Date().addingTimeInterval(-2 * 24 * 60 * 60))
+        }
+        let cached = makeMatch("historical-fixture", state: .scheduled)
+        var updated = makeMatch("historical-fixture", state: .finished)
+        updated.homeScore = 3
+        updated.awayScore = 1
+        updated.rawStatus = "Full Time"
+        let counter = Counter()
+        let cache = FootballLiveCache(directory: directory)
+        let cacheKey = await MainActor.run {
+            FootballLiveStore.makeCacheKey(slugs: ["eng.1"], date: historicalDate)
+        }
+        await cache.write(matches: [cached], providerID: "espn", cacheKey: cacheKey, ttl: 7 * 24 * 60 * 60)
+
+        let store = await MainActor.run {
+            FootballLiveStore(service: ESPNFootballService(provider: Stub(counter: counter, updated: updated)), cache: cache)
+        }
+        // Historical cache hit must be shown without downloading the full schedule.
+        await store.load(leagueSlugs: ["eng.1"], date: historicalDate)
+        let cachedState = await MainActor.run { store.matches.first?.state }
+        XCTAssertEqual(cachedState, .scheduled)
+
+        let first = await store.refreshHistoricalCachedStatusesIfNeeded(leagueSlugs: ["eng.1"], date: historicalDate)
+        let second = await store.refreshHistoricalCachedStatusesIfNeeded(leagueSlugs: ["eng.1"], date: historicalDate)
+        let snapshot = await MainActor.run { store.matches }
+        let requestCount = await counter.value
+
+        XCTAssertTrue(first)
+        XCTAssertTrue(second)
+        XCTAssertEqual(requestCount, 1, "成功校准后冷却期内不得重复请求")
+        XCTAssertEqual(snapshot.count, 1, "历史校准不得增删赛程")
+        XCTAssertEqual(snapshot.first?.state, .finished)
+        XCTAssertEqual(snapshot.first?.homeScore, 3)
+        XCTAssertEqual(snapshot.first?.awayScore, 1)
+        await store.cancelPendingRefresh()
+    }
+
+    func testHistoricalFinishedFixturesWithCompleteScoresSkipStatusRequest() async throws {
+        actor Counter {
+            private(set) var value = 0
+            func increment() { value += 1 }
+        }
+        struct Stub: FootballLiveScoreboardProviding {
+            let counter: Counter
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
+                await counter.increment()
+                return []
+            }
+        }
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let historicalDate = await MainActor.run {
+            FootballLiveStore.localQueryDate(containing: Date().addingTimeInterval(-2 * 24 * 60 * 60))
+        }
+        var cached = makeMatch("finished-fixture", state: .finished)
+        cached.homeScore = 2
+        cached.awayScore = 0
+        let cache = FootballLiveCache(directory: directory)
+        let cacheKey = await MainActor.run {
+            FootballLiveStore.makeCacheKey(slugs: ["eng.1"], date: historicalDate)
+        }
+        await cache.write(matches: [cached], providerID: "espn", cacheKey: cacheKey, ttl: 7 * 24 * 60 * 60)
+
+        let counter = Counter()
+        let store = await MainActor.run {
+            FootballLiveStore(service: ESPNFootballService(provider: Stub(counter: counter)), cache: cache)
+        }
+        await store.load(leagueSlugs: ["eng.1"], date: historicalDate)
+        let reconciled = await store.refreshHistoricalCachedStatusesIfNeeded(leagueSlugs: ["eng.1"], date: historicalDate)
+        let requestCount = await counter.value
+
+        XCTAssertTrue(reconciled)
+        XCTAssertEqual(requestCount, 0, "完赛且比分完整的历史赛事不应发起请求")
+        await store.cancelPendingRefresh()
+    }
+
     func testStorePublishesFetchedSnapshotAndCancelsOldQueryGeneration() async throws {
         struct Stub: FootballLiveScoreboardProviding {
             let result: [FootballLiveMatch]
