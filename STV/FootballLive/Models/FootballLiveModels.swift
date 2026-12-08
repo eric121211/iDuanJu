@@ -71,6 +71,28 @@ struct FootballLiveEvent: Codable, Hashable, Identifiable, Sendable {
     var playerNames: [String]
     var isPenalty: Bool
     var isOwnGoal: Bool
+    /// ESPN period 5+ identifies penalty-shootout events; nil keeps older cached events compatible.
+    var periodNumber: Int? = nil
+    var isShootoutAttempt: Bool = false
+    /// true = scored, false = missed/saved, nil = ESPN did not provide a reliable outcome.
+    var shootoutScored: Bool? = nil
+    /// Per-team kick number, used as the shootout round label.
+    var shootoutRound: Int? = nil
+}
+
+struct FootballLiveShootoutScore: Hashable, Sendable {
+    let home: Int
+    let away: Int
+    var displayText: String { "\(home):\(away)" }
+
+    static func make(events: [FootballLiveEvent], homeTeamID: String, awayTeamID: String) -> FootballLiveShootoutScore? {
+        let attempts = events.filter(\.isShootoutAttempt)
+        guard !attempts.isEmpty, attempts.allSatisfy({ $0.shootoutScored != nil }) else { return nil }
+        return FootballLiveShootoutScore(
+            home: attempts.filter { $0.teamID == homeTeamID && $0.shootoutScored == true }.count,
+            away: attempts.filter { $0.teamID == awayTeamID && $0.shootoutScored == true }.count
+        )
+    }
 }
 
 struct FootballLiveMatch: Codable, Hashable, Identifiable, Sendable {
@@ -163,6 +185,11 @@ extension FootballLiveMatch {
     /// 事实口径的“已开始未结束”（含中场、加时、点球）。展示判定请用 `displayState()`。
     var isLiveLike: Bool {
         [.live, .halftime, .extraTime, .penalties].contains(state)
+    }
+
+    /// ESPN 明确提供的点球大战逐轮结果；不从常规点球或总比分反推。
+    var shootoutScore: FootballLiveShootoutScore? {
+        FootballLiveShootoutScore.make(events: events, homeTeamID: homeTeam.id, awayTeamID: awayTeam.id)
     }
 
     /// 单场 scoreboard 快照只覆盖实际返回的字段；缺失字段不清空已有有效比分/时钟。
