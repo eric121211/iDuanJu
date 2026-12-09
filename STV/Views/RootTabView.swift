@@ -21,6 +21,8 @@ extension EnvironmentValues {
 @MainActor
 final class RootChrome: ObservableObject {
     @Published private(set) var hidden = false
+    /// 是否已经离开顶部；状态栏磨砂只在滚动时出现，静止时保持纯色。
+    @Published private(set) var scrolled = false
 
     private var lastY: CGFloat?
     private var direction: CGFloat = 0
@@ -33,10 +35,13 @@ final class RootChrome: ObservableObject {
         travel = 0
         suppressUntil = Date.distantPast
         if hidden { withAnimation(DS.select) { hidden = false } }
+        if scrolled { scrolled = false }
     }
 
     /// 连续滚动偏移，顶部为 0。
     func report(_ y: CGFloat) {
+        let nowScrolled = y > 6
+        if scrolled != nowScrolled { scrolled = nowScrolled }
         if Date() < suppressUntil { lastY = y; return }
         guard let last = lastY else { lastY = y; return }
         lastY = y
@@ -239,6 +244,8 @@ struct RootTabView: View {
                         if tab != 0, tab != Self.footballTabId, atRoot[tab] {
                             StatusBarFrost(height: metrics.safeTop, color: rootBg)
                                 .offset(y: -metrics.safeTop)
+                                .opacity(chrome.scrolled ? 1 : 0)
+                                .animation(.easeOut(duration: 0.2), value: chrome.scrolled)
                                 .allowsHitTesting(false)
                         }
                     }

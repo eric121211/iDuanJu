@@ -171,9 +171,11 @@ struct HomeView: View {
                 .allowsHitTesting(!chromeHidden)
         }
         .overlay(alignment: .top) {
-            // 状态栏高度的磨砂半透渐变：顶部纯色时在信号栏，收起后内容从它下面滚过。
+            // 静止时状态栏是纯色底；滚动时才浮现磨砂渐变，避免内容从时间/信号栏下面透出来。
             StatusBarFrost(height: layout.safeTop)
                 .offset(y: -layout.safeTop)
+                .opacity(pinned ? 1 : 0)
+                .animation(.easeOut(duration: 0.2), value: pinned)
         }
         .dsAmbient(visible: !pinned)
         .toolbar(.hidden, for: .navigationBar)
