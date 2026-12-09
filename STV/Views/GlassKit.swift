@@ -241,34 +241,31 @@ struct LiquidEdgeFade: View {
     }
 }
 
-/// 状态栏遮罩（对齐 YouTube 与 iOS 26 scrollEdgeEffect 的观感）：完整覆盖顶部安全区，不做内缩。
-/// 不用"单层半透明"，而是渐进模糊：越靠顶叠加的模糊层越多、越糊，向下逐层减弱到 0；
-/// 文字被打散成色块，底层颜色与明暗完整保留，既盖得住内容又能和底图融在一起。
+/// 状态栏磨砂：主体保持均匀材质，只在底部边缘柔和淡出，让滚动内容自然融入。
+/// 不通过逐层减少模糊强度制造渐变，避免出现明显的横向分界线。
 struct StatusBarFrost: View {
     var height: CGFloat
     /// 极轻的底色，只给状态栏文字留一点对比，不承担遮盖。
     var tint: Double = 0.10
     /// 底色，默认跟随全局页面色；音乐等自带底色的 Tab 可传入自己的 base。
     var color: Color = STVTheme.bg
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var total: CGFloat { max(height, 1) }
 
-    /// 一层"到 depth 处淡出"的模糊；多层叠加即得到随高度递减的模糊强度。
-    private func blur(_ depth: CGFloat, _ style: Material = .ultraThinMaterial) -> some View {
-        Rectangle()
-            .fill(style)
-            .mask(
-                LinearGradient(
-                    stops: [
-                        .init(color: .white, location: 0),
-                        .init(color: .white.opacity(0.72), location: depth * 0.55),
-                        .init(color: .clear, location: depth)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
+    /// 只淡出玻璃层的底部边缘；材质本身在整个主体区域保持一致。
+    private var bottomEdgeMask: LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: .white, location: 0),
+                .init(color: .white, location: 0.68),
+                .init(color: .white.opacity(0.88), location: 0.82),
+                .init(color: .white.opacity(0.48), location: 0.93),
+                .init(color: .clear, location: 1)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
     }
 
     var body: some View {
@@ -277,21 +274,12 @@ struct StatusBarFrost: View {
                 color
             } else {
                 ZStack {
-                    // 顶部四层、向下逐层减少：模糊强度自然衰减，避免单层材料的"洗白"。
-                    blur(1.00)
-                    blur(0.72)
-                    blur(0.46)
-                    blur(0.24, .thinMaterial)
-                    // 底色只在顶部很轻地带一点，保证时间/信号可读。
-                    LinearGradient(
-                        stops: [
-                            .init(color: color.opacity(tint), location: 0),
-                            .init(color: color.opacity(0), location: 0.85)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
+                    // 单一、均匀的系统磨砂材质，不再叠加不同深度的模糊层。
+                    Rectangle().fill(.regularMaterial)
+                    // 轻微底色与磨砂一起淡出，避免留下独立的色带或横向边线。
+                    color.opacity(tint)
                 }
+                .mask(bottomEdgeMask)
             }
         }
         .frame(maxWidth: .infinity)
