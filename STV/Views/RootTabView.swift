@@ -157,6 +157,15 @@ struct RootTabView: View {
                                 .transition(DS.transition(.move(edge: .bottom).combined(with: .opacity), reduce: reduceMotion))
                         }
                     }
+                    .overlay(alignment: .top) {
+                        // 赛事以外的 Tab：状态栏高度磨砂半透渐变。首页在自己的视图里处理（跟随 pinned 淡出），
+                        // 这里只在各 Tab 的根页面显示，推送出去的二级页不覆盖。
+                        if tab != 0, tab != Self.footballTabId, atRoot[tab] {
+                            StatusBarFrost(height: metrics.safeTop, color: rootBg)
+                                .offset(y: -metrics.safeTop)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .compatOnChange(of: tab) { next in
                         let oldIdx = navItems.firstIndex(where: { $0.id == previousTab }) ?? previousTab
                         let newIdx = navItems.firstIndex(where: { $0.id == next }) ?? next

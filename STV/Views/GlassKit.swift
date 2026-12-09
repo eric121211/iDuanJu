@@ -246,15 +246,17 @@ struct LiquidEdgeFade: View {
 struct StatusBarFrost: View {
     var height: CGFloat
     var overhang: CGFloat = 10
+    /// 渐变底色，默认跟随全局页面色；音乐等自带底色的 Tab 可传入自己的 base。
+    var color: Color = STVTheme.bg
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private func ramp(_ a: Double, _ b: Double) -> LinearGradient {
         let knee = min(0.94, max(0.2, height / max(height + overhang, 1)))
         return LinearGradient(
             stops: [
-                .init(color: STVTheme.bg.opacity(a), location: 0),
-                .init(color: STVTheme.bg.opacity(b), location: knee),
-                .init(color: STVTheme.bg.opacity(0), location: 1)
+                .init(color: color.opacity(a), location: 0),
+                .init(color: color.opacity(b), location: knee),
+                .init(color: color.opacity(0), location: 1)
             ],
             startPoint: .top,
             endPoint: .bottom
@@ -264,7 +266,7 @@ struct StatusBarFrost: View {
     var body: some View {
         Group {
             if reduceTransparency {
-                STVTheme.bg
+                color
             } else {
                 ZStack {
                     Rectangle().fill(.ultraThinMaterial).mask(ramp(1, 0.94))
