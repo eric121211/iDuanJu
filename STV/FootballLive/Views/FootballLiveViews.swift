@@ -147,6 +147,7 @@ struct FootballLiveHomeView: View {
     @State private var scheduler: FootballLiveScheduler
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.rootTabActive) private var rootTabActive
     @Environment(\.appNavigationPath) private var appNavigationPath
     @State private var selectedLeague = "all"
     @State private var selectedMatchFilter: FootballMatchListFilter = .all
@@ -655,7 +656,8 @@ struct FootballLiveHomeView: View {
         .onAppear {
             scheduler.configure(leagueSlugs: selectedSlugs, date: queryDate)
             scheduler.setForeground(scenePhase == .active)
-            scheduler.setVisible(true)
+            // 根容器会保留已访问过的 Tab；只有当前可见 Tab 才应发起轮询。
+            scheduler.setVisible(rootTabActive)
         }
         .onDisappear {
             // 进入详情/播放器等二级页面时保持首页轮询，返回时不再重新加载整份赛程；
@@ -677,6 +679,10 @@ struct FootballLiveHomeView: View {
             }
         }
         .onChange(of: scenePhase) { scheduler.setForeground($0 == .active) }
+        .onChange(of: rootTabActive) { active in
+            // 切到其他根 Tab 时暂停轮询；回到赛事页时立即校准当天缓存比分与状态。
+            scheduler.setVisible(active)
+        }
     }
 
     private func leagueChip(_ title: String, value: String) -> some View {

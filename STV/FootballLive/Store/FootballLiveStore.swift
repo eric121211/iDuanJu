@@ -374,6 +374,8 @@ final class FootballLiveStore: ObservableObject {
         await load(leagueSlugs: leagueSlugs, date: date)
         guard !Task.isCancelled else { return false }
         let reconciled = await refreshCachedMatchStatuses(leagueSlugs: leagueSlugs, date: date)
+        // 校准后若页面已切走/进入后台，不再发起单场直播请求；保留已完成的校准结果。
+        guard !Task.isCancelled else { return reconciled }
         // 保留原有直播、临近开球及 4 小时内纠偏通道。
         await refreshLiveMatches(leagueSlugs: leagueSlugs)
         return reconciled
