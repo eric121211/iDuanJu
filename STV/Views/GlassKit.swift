@@ -249,7 +249,7 @@ struct StatusBarFrost: View {
     var tint: Double = 0.10
     /// 底色，默认跟随全局页面色；音乐等自带底色的 Tab 可传入自己的 base。
     var color: Color = STVTheme.bg
-    @Environment(\\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var total: CGFloat { max(height, 1) }
 
