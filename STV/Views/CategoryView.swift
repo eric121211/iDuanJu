@@ -143,7 +143,6 @@ struct CategoryView: View {
                 .compatScrollContent().compatScrollYContent()
             }
             .scrollIndicators(.hidden)
-            .ignoresSafeArea(.container, edges: .top)
             .chromeScrollTracking()
             .overlay(alignment: .top) {
                 // The animation is scoped to the strip; on the scroll view it also animated every cell that changed in
@@ -159,6 +158,8 @@ struct CategoryView: View {
             }
         }
         .coordinateSpace(name: "category")
+        // 整屏页面底色：静止时状态栏区域也是同一块纯色，滚动磨砂由 RootTabView 统一提供。
+        .background(STVTheme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .task(id: pluginStore.revision) {
             await ensureInitialized()

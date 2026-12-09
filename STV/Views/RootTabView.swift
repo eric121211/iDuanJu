@@ -21,6 +21,8 @@ extension EnvironmentValues {
 @MainActor
 final class RootChrome: ObservableObject {
     @Published private(set) var hidden = false
+    /// 是否已离开顶部：状态栏磨砂只在滚动时出现，静止时保持纯色。
+    @Published private(set) var scrolled = false
 
     private var lastY: CGFloat?
     private var direction: CGFloat = 0
@@ -35,11 +37,21 @@ final class RootChrome: ObservableObject {
         // 不清零窗口，避免 reset 后首个 delta 被 inset 跳变污染。
         suppressUntil = Date().addingTimeInterval(0.45)
         if hidden { hidden = false }
+        if scrolled { scrolled = false }
     }
 
     /// 连续滚动偏移，顶部为 0。
     func report(_ y: CGFloat) {
+        if y <= 4 {
+            travel = 0
+            // 回顶是确定状态：磨砂与收起都立刻恢复，不受抑制窗口影响。
+            if scrolled { scrolled = false }
+            lastY = y
+            if hidden { set(false) }
+            return
+        }
         if Date() < suppressUntil { lastY = y; return }
+        if !scrolled { scrolled = true }
         guard let last = lastY else { lastY = y; return }
         lastY = y
         let dy = y - last
@@ -51,11 +63,6 @@ final class RootChrome: ObservableObject {
             travel = 0
         }
         travel += abs(dy)
-        if y <= 4 {
-            travel = 0
-            if hidden { set(false) }
-            return
-        }
         if dir > 0, !hidden, travel >= 24, y > 24 {
             set(true)
         } else if dir < 0, hidden, travel >= 16 {
@@ -78,6 +85,16 @@ extension EnvironmentValues {
     var rootChrome: RootChrome? {
         get { self[RootChromeKey.self] }
         set { self[RootChromeKey.self] = newValue }
+    }
+}
+
+/// `RootChrome.hidden` 的值类型镜像。ObservableObject 放在自定义 EnvironmentKey 里不会被订阅，
+/// 子视图读这个 Bool 才会在收起/恢复时重算 body（TVBox 顶栏因此不隐藏）。
+private struct RootChromeHiddenKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var rootChromeHidden: Bool {
+        get { self[RootChromeHiddenKey.self] }
+        set { self[RootChromeHiddenKey.self] = newValue }
     }
 }
 
@@ -208,6 +225,17 @@ struct RootTabView: View {
                     .background(rootBg.ignoresSafeArea())
                     .tint(STVTheme.accent)
                     .environment(\.rootChrome, chrome)
+                    .environment(\.rootChromeHidden, chrome.hidden)
+                    .overlay(alignment: .top) {
+                        // 各根页面统一：静止纯色，滚动时状态栏高度浮现磨砂，防止内容从时间/信号栏下透出。
+                        if atRoot[tab] {
+                            StatusBarFrost(height: metrics.safeTop, color: rootBg)
+                                .offset(y: -metrics.safeTop)
+                                .opacity(chrome.scrolled ? 1 : 0)
+                                .animation(.easeOut(duration: 0.2), value: chrome.scrolled)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .overlay(alignment: .bottom) {
                         ZStack(alignment: .bottom) {
                             // Keep GlassTabBar stably mounted on compact widths instead of tearing down /

@@ -63,8 +63,9 @@ struct ProfileView: View {
             .compatScrollContent().compatScrollYContent()
         }
         .scrollIndicators(.hidden)
-        .ignoresSafeArea(.container, edges: .top)
         .chromeScrollTracking()
+        // 整屏页面底色：静止时状态栏区域也是同一块纯色，滚动磨砂由 RootTabView 统一提供。
+        .background(STVTheme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .sheet(item: Binding(get: { loginPluginID.map(LoginTarget.init) }, set: { loginPluginID = $0?.id })) { t in
             PluginLoginSheet(pluginID: t.id) {

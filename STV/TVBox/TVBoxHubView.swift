@@ -7,13 +7,12 @@ struct TVBoxHubView: View {
     @ObservedObject private var store = TVBoxStore.shared
     @ObservedObject private var gate = SourceGate.shared
     @StateObject private var hub = TVBoxHubModel()
-    @Environment(\.rootChrome) private var chrome
+    /// 值类型镜像：环境里的 ObservableObject 不会被订阅，读 Bool 才能在收起/恢复时重算。
+    @Environment(\.rootChromeHidden) private var chromeHidden
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var picking = false
     @State private var asking: TVBoxRepo?
     @State private var paired = BridgeClient.shared.paired
-    /// 上滑时顶栏整体移出（点播/直播、站点、搜索一起），与底部导航同一 chrome 状态；下滑或回顶恢复。
-    private var chromeHidden: Bool { chrome?.hidden == true }
 
     /// What the page is about, derived once per update.
     private struct Subject {
@@ -53,8 +52,13 @@ struct TVBoxHubView: View {
         content(s)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .liquidTopBar {
-                ZStack { if !chromeHidden { header(s) } }
-                    .transition(DS.transition(.move(edge: .top).combined(with: .opacity), reduce: reduceMotion))
+                // 顶栏常驻、只做位移 + 淡出：safeAreaBar 高度不变，内容不会因收起/恢复跳动；
+                // 状态栏磨砂由 RootTabView 统一提供。
+                header(s)
+                    .opacity(chromeHidden ? 0 : 1)
+                    .offset(y: chromeHidden ? (reduceMotion ? 0 : -24) : 0)
+                    .allowsHitTesting(!chromeHidden)
+                    .animation(DS.motion(DS.panel, reduce: reduceMotion), value: chromeHidden)
             }
             .toolbar(.hidden, for: .navigationBar)
             .overlay { if hub.acting { DSBusyOverlay(label: "正在执行…") } }

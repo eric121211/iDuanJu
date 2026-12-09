@@ -43,9 +43,10 @@ struct HomeView: View {
     @Environment(\.rootTabActive) private var rootTabActive
     /// 可选注入：独立实例化 HomeView（Preview/截图 host）时为 nil，行为自动退化为常驻。
     @Environment(\.rootChrome) private var chrome
+    /// 值类型镜像：环境里的 ObservableObject 不会被订阅，读 Bool 才能在收起/恢复时重算。
+    @Environment(\.rootChromeHidden) private var chromeHidden
     /// 顶部 chrome 收起只切换头部与底部导航的显隐，不改变内容 inset（见 rest）：
     /// 头部是浮层，内容滚动时本就穿过头部/状态栏区域（被头部纯色底盖住），所以收起/恢复零布局变化。
-    private var chromeHidden: Bool { chrome?.hidden == true }
     private var rest: VSpan? {
         guard let h = headerSpan, let s = safeSpan else { return nil }
         return VSpan(top: h.bottom, bottom: s.bottom)
@@ -157,17 +158,19 @@ struct HomeView: View {
     }
 
     var body: some View {
-        pagerContent
-        .padding(.bottom, indicator)
-        // 顶部全屏：收起 chrome 后内容直接压到状态栏下面（与 YouTube 一致）；静止时由顶栏纯色底盖住状态栏区域。
-        .ignoresSafeArea(.container, edges: [.top, .bottom])
-        .background { SpanReader(span: $safeSpan).ignoresSafeArea(.keyboard) }
-        .overlay(alignment: .top) {
+        // 页面底色（含状态栏）由这一层保证；header 与 pager 同处一个忽略安全区的 ZStack，
+        // safeTop 只由 header 的内边距算一次，纯色底确定覆盖信号栏。
+        ZStack(alignment: .top) {
+            pagerContent
+                .padding(.bottom, indicator)
             header
                 .opacity(chromeHidden ? 0 : 1)
                 .offset(y: chromeHidden ? -24 : 0)
                 .allowsHitTesting(!chromeHidden)
         }
+        .ignoresSafeArea(.container, edges: [.top, .bottom])
+        .background { SpanReader(span: $safeSpan).ignoresSafeArea(.keyboard) }
+        .background(STVTheme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showChannels, onDismiss: { reorderingSources = false; draggingSourceRow = false }) { channelPanel }
         .sheet(item: $editingFolder) { f in
