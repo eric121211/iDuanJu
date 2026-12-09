@@ -241,20 +241,18 @@ struct LiquidEdgeFade: View {
     }
 }
 
-/// 状态栏遮罩（对齐 YouTube 与 iOS 26 scrollEdgeEffect 的观感）：收在状态栏内（比安全区少 2pt）。
+/// 状态栏遮罩（对齐 YouTube 与 iOS 26 scrollEdgeEffect 的观感）：完整覆盖顶部安全区，不做内缩。
 /// 不用"单层半透明"，而是渐进模糊：越靠顶叠加的模糊层越多、越糊，向下逐层减弱到 0；
 /// 文字被打散成色块，底层颜色与明暗完整保留，既盖得住内容又能和底图融在一起。
 struct StatusBarFrost: View {
     var height: CGFloat
-    /// 比状态栏安全区再收 2pt，遮罩不压到状态栏下沿。
-    var shrink: CGFloat = 2
     /// 极轻的底色，只给状态栏文字留一点对比，不承担遮盖。
     var tint: Double = 0.10
     /// 底色，默认跟随全局页面色；音乐等自带底色的 Tab 可传入自己的 base。
     var color: Color = STVTheme.bg
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    private var total: CGFloat { max(height - shrink, 1) }
+    private var total: CGFloat { max(height, 1) }
 
     /// 一层"到 depth 处淡出"的模糊；多层叠加即得到随高度递减的模糊强度。
     private func blur(_ depth: CGFloat, _ style: Material = .ultraThinMaterial) -> some View {
