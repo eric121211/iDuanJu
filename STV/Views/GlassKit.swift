@@ -270,8 +270,8 @@ struct StatusBarFrost: View {
             } else {
                 ZStack {
                     Rectangle().fill(.ultraThinMaterial).mask(ramp(1, 0.92))
-                    // 比旧版更淡：保留可读性，同时让底层封面/标题透出磨砂感。
-                    ramp(0.60, 0.30)
+                    // 半透不透：磨砂主导，底色只给文字留对比度，底下封面/标题的轮廓与颜色透出来。
+                    ramp(0.24, 0.10)
                 }
             }
         }
