@@ -227,13 +227,17 @@ struct RootTabView: View {
                     .environment(\.rootChrome, chrome)
                     .environment(\.rootChromeHidden, chrome.hidden)
                     .overlay(alignment: .top) {
-                        // 所有根 Tab 共用同一套：静止纯色，滚动时状态栏高度浮现磨砂，防止内容从时间/信号栏下透出。
-                        // 用 ignoresSafeArea 让磨砂自己贴到窗口顶边，不依赖容器的安全区起点。
+                        // 磨砂只负责"顶栏不在场"的状态栏遮盖：上滑收起后浮现；下滑顶栏一恢复就淡出，
+                        // 由顶栏的实底色接管（顶栏底色 ignoresSafeArea 继续盖住底层数据）。
+                        // 没有浮层顶栏的 Tab（找剧/我的/小说/搜索）：内容在状态栏下就一直保持磨砂。
+                        // ignoresSafeArea 让磨砂自己贴到窗口顶边，不依赖容器的安全区起点。
+                        let topBarTab = tab == 0 || tab == Self.tvboxTabId
                         if atRoot[tab] {
+                            let frostOn = chrome.scrolled && (!topBarTab || chrome.hidden)
                             StatusBarFrost(height: metrics.safeTop, color: rootBg)
                                 .ignoresSafeArea(edges: .top)
-                                .opacity(chrome.scrolled ? 1 : 0)
-                                .animation(.easeOut(duration: 0.2), value: chrome.scrolled)
+                                .opacity(frostOn ? 1 : 0)
+                                .animation(.easeOut(duration: 0.2), value: frostOn)
                                 .allowsHitTesting(false)
                         }
                     }
