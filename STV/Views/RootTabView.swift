@@ -227,10 +227,11 @@ struct RootTabView: View {
                     .environment(\.rootChrome, chrome)
                     .environment(\.rootChromeHidden, chrome.hidden)
                     .overlay(alignment: .top) {
-                        // 各根页面统一：静止纯色，滚动时状态栏高度浮现磨砂，防止内容从时间/信号栏下透出。
+                        // 所有根 Tab 共用同一套：静止纯色，滚动时状态栏高度浮现磨砂，防止内容从时间/信号栏下透出。
+                        // 用 ignoresSafeArea 让磨砂自己贴到窗口顶边，不依赖容器的安全区起点。
                         if atRoot[tab] {
                             StatusBarFrost(height: metrics.safeTop, color: rootBg)
-                                .offset(y: -metrics.safeTop)
+                                .ignoresSafeArea(edges: .top)
                                 .opacity(chrome.scrolled ? 1 : 0)
                                 .animation(.easeOut(duration: 0.2), value: chrome.scrolled)
                                 .allowsHitTesting(false)

@@ -349,7 +349,9 @@ private struct HomePageInset: ViewModifier {
     @Environment(\.layoutMetrics) private var layout
     @State private var own: VSpan?
     /// A cell that is not on screen yet can report a frame of its own coordinate space: only believe plausible ones.
-    private var placed: VSpan? { own.flatMap { abs($0.top - header.pagerTop) < 40 ? $0 : nil } }
+    /// 直接信任量到的 global 顶部：`pagerTop` 与分页 cell 的坐标系不一定同源（安全区/忽略安全区差一个状态栏高度），
+    /// 旧写法用 `pagerTop` 兜底会把顶部 inset 少算一个状态栏，二级榜单那一行正好被顶栏盖住。
+    private var placed: VSpan? { own }
     private var top: CGFloat {
         // SpanReader 上报前的首帧回退：头部估高 114 + 状态栏，缩小冷启动第一帧的偏差。
         guard let rest = header.rest else { return 114 + layout.safeTop }

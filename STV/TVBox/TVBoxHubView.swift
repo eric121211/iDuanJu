@@ -51,10 +51,11 @@ struct TVBoxHubView: View {
         let s = Subject(store, adult: gate.unlocked, paired: paired)
         content(s)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .liquidTopBar {
-                // 顶栏常驻、只做位移 + 淡出：safeAreaBar 高度不变，内容不会因收起/恢复跳动；
-                // 状态栏磨砂由 RootTabView 统一提供。
+            // 与首页统一：普通 inset 顶栏 + 纯色底，收起只做位移/淡出，内容 inset 不变；
+            // 状态栏磨砂由 RootTabView 统一提供，不再单独使用系统 safeAreaBar / scrollEdgeEffect。
+            .safeAreaInset(edge: .top, spacing: 0) {
                 header(s)
+                    .background { STVTheme.bg.ignoresSafeArea(edges: .top) }
                     .opacity(chromeHidden ? 0 : 1)
                     .offset(y: chromeHidden ? (reduceMotion ? 0 : -24) : 0)
                     .allowsHitTesting(!chromeHidden)
