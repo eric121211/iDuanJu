@@ -241,30 +241,27 @@ struct LiquidEdgeFade: View {
     }
 }
 
-/// 状态栏磨砂（对齐 YouTube 顶部）：主体覆盖状态栏，向内容区多出 26pt 平滑过渡，
-/// 模糊与底色一起渐隐，不留硬边；底色很淡，内容颜色与轮廓能透出来。
+/// 状态栏磨砂（对齐 YouTube 顶部）：收在状态栏内（比安全区少 2pt），从顶部向下逐渐消散，
+/// 底边没有截断线；底色很淡，内容颜色与轮廓能透出来。
 struct StatusBarFrost: View {
     var height: CGFloat
-    /// 状态栏下方过渡距离：模糊与底色在这段里衰减到 0。
-    var fade: CGFloat = 26
-    /// 顶部底色浓度：只给时间/信号文字留对比度，向下随过渡一起衰减。
-    var tint: Double = 0.11
+    /// 比状态栏安全区再收 2pt，磨砂不压到状态栏下沿。
+    var shrink: CGFloat = 2
+    /// 顶部底色浓度：向下随消散一起衰减。
+    var tint: Double = 0.16
     /// 底色，默认跟随全局页面色；音乐等自带底色的 Tab 可传入自己的 base。
     var color: Color = STVTheme.bg
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    private var total: CGFloat { max(height + fade, 1) }
-    /// 状态栏底边在整条渐变里的位置。
-    private var knee: CGFloat { min(0.94, max(0.2, height / total)) }
+    private var total: CGFloat { max(height - shrink, 1) }
 
+    /// 顶部最实，向下平滑消散到 0。
     private func ramp(_ top: Double) -> LinearGradient {
-        let tail = knee + (1 - knee) * 0.55
-        return LinearGradient(
+        LinearGradient(
             stops: [
                 .init(color: color.opacity(top), location: 0),
-                .init(color: color.opacity(top * 0.96), location: knee * 0.85),
-                .init(color: color.opacity(top * 0.82), location: knee),
-                .init(color: color.opacity(top * 0.30), location: tail),
+                .init(color: color.opacity(top * 0.78), location: 0.40),
+                .init(color: color.opacity(top * 0.38), location: 0.75),
                 .init(color: color.opacity(0), location: 1)
             ],
             startPoint: .top,
