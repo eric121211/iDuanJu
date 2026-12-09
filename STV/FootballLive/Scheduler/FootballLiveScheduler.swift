@@ -9,6 +9,9 @@ final class FootballLiveScheduler {
     private var isVisible = false
     private var isForeground = true
     private var needsForegroundReconciliation = false
+    /// 冷启动时进程已处于前台，不会收到后台→前台切换；记录当前选择是否已在可见状态下校准过，
+    /// 让首次进入赛事首页、切回赛事 Tab 时也能立即校准当天的缓存的比分与状态。
+    private var hasReconciledTodayForCurrentSelection = false
 
     init(store: FootballLiveStore) { self.store = store }
 
@@ -17,12 +20,17 @@ final class FootballLiveScheduler {
         guard self.leagueSlugs != leagueSlugs || self.date != date else { return }
         self.leagueSlugs = leagueSlugs
         self.date = date
+        hasReconciledTodayForCurrentSelection = false
         restartIfNeeded()
     }
 
     func setVisible(_ visible: Bool) {
         guard isVisible != visible else { return }
         isVisible = visible
+        if !visible {
+            // 离开赛事页后再次进入时，应重新校准当天缓存状态（即使应用一直处于前台）。
+            hasReconciledTodayForCurrentSelection = false
+        }
         restartIfNeeded()
     }
 
@@ -39,6 +47,7 @@ final class FootballLiveScheduler {
 
     func stop() {
         isVisible = false
+        hasReconciledTodayForCurrentSelection = false
         loopTask?.cancel()
         loopTask = nil
         store.cancelPendingRefresh()
@@ -53,9 +62,10 @@ final class FootballLiveScheduler {
         }
         let slugs = leagueSlugs
         let selectedDate = date
-        // 只在真实的后台→前台恢复时做当天批量状态校准。
-        // 首次进入/冷启动仍走原有 load 与直播刷新路径，不额外改变赛程加载行为。
-        let shouldReconcileForeground = Self.isToday(selectedDate) && needsForegroundReconciliation
+        // 真实的后台→前台恢复，或今天首次可见激活（冷启动、进入赛事首页、切回赛事 Tab），
+        // 都立即用整批 scoreboard 校准当天缓存比分/状态；后者补齐无前后台切换时的隔夜缓存。
+        let shouldReconcileForeground = Self.isToday(selectedDate)
+            && (needsForegroundReconciliation || !hasReconciledTodayForCurrentSelection)
         let isHistoricalDate = Self.isHistorical(selectedDate)
         loopTask = Task { [weak self, weak store] in
             guard let store else { return }
@@ -65,6 +75,7 @@ final class FootballLiveScheduler {
                 // 只有批量状态校准成功才清除标记；任务取消或网络失败都留待轮询重试。
                 if reconciled, !Task.isCancelled {
                     self?.needsForegroundReconciliation = false
+                    self?.hasReconciledTodayForCurrentSelection = true
                 }
             } else {
                 await store.load(leagueSlugs: slugs, date: selectedDate)
@@ -93,8 +104,9 @@ final class FootballLiveScheduler {
                 if isHistoricalDate { break }
                 // 完场等不再变化的日期直接沿用已加载数据，不再重复请求；
                 // 直播/未开始的赛程继续轮询以刷新比分与状态。
-                let needsStatusRetry = self?.needsForegroundReconciliation == true
-                    && Self.isToday(selectedDate)
+                let needsStatusRetry = Self.isToday(selectedDate)
+                    && (self?.needsForegroundReconciliation == true
+                        || self?.hasReconciledTodayForCurrentSelection == false)
                 guard Self.needsPolling(store.matches) || needsStatusRetry else { break }
                 // 连续失败说明 ESPN 限流或网络不可用：指数退避，避免固定 30s 重试
                 // 与多级子请求叠加把限流窗口无限拉长（比分卡冻结 15-30 分钟的根源）。
@@ -110,12 +122,15 @@ final class FootballLiveScheduler {
                     try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 } catch { break }
                 guard !Task.isCancelled, self?.isVisible == true, self?.isForeground == true else { break }
-                // 后台恢复校准若遇到网络/ESPN 临时失败，沿用退避周期重试整联赛批量状态；
+                // 后台恢复或首次可见校准若遇到网络/ESPN 临时失败，沿用退避周期重试整联赛批量状态；
                 // 这条路径不受单场 4 小时纠偏窗口限制。
-                if self?.needsForegroundReconciliation == true, Self.isToday(selectedDate) {
+                if Self.isToday(selectedDate),
+                   self?.needsForegroundReconciliation == true
+                       || self?.hasReconciledTodayForCurrentSelection == false {
                     let reconciled = await store.refreshAfterForeground(leagueSlugs: slugs, date: selectedDate)
                     if reconciled, !Task.isCancelled {
                         self?.needsForegroundReconciliation = false
+                        self?.hasReconciledTodayForCurrentSelection = true
                     }
                 }
                 guard !Task.isCancelled else { break }

@@ -211,6 +211,64 @@ final class FootballLiveStoreTests: XCTestCase {
         await resumedStore.cancelPendingRefresh()
     }
 
+    @MainActor
+    func testFirstVisibleActivationReconcilesTodayCachedStatus() async throws {
+        actor Counter {
+            private(set) var value = 0
+            func increment() { value += 1 }
+        }
+        struct Stub: FootballLiveScoreboardProviding {
+            let counter: Counter
+            let result: [FootballLiveMatch]
+            func fetchScoreboard(leagueSlug: String, date: Date?) async throws -> [FootballLiveMatch] {
+                await counter.increment()
+                return result
+            }
+        }
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let now = Date()
+        let today = FootballLiveStore.localQueryDate(containing: now)
+
+        var cached = makeMatch("first-visible-fixture", state: .scheduled)
+        cached.leagueSlug = "eng.1"
+        // 开球已超过 4 小时：普通单场刷新与开球纠偏都不会再覆盖它。
+        cached.kickoffAt = now.addingTimeInterval(-6 * 3600)
+        cached.receivedAt = now.addingTimeInterval(-60)
+        var finished = cached
+        finished.state = .finished
+        finished.homeScore = 2
+        finished.awayScore = 0
+        finished.rawStatus = "Full Time"
+        finished.receivedAt = now
+
+        let cache = FootballLiveCache(directory: directory)
+        let cacheKey = FootballLiveStore.makeCacheKey(slugs: ["eng.1"], date: today)
+        await cache.write(matches: [cached], providerID: "espn", cacheKey: cacheKey, ttl: 7 * 24 * 60 * 60)
+
+        let counter = Counter()
+        let store = FootballLiveStore(
+            service: ESPNFootballService(provider: Stub(counter: counter, result: [finished])),
+            cache: cache
+        )
+        let scheduler = FootballLiveScheduler(store: store)
+        scheduler.configure(leagueSlugs: ["eng.1"], date: today)
+        // 冷启动/首次进入赛事首页：没有经历后台→前台切换，也应立即校准当天缓存。
+        scheduler.setVisible(true)
+
+        for _ in 0..<100 {
+            if store.matches.first?.state == .finished { break }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let requestCount = await counter.value
+
+        XCTAssertEqual(store.matches.first?.state, .finished)
+        XCTAssertEqual(store.matches.first?.homeScore, 2)
+        XCTAssertEqual(requestCount, 1, "首次进入赛事首页应立即触发一次批量状态校准")
+        scheduler.stop()
+    }
+
     func testCacheCleanupRemovesEntriesOlderThanRetentionWindow() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
