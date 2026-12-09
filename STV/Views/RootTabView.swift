@@ -33,8 +33,10 @@ final class RootChrome: ObservableObject {
         lastY = nil
         direction = 0
         travel = 0
-        suppressUntil = Date.distantPast
-        if hidden { withAnimation(DS.select) { hidden = false } }
+        // 保留短抑制窗口：reset 常伴随 inset 级联（底部导航恢复、跨 tab 跳变），
+        // 不清零窗口，避免 reset 后首个 delta 被 inset 跳变污染。
+        suppressUntil = Date().addingTimeInterval(0.45)
+        if hidden { hidden = false }
         if scrolled { scrolled = false }
     }
 
@@ -71,7 +73,8 @@ final class RootChrome: ObservableObject {
         // 收起/展开会改变安全区 inset，0.45s 内忽略滚动报告，避免 inset 变化反过来触发误判。
         suppressUntil = Date().addingTimeInterval(0.45)
         travel = 0
-        withAnimation(DS.select) { hidden = v }
+        // 动画交给视图层 `.animation(_:value:)`（RootTabView 容器上，遵守 Reduce Motion）。
+        hidden = v
     }
 }
 
@@ -84,10 +87,16 @@ extension EnvironmentValues {
 }
 
 /// 挂在根页面的竖向 ScrollView 上；iOS 16–17 需要内容侧同时加 `compatScrollYContent()`。
+/// 只有当前可见的 Tab 才上报：非 active Tab 仍挂载，inset 变化也会触发它的滚动回调，
+/// 若不拦截会污染共享的 lastY/direction/travel（竞态）。
 private struct ChromeScrollTracking: ViewModifier {
     @Environment(\.rootChrome) private var chrome
+    @Environment(\.rootTabActive) private var active
     func body(content: Content) -> some View {
-        content.compatOnScrollYContinuous { chrome?.report($0) }
+        content.compatOnScrollYContinuous { y in
+            guard active else { return }
+            chrome?.report(y)
+        }
     }
 }
 extension View {
@@ -204,7 +213,6 @@ struct RootTabView: View {
                     .background(rootBg.ignoresSafeArea())
                     .tint(STVTheme.accent)
                     .environment(\.rootChrome, chrome)
-                    .environmentObject(chrome)
                     .overlay(alignment: .bottom) {
                         ZStack(alignment: .bottom) {
                             // Keep GlassTabBar stably mounted on compact widths instead of tearing down /
@@ -259,6 +267,9 @@ struct RootTabView: View {
                         mountedTabs.insert(next)
                     }
                     .compatOnChange(of: paths[tab].count) { _ in chrome.reset() }
+                    // chrome 显隐驱动的所有布局/透明度变化（底部导航 inset、首页顶栏淡出等）
+                    // 统一在这层做动画；模型层不再包 withAnimation。
+                    .animation(DS.motion(DS.select, reduce: reduceMotion), value: chrome.hidden)
                     .compatOnChange(of: musicPlayer.showFullPlayer) { open in
                         if open { musicDragProgress = 0 }
                     }

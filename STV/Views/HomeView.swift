@@ -42,9 +42,10 @@ struct HomeView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.railLeadingInset) private var railInset
     @Environment(\.rootTabActive) private var rootTabActive
-    @EnvironmentObject private var chrome: RootChrome
+    /// 可选注入：独立实例化 HomeView（Preview/截图 host）时为 nil，行为自动退化为常驻。
+    @Environment(\.rootChrome) private var chrome
     /// 顶部 chrome 收起后，内容直接贴到状态栏磨砂层下面。
-    private var chromeHidden: Bool { chrome.hidden }
+    private var chromeHidden: Bool { chrome?.hidden == true }
     private var rest: VSpan? {
         guard let h = headerSpan, let s = safeSpan else { return nil }
         let top = chromeHidden ? s.top : h.bottom
@@ -97,7 +98,7 @@ struct HomeView: View {
             if scrolled[s] != v { scrolled[s] = v }
         }, onScrollY: { y in
             guard s == source, rootTabActive else { return }
-            chrome.report(y)
+            chrome?.report(y)
         }))
     }
 
