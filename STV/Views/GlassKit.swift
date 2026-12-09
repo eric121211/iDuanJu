@@ -241,15 +241,36 @@ struct LiquidEdgeFade: View {
     }
 }
 
-/// 只覆盖系统状态栏本身的一层半透明磨砂（对齐 YouTube 顶部）：
-/// 高度恰好等于状态栏，底边不做渐变、不叠色带，滚过的内容在信号栏区域内均匀虚化，离开即恢复清晰。
+/// 状态栏磨砂（对齐 YouTube 顶部）：主体覆盖状态栏，向内容区多出 26pt 平滑过渡，
+/// 模糊与底色一起渐隐，不留硬边；底色很淡，内容颜色与轮廓能透出来。
 struct StatusBarFrost: View {
     var height: CGFloat
-    /// 均匀底色浓度：只给时间/信号文字留对比度，不做渐变。
-    var tint: Double = 0.18
+    /// 状态栏下方过渡距离：模糊与底色在这段里衰减到 0。
+    var fade: CGFloat = 26
+    /// 顶部底色浓度：只给时间/信号文字留对比度，向下随过渡一起衰减。
+    var tint: Double = 0.11
     /// 底色，默认跟随全局页面色；音乐等自带底色的 Tab 可传入自己的 base。
     var color: Color = STVTheme.bg
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var total: CGFloat { max(height + fade, 1) }
+    /// 状态栏底边在整条渐变里的位置。
+    private var knee: CGFloat { min(0.94, max(0.2, height / total)) }
+
+    private func ramp(_ top: Double) -> LinearGradient {
+        let tail = knee + (1 - knee) * 0.55
+        return LinearGradient(
+            stops: [
+                .init(color: color.opacity(top), location: 0),
+                .init(color: color.opacity(top * 0.96), location: knee * 0.85),
+                .init(color: color.opacity(top * 0.82), location: knee),
+                .init(color: color.opacity(top * 0.30), location: tail),
+                .init(color: color.opacity(0), location: 1)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
 
     var body: some View {
         Group {
@@ -257,13 +278,13 @@ struct StatusBarFrost: View {
                 color
             } else {
                 ZStack {
-                    Rectangle().fill(.ultraThinMaterial)
-                    color.opacity(tint)
+                    Rectangle().fill(.ultraThinMaterial).mask(ramp(1))
+                    ramp(tint)
                 }
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: max(0, height))
+        .frame(height: max(0, total))
         .allowsHitTesting(false)
     }
 }
