@@ -4,6 +4,9 @@ import Foundation
 final class FootballLiveScheduler {
     private let store: FootballLiveStore
     private var loopTask: Task<Void, Never>?
+    /// 快速切 Tab 时的可见性防抖任务，避免每次进出都重建轮询、重复请求。
+    private var pendingVisibilityRestart: Task<Void, Never>?
+    private static let visibilityRestartDelay: UInt64 = 200_000_000
     private var leagueSlugs: [String] = []
     private var date: Date?
     private var isVisible = false
@@ -27,11 +30,21 @@ final class FootballLiveScheduler {
     func setVisible(_ visible: Bool) {
         guard isVisible != visible else { return }
         isVisible = visible
+        pendingVisibilityRestart?.cancel()
+        pendingVisibilityRestart = nil
         if !visible {
             // 离开赛事页后再次进入时，应重新校准当天缓存状态（即使应用一直处于前台）。
             hasReconciledTodayForCurrentSelection = false
+            restartIfNeeded()
+            return
         }
-        restartIfNeeded()
+        // 快速连续切 Tab 时只在真正停留后启动，避免反复取消/重建和重复批量请求。
+        pendingVisibilityRestart = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.visibilityRestartDelay)
+            guard !Task.isCancelled else { return }
+            self?.pendingVisibilityRestart = nil
+            self?.restartIfNeeded()
+        }
     }
 
     func setForeground(_ foreground: Bool) {
@@ -48,12 +61,16 @@ final class FootballLiveScheduler {
     func stop() {
         isVisible = false
         hasReconciledTodayForCurrentSelection = false
+        pendingVisibilityRestart?.cancel()
+        pendingVisibilityRestart = nil
         loopTask?.cancel()
         loopTask = nil
         store.cancelPendingRefresh()
     }
 
     private func restartIfNeeded() {
+        pendingVisibilityRestart?.cancel()
+        pendingVisibilityRestart = nil
         loopTask?.cancel()
         loopTask = nil
         guard isVisible, isForeground, !leagueSlugs.isEmpty else {

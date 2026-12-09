@@ -257,7 +257,7 @@ final class FootballLiveStoreTests: XCTestCase {
         // 冷启动/首次进入赛事首页：没有经历后台→前台切换，也应立即校准当天缓存。
         scheduler.setVisible(true)
 
-        for _ in 0..<100 {
+        for _ in 0..<200 {
             if store.matches.first?.state == .finished { break }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
