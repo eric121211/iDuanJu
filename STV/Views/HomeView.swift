@@ -224,7 +224,7 @@ struct HomeView: View {
         .fullScreenCover(isPresented: $novelSearching) { NovelSearchView() }
         .sheet(isPresented: $showOnboarding, onDismiss: { onboardingDone = true }) { onboardingSheet }
         .compatOnChange(of: sourceRevisionToken) { _ in refreshSources() }
-        .compatOnChange(of: source) { _ in chrome.reset() }
+        .compatOnChange(of: source) { _ in chrome?.reset() }
         .compatOnChange(of: scrollSourceKey) { nextKey in
             guard let nextKey, nextKey != source.key, let next = sources.first(where: { $0.key == nextKey }) else { return }
             if !visited.contains(next) { visited.insert(next) }
