@@ -241,27 +241,15 @@ struct LiquidEdgeFade: View {
     }
 }
 
-/// 只覆盖状态栏高度的磨砂半透层：时间/信号区域有一层轻磨砂，向下约 14pt 渐隐，
-/// 不参与布局、不拦截触摸；内容从下面滚过时能透出模糊的轮廓，而不是一块实色。
+/// 只覆盖系统状态栏本身的一层半透明磨砂（对齐 YouTube 顶部）：
+/// 高度恰好等于状态栏，底边不做渐变、不叠色带，滚过的内容在信号栏区域内均匀虚化，离开即恢复清晰。
 struct StatusBarFrost: View {
     var height: CGFloat
-    var overhang: CGFloat = 14
-    /// 渐变底色，默认跟随全局页面色；音乐等自带底色的 Tab 可传入自己的 base。
+    /// 均匀底色浓度：只给时间/信号文字留对比度，不做渐变。
+    var tint: Double = 0.18
+    /// 底色，默认跟随全局页面色；音乐等自带底色的 Tab 可传入自己的 base。
     var color: Color = STVTheme.bg
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    private func ramp(_ a: Double, _ b: Double) -> LinearGradient {
-        let knee = min(0.90, max(0.2, height / max(height + overhang, 1)))
-        return LinearGradient(
-            stops: [
-                .init(color: color.opacity(a), location: 0),
-                .init(color: color.opacity(b), location: knee),
-                .init(color: color.opacity(0), location: 1)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
 
     var body: some View {
         Group {
@@ -269,14 +257,13 @@ struct StatusBarFrost: View {
                 color
             } else {
                 ZStack {
-                    Rectangle().fill(.ultraThinMaterial).mask(ramp(1, 0.92))
-                    // 半透不透：磨砂主导，底色只给文字留对比度，底下封面/标题的轮廓与颜色透出来。
-                    ramp(0.24, 0.10)
+                    Rectangle().fill(.ultraThinMaterial)
+                    color.opacity(tint)
                 }
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: max(0, height + overhang))
+        .frame(height: max(0, height))
         .allowsHitTesting(false)
     }
 }
