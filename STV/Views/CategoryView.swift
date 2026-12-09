@@ -141,10 +141,11 @@ struct CategoryView: View {
                     .transition(.opacity)
                 }
                 .padding(.bottom, 24)
-                .compatScrollContent()
+                .compatScrollContent().compatScrollYContent()
             }
             .scrollIndicators(.hidden)
             .compatOnScrolled(threshold: 6) { v in scrolled = v }
+            .chromeScrollTracking()
             .overlay(alignment: .top) { topFade }
             .overlay(alignment: .top) {
                 // The animation is scoped to the strip; on the scroll view it also animated every cell that changed in

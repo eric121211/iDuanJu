@@ -60,10 +60,11 @@ struct ProfileView: View {
                 }
             }
             .padding(.top, 8).padding(.bottom, 24)
-            .compatScrollContent()
+            .compatScrollContent().compatScrollYContent()
         }
         .scrollIndicators(.hidden)
         .dsStatusFade()
+        .chromeScrollTracking()
         .dsAmbient(cool: true)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(item: Binding(get: { loginPluginID.map(LoginTarget.init) }, set: { loginPluginID = $0?.id })) { t in

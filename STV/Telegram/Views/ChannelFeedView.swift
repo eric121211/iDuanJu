@@ -110,7 +110,7 @@ struct ChannelFeedView: View {
                 }
             }
             .padding(.bottom, 24)
-            .compatScrollContent()
+            .compatScrollContent().compatScrollYContent()
         }
         .scrollIndicators(.hidden)
         .refreshable { await store.refresh(only) }

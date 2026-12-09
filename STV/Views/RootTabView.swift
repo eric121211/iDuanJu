@@ -16,6 +16,79 @@ extension EnvironmentValues {
     }
 }
 
+/// 根页面滚动驱动的 chrome 显隐：上滑时顶部搜索/频道与底部导航同时收起，下滑或回顶恢复。
+/// 由各 Tab 根页面的滚动视图通过 `chromeScrollTracking()` 上报连续偏移，二级页不上报。
+@MainActor
+final class RootChrome: ObservableObject {
+    @Published private(set) var hidden = false
+
+    private var lastY: CGFloat?
+    private var direction: CGFloat = 0
+    private var travel: CGFloat = 0
+    private var suppressUntil = Date.distantPast
+
+    func reset() {
+        lastY = nil
+        direction = 0
+        travel = 0
+        suppressUntil = Date.distantPast
+        if hidden { withAnimation(DS.select) { hidden = false } }
+    }
+
+    /// 连续滚动偏移，顶部为 0。
+    func report(_ y: CGFloat) {
+        if Date() < suppressUntil { lastY = y; return }
+        guard let last = lastY else { lastY = y; return }
+        lastY = y
+        let dy = y - last
+        // 回弹、切页跳变、布局收放造成的突跳直接丢弃。
+        guard abs(dy) > 0.4, abs(dy) < 140 else { return }
+        let dir: CGFloat = dy > 0 ? 1 : -1
+        if dir != direction {
+            direction = dir
+            travel = 0
+        }
+        travel += abs(dy)
+        if y <= 4 {
+            travel = 0
+            if hidden { set(false) }
+            return
+        }
+        if dir > 0, !hidden, travel >= 24, y > 24 {
+            set(true)
+        } else if dir < 0, hidden, travel >= 16 {
+            set(false)
+        }
+    }
+
+    private func set(_ v: Bool) {
+        guard hidden != v else { return }
+        // 收起/展开会改变安全区 inset，0.45s 内忽略滚动报告，避免 inset 变化反过来触发误判。
+        suppressUntil = Date().addingTimeInterval(0.45)
+        travel = 0
+        withAnimation(DS.select) { hidden = v }
+    }
+}
+
+private struct RootChromeKey: EnvironmentKey { static let defaultValue: RootChrome? = nil }
+extension EnvironmentValues {
+    var rootChrome: RootChrome? {
+        get { self[RootChromeKey.self] }
+        set { self[RootChromeKey.self] = newValue }
+    }
+}
+
+/// 挂在根页面的竖向 ScrollView 上；iOS 16–17 需要内容侧同时加 `compatScrollYContent()`。
+private struct ChromeScrollTracking: ViewModifier {
+    @Environment(\.rootChrome) private var chrome
+    func body(content: Content) -> some View {
+        content.compatOnScrollYContinuous { chrome?.report($0) }
+    }
+}
+extension View {
+    func chromeScrollTracking() -> some View { modifier(ChromeScrollTracking()) }
+}
+
 /// 四个根页面 + 窄屏底部悬浮玻璃胶囊 / 平板宽屏左侧悬浮玻璃导航轨（系统 TabBar 隐藏）。
 /// 导航栏只在根页面显示；进入详情 / 播放器等二级页面时隐藏。
 struct RootTabView: View {
@@ -37,6 +110,7 @@ struct RootTabView: View {
     @State private var mountedTabs: Set<Int>
     @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
     @State private var atRoot = Array(repeating: true, count: 8)
+    @StateObject private var chrome = RootChrome()
     @State private var musicDragProgress: CGFloat = 0
     @Namespace private var musicPlayerNS
 
@@ -91,7 +165,7 @@ struct RootTabView: View {
             let navItems = Self.visibleItems(showTVBox: gate.showTVBoxTab, showFootballLive: gate.showFootballLiveTab, showMusic: gate.showMusicTab, showNovel: gate.showNovelTab)
             let showNav = RootTabNavVisibility.shouldShowNav(pathIsEmpty: paths[tab].isEmpty, atRoot: atRoot[tab])
             let showRail = showNav && metrics.useRail
-            let showBottomBar = showNav && !metrics.useRail
+            let showBottomBar = showNav && !metrics.useRail && !chrome.hidden
             let rootBg = (tab == Self.musicTabId) ? YMTheme.base(colorScheme) : STVTheme.bg
             let playerExpanded = musicPlayer.showFullPlayer
             let clampedDrag = min(max(musicDragProgress, 0), 1)
@@ -104,26 +178,28 @@ struct RootTabView: View {
                     // desyncs on iOS 18/26 while keeping each visited tab's NavigationStack and scroll state alive.
                     ZStack {
                         let railInset: CGFloat = metrics.useRail ? metrics.railWidth : 0
-                        tabSlot(0, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { HomeView() }
+                        tabSlot(0, reserveBottomBar: !metrics.useRail && !chrome.hidden, leadingRail: railInset) { HomeView() }
                         if gate.showTVBoxTab {
-                            tabSlot(Self.tvboxTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { TVBoxHubView() }
+                            tabSlot(Self.tvboxTabId, reserveBottomBar: !metrics.useRail && !chrome.hidden, leadingRail: railInset) { TVBoxHubView() }
                         }
-                        tabSlot(2, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { CategoryView() }
+                        tabSlot(2, reserveBottomBar: !metrics.useRail && !chrome.hidden, leadingRail: railInset) { CategoryView() }
                         if gate.showFootballLiveTab {
-                            tabSlot(Self.footballTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { FootballLiveModuleView() }
+                            tabSlot(Self.footballTabId, reserveBottomBar: !metrics.useRail && !chrome.hidden, leadingRail: railInset) { FootballLiveModuleView() }
                         }
                         if gate.showMusicTab {
-                            tabSlot(Self.musicTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { MusicHomeView(isRootTab: true) }
+                            tabSlot(Self.musicTabId, reserveBottomBar: !metrics.useRail && !chrome.hidden, leadingRail: railInset) { MusicHomeView(isRootTab: true) }
                         }
                         if gate.showNovelTab {
-                            tabSlot(Self.novelTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { NovelHomeView(embedded: false) }
+                            tabSlot(Self.novelTabId, reserveBottomBar: !metrics.useRail && !chrome.hidden, leadingRail: railInset) { NovelHomeView(embedded: false) }
                         }
-                        tabSlot(Self.profileTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { ProfileView() }
-                        tabSlot(Self.searchTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { SearchView() }
+                        tabSlot(Self.profileTabId, reserveBottomBar: !metrics.useRail && !chrome.hidden, leadingRail: railInset) { ProfileView() }
+                        tabSlot(Self.searchTabId, reserveBottomBar: !metrics.useRail && !chrome.hidden, leadingRail: railInset) { SearchView() }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(rootBg.ignoresSafeArea())
                     .tint(STVTheme.accent)
+                    .environment(\.rootChrome, chrome)
+                    .environmentObject(chrome)
                     .overlay(alignment: .bottom) {
                         ZStack(alignment: .bottom) {
                             // Keep GlassTabBar stably mounted on compact widths instead of tearing down /
@@ -167,6 +243,7 @@ struct RootTabView: View {
                         }
                     }
                     .compatOnChange(of: tab) { next in
+                        chrome.reset()
                         let oldIdx = navItems.firstIndex(where: { $0.id == previousTab }) ?? previousTab
                         let newIdx = navItems.firstIndex(where: { $0.id == next }) ?? next
                         tabDirection = newIdx >= oldIdx ? 1 : -1
@@ -174,6 +251,7 @@ struct RootTabView: View {
                         previousTab = next
                         mountedTabs.insert(next)
                     }
+                    .compatOnChange(of: paths[tab].count) { _ in chrome.reset() }
                     .compatOnChange(of: musicPlayer.showFullPlayer) { open in
                         if open { musicDragProgress = 0 }
                     }

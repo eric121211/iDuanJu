@@ -95,7 +95,7 @@ struct MangaHomeView: View {
                 }
             }
             .padding(.top, 4).padding(.bottom, 24)
-            .compatScrollContent()
+            .compatScrollContent().compatScrollYContent()
         }
             .coordinateSpace(name: "manga.scroll")
             .onPreferenceChange(MangaScrollTopOffsetKey.self) { minY in

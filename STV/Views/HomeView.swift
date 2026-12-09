@@ -42,9 +42,13 @@ struct HomeView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.railLeadingInset) private var railInset
     @Environment(\.rootTabActive) private var rootTabActive
+    @EnvironmentObject private var chrome: RootChrome
+    /// 顶部 chrome 收起后，内容直接贴到状态栏磨砂层下面。
+    private var chromeHidden: Bool { chrome.hidden }
     private var rest: VSpan? {
         guard let h = headerSpan, let s = safeSpan else { return nil }
-        return VSpan(top: h.bottom, bottom: s.bottom)
+        let top = chromeHidden ? s.top : h.bottom
+        return VSpan(top: top, bottom: s.bottom)
     }
     private var bottomInset: CGFloat { safeSpan?.inset ?? GlassTabBar.clearance + 34 }
     /// Home-indicator part of the bottom safe area; the rest is the floating tab bar (none next to the iPad rail).
@@ -91,6 +95,9 @@ struct HomeView: View {
         .environment(\.homeHeader, HomeHeader(active: true, pageVisible: rootTabActive && s == source, rest: rest, pagerTop: safeSpan?.top ?? 0, tabBar: bottomInset - indicator, onScrolled: { v in
             guard s == source else { return }
             if scrolled[s] != v { scrolled[s] = v }
+        }, onScrollY: { y in
+            guard s == source, rootTabActive else { return }
+            chrome.report(y)
         }))
     }
 
@@ -158,13 +165,15 @@ struct HomeView: View {
         .padding(.bottom, indicator)
         .ignoresSafeArea(.container, edges: .bottom)
         .background { SpanReader(span: $safeSpan).ignoresSafeArea(.keyboard) }
-        .overlay(alignment: .top) { header }
         .overlay(alignment: .top) {
-            // 状态栏高度的磨砂半透渐变；滚动后已有 LiquidEdgeFade，避免两层磨砂叠加。
+            header
+                .opacity(chromeHidden ? 0 : 1)
+                .allowsHitTesting(!chromeHidden)
+        }
+        .overlay(alignment: .top) {
+            // 状态栏高度的磨砂半透渐变：顶部纯色时在信号栏，收起后内容从它下面滚过。
             StatusBarFrost(height: layout.safeTop)
                 .offset(y: -layout.safeTop)
-                .opacity(pinned ? 0 : 1)
-                .animation(.easeOut(duration: 0.2), value: pinned)
         }
         .dsAmbient(visible: !pinned)
         .toolbar(.hidden, for: .navigationBar)
@@ -223,6 +232,7 @@ struct HomeView: View {
         .fullScreenCover(isPresented: $novelSearching) { NovelSearchView() }
         .sheet(isPresented: $showOnboarding, onDismiss: { onboardingDone = true }) { onboardingSheet }
         .compatOnChange(of: sourceRevisionToken) { _ in refreshSources() }
+        .compatOnChange(of: source) { _ in chrome.reset() }
         .compatOnChange(of: scrollSourceKey) { nextKey in
             guard let nextKey, nextKey != source.key, let next = sources.first(where: { $0.key == nextKey }) else { return }
             if !visited.contains(next) { visited.insert(next) }
@@ -371,7 +381,7 @@ struct HomeView: View {
         }
         .padding(.top, 8)
         .padding(.bottom, 8)
-        .background { LiquidEdgeFade(visible: pinned) }
+        .background { STVTheme.bg }
         .background { SpanReader(span: $headerSpan) }
     }
 

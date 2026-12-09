@@ -331,6 +331,8 @@ struct HomeHeader {
     var pagerTop: CGFloat = 0
     var tabBar: CGFloat = 0
     var onScrolled: (Bool) -> Void = { _ in }
+    /// 连续滚动偏移，用于驱动顶部/底部 chrome 的收起与恢复。
+    var onScrollY: (CGFloat) -> Void = { _ in }
 }
 
 private struct HomeHeaderKey: EnvironmentKey { static let defaultValue = HomeHeader() }
@@ -362,6 +364,7 @@ private struct HomePageInset: ViewModifier {
                 .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: top) }
                 .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: bottom) }
                 .compatOnScrolled(threshold: 6) { header.onScrolled($0) }
+                .compatOnScrollYContinuous { header.onScrollY($0) }
                 .background { SpanReader(span: $own) }
         } else {
             content

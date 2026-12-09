@@ -121,7 +121,7 @@ struct NovelHomeView: View {
                 }
             }
             .padding(.bottom, 108)
-            .compatScrollContent()
+            .compatScrollContent().compatScrollYContent()
         }
         .scrollIndicators(.hidden)
         .overlay(alignment: .bottom) { editBar(books) }

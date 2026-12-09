@@ -275,7 +275,7 @@ struct HomeFeedPage: View {
                 }
             }
             .padding(.bottom, 24)
-            .compatScrollContent()
+            .compatScrollContent().compatScrollYContent()
         }
         .scrollIndicators(.hidden)
         .compatDefaultScrollAnchor(Self.debugAnchor)
@@ -655,7 +655,7 @@ private struct PluginEditorialFeed: View {
                 }
             }
             .padding(.bottom, 24)
-            .compatScrollContent()
+            .compatScrollContent().compatScrollYContent()
         }
         .scrollIndicators(.hidden)
         .accessibilityIdentifier("home.page.\(source.label)")
@@ -745,7 +745,7 @@ private struct DynamicSiteFeed: View {
                     }
                 }
                 .padding(.vertical, 8)
-                .compatScrollContent()
+                .compatScrollContent().compatScrollYContent()
             }
             .coordinateSpace(name: "dynamic.scroll")
             .onPreferenceChange(FeedScrollTopOffsetKey.self) { minY in
