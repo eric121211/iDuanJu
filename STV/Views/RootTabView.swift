@@ -44,8 +44,13 @@ final class RootChrome: ObservableObject {
     func report(_ y: CGFloat) {
         if y <= 4 {
             travel = 0
-            // 回顶是确定状态：磨砂与收起都立刻恢复，不受抑制窗口影响。
-            if scrolled { scrolled = false }
+            // 回顶是确定状态：磨砂与收起都立刻恢复。
+            if scrolled {
+                scrolled = false
+                // 回顶后的 bounce 会把 y 短暂顶回 4 以上；0.35s 内不重新点亮 scrolled，
+                // 否则磨砂会随回弹淡出→淡入→淡出闪一下。
+                suppressUntil = Date().addingTimeInterval(0.35)
+            }
             lastY = y
             if hidden { set(false) }
             return
