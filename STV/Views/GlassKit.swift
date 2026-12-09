@@ -248,7 +248,7 @@ struct StatusBarFrost: View {
     /// 比状态栏安全区再收 2pt，磨砂不压到状态栏下沿。
     var shrink: CGFloat = 2
     /// 顶部底色浓度：向下随消散一起衰减。
-    var tint: Double = 0.32
+    var tint: Double = 0.38
     /// 底色，默认跟随全局页面色；音乐等自带底色的 Tab 可传入自己的 base。
     var color: Color = STVTheme.bg
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -275,7 +275,8 @@ struct StatusBarFrost: View {
                 color
             } else {
                 ZStack {
-                    Rectangle().fill(.ultraThinMaterial).mask(ramp(1))
+                    // thinMaterial：和 YouTube 同级的重模糊，底层文字被打散成色块、不再可读。
+                    Rectangle().fill(.thinMaterial).mask(ramp(1))
                     ramp(tint)
                 }
             }
