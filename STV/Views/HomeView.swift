@@ -49,8 +49,9 @@ struct HomeView: View {
     /// 头部是浮层，内容滚动时本就穿过头部/状态栏区域（被头部纯色底盖住），所以收起/恢复零布局变化。
     private var rest: VSpan? {
         guard let h = headerSpan, let s = safeSpan else { return nil }
-        // 收起时 header 整体上移 24pt，测量到的 bottom 也跟着变小；补回去，内容 inset 才能保持恒定。
-        return VSpan(top: h.bottom + (chromeHidden ? 24 : 0), bottom: s.bottom)
+        // headerSpan 在 offset 之前测量（见 body），恒为顶栏"在场"时的底边，不随收起/恢复变化；
+        // 收起/恢复零 inset 变化，列表纹丝不动。
+        return VSpan(top: h.bottom, bottom: s.bottom)
     }
     private var bottomInset: CGFloat { safeSpan?.inset ?? GlassTabBar.clearance + 34 }
     /// Home-indicator part of the bottom safe area; the rest is the floating tab bar (none next to the iPad rail).
@@ -165,6 +166,9 @@ struct HomeView: View {
             pagerContent
                 .padding(.bottom, indicator)
             header
+                // SpanReader 必须挂在 offset 之前：测的是顶栏"在场"的固定几何，
+                // 收起/恢复（opacity/offset 动画）不会让内容 inset 跟着跳。
+                .background { SpanReader(span: $headerSpan) }
                 .opacity(chromeHidden ? 0 : 1)
                 .offset(y: chromeHidden ? -24 : 0)
                 .allowsHitTesting(!chromeHidden)
@@ -379,7 +383,6 @@ struct HomeView: View {
         .padding(.bottom, 8)
         // 纯色底向上覆盖状态栏：即使容器从安全区下方开始，信号栏区域也是页面底色，不再露出白层。
         .background { STVTheme.bg.ignoresSafeArea(edges: .top) }
-        .background { SpanReader(span: $headerSpan) }
     }
 
     private var topChannelBar: some View {
