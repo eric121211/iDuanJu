@@ -86,7 +86,8 @@ struct RootTabView: View {
     }
     var body: some View {
         GeometryReader { geo in
-            let metrics = LayoutMetrics(width: geo.size.width, height: geo.size.height)
+            let metrics = LayoutMetrics(width: geo.size.width, height: geo.size.height,
+                                        safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom)
             let navItems = Self.visibleItems(showTVBox: gate.showTVBoxTab, showFootballLive: gate.showFootballLiveTab, showMusic: gate.showMusicTab, showNovel: gate.showNovelTab)
             let showNav = RootTabNavVisibility.shouldShowNav(pathIsEmpty: paths[tab].isEmpty, atRoot: atRoot[tab])
             let showRail = showNav && metrics.useRail

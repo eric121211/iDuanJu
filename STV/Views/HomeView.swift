@@ -159,6 +159,13 @@ struct HomeView: View {
         .ignoresSafeArea(.container, edges: .bottom)
         .background { SpanReader(span: $safeSpan).ignoresSafeArea(.keyboard) }
         .overlay(alignment: .top) { header }
+        .overlay(alignment: .top) {
+            // 状态栏高度的磨砂半透渐变；滚动后已有 LiquidEdgeFade，避免两层磨砂叠加。
+            StatusBarFrost(height: layout.safeTop)
+                .offset(y: -layout.safeTop)
+                .opacity(pinned ? 0 : 1)
+                .animation(.easeOut(duration: 0.2), value: pinned)
+        }
         .dsAmbient(visible: !pinned)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showChannels, onDismiss: { reorderingSources = false; draggingSourceRow = false }) { channelPanel }
@@ -294,7 +301,7 @@ struct HomeView: View {
                         }
                         .foregroundStyle(STVTheme.text)
                         .padding(.horizontal, 14).frame(height: 38).contentShape(Capsule())
-                        .ymControlSurface(Capsule(style: .continuous), floating: true)
+                        .homeTopControlSurface(Capsule(style: .continuous))
                     }
                     .buttonStyle(GlassPress()).accessibilityLabel("筛选与全部频道").accessibilityIdentifier("home.filter")
                     .padding(.trailing, layout.pagePadding)
@@ -310,21 +317,21 @@ struct HomeView: View {
                         Button { novelSearching = true } label: {
                             DSSearchBarLabel(placeholder: "搜索书名或作者")
                                 .padding(.horizontal, 14).frame(height: 42).contentShape(Capsule())
-                                .ymControlSurface(Capsule(style: .continuous), floating: true)
+                                .homeTopControlSurface(Capsule(style: .continuous))
                         }
                         .buttonStyle(GlassPress()).accessibilityLabel("搜书").accessibilityIdentifier("home.search")
                     } else if let activeFolderEntry {
                         NavigationLink(value: Route.searchInFolder(activeFolderEntry.folder.id)) {
                             DSSearchBarLabel(placeholder: "在「\(activeFolderEntry.folder.name)」\(activeFolderEntry.members.count) 个片源中搜索")
                                 .padding(.horizontal, 14).frame(height: 42).contentShape(Capsule())
-                                .ymControlSurface(Capsule(style: .continuous), floating: true)
+                                .homeTopControlSurface(Capsule(style: .continuous))
                         }
                         .buttonStyle(GlassPress()).accessibilityLabel("搜索当前文件夹").accessibilityIdentifier("home.search")
                     } else {
                         NavigationLink(value: Route.searchFromSource(activeSearchSource)) {
                             DSSearchBarLabel()
                                 .padding(.horizontal, 14).frame(height: 42).contentShape(Capsule())
-                                .ymControlSurface(Capsule(style: .continuous), floating: true)
+                                .homeTopControlSurface(Capsule(style: .continuous))
                         }
                         .buttonStyle(GlassPress()).accessibilityLabel("搜索").accessibilityIdentifier("home.search")
                     }
@@ -336,7 +343,7 @@ struct HomeView: View {
                         }
                         .foregroundStyle(STVTheme.text)
                         .padding(.horizontal, 14).frame(height: 42).contentShape(Capsule())
-                        .ymControlSurface(Capsule(style: .continuous), floating: true)
+                        .homeTopControlSurface(Capsule(style: .continuous))
                     }
                     .buttonStyle(GlassPress()).accessibilityLabel("筛选与全部频道").accessibilityIdentifier("home.filter")
                     .contextMenu {
@@ -1453,6 +1460,40 @@ struct HomeView: View {
             .background(on ? STVTheme.accentSoft : STVTheme.glass, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(PressScale())
+    }
+}
+
+/// 顶部搜索框 / 频道按钮的扁平底：纯色填充 + 细描边，无玻璃、无阴影。
+private struct HomeFlatControlSurface<S: InsettableShape>: View {
+    let shape: S
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        shape
+            .fill(STVTheme.surface.opacity(scheme == .dark ? 0.94 : 0.98))
+            .overlay { shape.strokeBorder(STVTheme.hairline, lineWidth: 0.8) }
+            .allowsHitTesting(false)
+    }
+}
+
+/// 液态玻璃主题下顶部搜索/频道按钮走扁平底；曜石手绘主题保持原有磨砂手绘外观。
+private struct HomeTopControlSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.appVisualTheme) private var visualTheme
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if visualTheme == .liquidGlass {
+            content.background { HomeFlatControlSurface(shape: shape) }
+        } else {
+            content.ymControlSurface(shape, floating: true)
+        }
+    }
+}
+
+private extension View {
+    func homeTopControlSurface<S: InsettableShape>(_ shape: S) -> some View {
+        modifier(HomeTopControlSurface(shape: shape))
     }
 }
 
