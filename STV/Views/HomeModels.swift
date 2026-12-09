@@ -346,11 +346,13 @@ extension EnvironmentValues {
 /// compares where its content would start and end with where the header and the tab bar really are.
 private struct HomePageInset: ViewModifier {
     @Environment(\.homeHeader) private var header
+    @Environment(\.layoutMetrics) private var layout
     @State private var own: VSpan?
     /// A cell that is not on screen yet can report a frame of its own coordinate space: only believe plausible ones.
     private var placed: VSpan? { own.flatMap { abs($0.top - header.pagerTop) < 40 ? $0 : nil } }
     private var top: CGFloat {
-        guard let rest = header.rest else { return 114 }
+        // SpanReader 上报前的首帧回退：头部估高 114 + 状态栏，缩小冷启动第一帧的偏差。
+        guard let rest = header.rest else { return 114 + layout.safeTop }
         return max(0, rest.top - (placed?.top ?? header.pagerTop))
     }
     private var bottom: CGFloat {

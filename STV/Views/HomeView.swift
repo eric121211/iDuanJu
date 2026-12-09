@@ -43,12 +43,12 @@ struct HomeView: View {
     @Environment(\.rootTabActive) private var rootTabActive
     /// 可选注入：独立实例化 HomeView（Preview/截图 host）时为 nil，行为自动退化为常驻。
     @Environment(\.rootChrome) private var chrome
-    /// 顶部 chrome 收起后，内容直接贴到屏幕顶端（状态栏文字压在内容上，与 YouTube 一致）。
+    /// 顶部 chrome 收起只切换头部与底部导航的显隐，不改变内容 inset（见 rest）：
+    /// 头部是浮层，内容滚动时本就穿过头部/状态栏区域（被头部纯色底盖住），所以收起/恢复零布局变化。
     private var chromeHidden: Bool { chrome?.hidden == true }
     private var rest: VSpan? {
         guard let h = headerSpan, let s = safeSpan else { return nil }
-        let top = chromeHidden ? 0 : h.bottom
-        return VSpan(top: top, bottom: s.bottom)
+        return VSpan(top: h.bottom, bottom: s.bottom)
     }
     private var bottomInset: CGFloat { safeSpan?.inset ?? GlassTabBar.clearance + 34 }
     /// Home-indicator part of the bottom safe area; the rest is the floating tab bar (none next to the iPad rail).
@@ -165,6 +165,7 @@ struct HomeView: View {
         .overlay(alignment: .top) {
             header
                 .opacity(chromeHidden ? 0 : 1)
+                .offset(y: chromeHidden ? -24 : 0)
                 .allowsHitTesting(!chromeHidden)
         }
         .toolbar(.hidden, for: .navigationBar)
