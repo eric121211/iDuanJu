@@ -63,9 +63,8 @@ struct ProfileView: View {
             .compatScrollContent().compatScrollYContent()
         }
         .scrollIndicators(.hidden)
-        .dsStatusFade()
+        .ignoresSafeArea(.container, edges: .top)
         .chromeScrollTracking()
-        .dsAmbient(cool: true)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(item: Binding(get: { loginPluginID.map(LoginTarget.init) }, set: { loginPluginID = $0?.id })) { t in
             PluginLoginSheet(pluginID: t.id) {

@@ -7,9 +7,13 @@ struct TVBoxHubView: View {
     @ObservedObject private var store = TVBoxStore.shared
     @ObservedObject private var gate = SourceGate.shared
     @StateObject private var hub = TVBoxHubModel()
+    @Environment(\.rootChrome) private var chrome
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var picking = false
     @State private var asking: TVBoxRepo?
     @State private var paired = BridgeClient.shared.paired
+    /// 上滑时顶栏整体移出（点播/直播、站点、搜索一起），与底部导航同一 chrome 状态；下滑或回顶恢复。
+    private var chromeHidden: Bool { chrome?.hidden == true }
 
     /// What the page is about, derived once per update.
     private struct Subject {
@@ -48,8 +52,10 @@ struct TVBoxHubView: View {
         let s = Subject(store, adult: gate.unlocked, paired: paired)
         content(s)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .liquidTopBar { header(s) }
-            .dsAmbient(cool: hub.mode == .live)
+            .liquidTopBar {
+                ZStack { if !chromeHidden { header(s) } }
+                    .transition(DS.transition(.move(edge: .top).combined(with: .opacity), reduce: reduceMotion))
+            }
             .toolbar(.hidden, for: .navigationBar)
             .overlay { if hub.acting { DSBusyOverlay(label: "正在执行…") } }
             .animation(DS.panel, value: hub.acting)

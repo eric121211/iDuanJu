@@ -21,8 +21,6 @@ extension EnvironmentValues {
 @MainActor
 final class RootChrome: ObservableObject {
     @Published private(set) var hidden = false
-    /// 是否已经离开顶部；状态栏磨砂只在滚动时出现，静止时保持纯色。
-    @Published private(set) var scrolled = false
 
     private var lastY: CGFloat?
     private var direction: CGFloat = 0
@@ -37,13 +35,10 @@ final class RootChrome: ObservableObject {
         // 不清零窗口，避免 reset 后首个 delta 被 inset 跳变污染。
         suppressUntil = Date().addingTimeInterval(0.45)
         if hidden { hidden = false }
-        if scrolled { scrolled = false }
     }
 
     /// 连续滚动偏移，顶部为 0。
     func report(_ y: CGFloat) {
-        let nowScrolled = y > 6
-        if scrolled != nowScrolled { scrolled = nowScrolled }
         if Date() < suppressUntil { lastY = y; return }
         guard let last = lastY else { lastY = y; return }
         lastY = y
@@ -244,17 +239,6 @@ struct RootTabView: View {
                                 .padding(.trailing, 20)
                                 .padding(.bottom, 16)
                                 .transition(DS.transition(.move(edge: .bottom).combined(with: .opacity), reduce: reduceMotion))
-                        }
-                    }
-                    .overlay(alignment: .top) {
-                        // 赛事以外的 Tab：状态栏高度磨砂半透渐变。首页在自己的视图里处理（跟随 pinned 淡出），
-                        // 这里只在各 Tab 的根页面显示，推送出去的二级页不覆盖。
-                        if tab != 0, tab != Self.footballTabId, atRoot[tab] {
-                            StatusBarFrost(height: metrics.safeTop, color: rootBg)
-                                .offset(y: -metrics.safeTop)
-                                .opacity(chrome.scrolled ? 1 : 0)
-                                .animation(.easeOut(duration: 0.2), value: chrome.scrolled)
-                                .allowsHitTesting(false)
                         }
                     }
                     .compatOnChange(of: tab) { next in

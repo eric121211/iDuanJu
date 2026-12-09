@@ -133,23 +133,7 @@ private struct DSBarGround: ViewModifier {
     }
 }
 
-/// Root pages without a header: content dissolves under the status bar once it scrolls.
-private struct StatusFade: ViewModifier {
-    @State private var scrolled = false
-    func body(content: Content) -> some View {
-        content
-            .compatOnScrolled(threshold: 6) { if scrolled != $0 { scrolled = $0 } }
-            .overlay(alignment: .top) {
-                Color.clear.frame(height: 2).frame(maxWidth: .infinity)
-                    .background { LiquidEdgeFade(visible: scrolled) }
-                    .allowsHitTesting(false)
-            }
-    }
-}
-
 extension View {
-    /// On a root page's ScrollView (its content carries `compatScrollContent()`).
-    func dsStatusFade() -> some View { modifier(StatusFade()) }
     func dsCard(_ radius: CGFloat = 20) -> some View { modifier(DSCardGround(radius: radius)) }
     /// Floating glass bar (tab bar, sticky filter strip, play bar).
     func dsBar(_ radius: CGFloat) -> some View { modifier(DSBarGround(radius: radius)) }

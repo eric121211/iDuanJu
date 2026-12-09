@@ -241,44 +241,6 @@ struct LiquidEdgeFade: View {
     }
 }
 
-/// 只覆盖状态栏高度的磨砂半透层：时间/信号区域有一层轻磨砂，向下约 10pt 渐隐，
-/// 不参与布局、不拦截触摸；扁平顶栏也能保留一点层次。
-struct StatusBarFrost: View {
-    var height: CGFloat
-    var overhang: CGFloat = 10
-    /// 渐变底色，默认跟随全局页面色；音乐等自带底色的 Tab 可传入自己的 base。
-    var color: Color = STVTheme.bg
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    private func ramp(_ a: Double, _ b: Double) -> LinearGradient {
-        let knee = min(0.94, max(0.2, height / max(height + overhang, 1)))
-        return LinearGradient(
-            stops: [
-                .init(color: color.opacity(a), location: 0),
-                .init(color: color.opacity(b), location: knee),
-                .init(color: color.opacity(0), location: 1)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
-
-    var body: some View {
-        Group {
-            if reduceTransparency {
-                color
-            } else {
-                ZStack {
-                    Rectangle().fill(.ultraThinMaterial).mask(ramp(1, 0.94))
-                    ramp(0.88, 0.72)
-                }
-            }
-        }
-        .frame(height: max(0, height + overhang))
-        .allowsHitTesting(false)
-    }
-}
-
 /// Groups neighbouring glass so the system renders (and morphs) it as one layer. Also the cheap way to draw
 /// several glass controls: one container samples the backdrop once.
 struct LiquidGlassGroup<Content: View>: View {

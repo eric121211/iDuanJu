@@ -24,7 +24,6 @@ struct HomeView: View {
     /// Lazy page mounting: only build the active page, its immediate ±1 swipe neighbors, and previously visited pages
     /// so jumping across tabs or installing a new plugin never instantiates all intermediate pages on the main thread.
     @State private var visited: Set<HomeSource>
-    @State private var scrolled: [HomeSource: Bool] = [:]
     @State private var headerSpan: VSpan?
     @State private var safeSpan: VSpan?
     @State private var showChannels = false
@@ -44,17 +43,16 @@ struct HomeView: View {
     @Environment(\.rootTabActive) private var rootTabActive
     /// 可选注入：独立实例化 HomeView（Preview/截图 host）时为 nil，行为自动退化为常驻。
     @Environment(\.rootChrome) private var chrome
-    /// 顶部 chrome 收起后，内容直接贴到状态栏磨砂层下面。
+    /// 顶部 chrome 收起后，内容直接贴到屏幕顶端（状态栏文字压在内容上，与 YouTube 一致）。
     private var chromeHidden: Bool { chrome?.hidden == true }
     private var rest: VSpan? {
         guard let h = headerSpan, let s = safeSpan else { return nil }
-        let top = chromeHidden ? s.top : h.bottom
+        let top = chromeHidden ? 0 : h.bottom
         return VSpan(top: top, bottom: s.bottom)
     }
     private var bottomInset: CGFloat { safeSpan?.inset ?? GlassTabBar.clearance + 34 }
     /// Home-indicator part of the bottom safe area; the rest is the floating tab bar (none next to the iPad rail).
     private var indicator: CGFloat { bottomInset >= GlassTabBar.clearance ? bottomInset - GlassTabBar.clearance : bottomInset }
-    private var pinned: Bool { scrolled[source] ?? false }
     private var sourceRevisionToken: String {
         "\(gate.revision)-\(pluginStore.revision)-\(cmsStore.revision)"
     }
@@ -93,10 +91,7 @@ struct HomeView: View {
             isPrimary: s == firstMediaSource,
             tab: Binding(get: { subs[s] ?? s.subs.first ?? .hongguo(.all) }, set: { subs[s] = $0 })
         )
-        .environment(\.homeHeader, HomeHeader(active: true, pageVisible: rootTabActive && s == source, rest: rest, pagerTop: safeSpan?.top ?? 0, tabBar: bottomInset - indicator, onScrolled: { v in
-            guard s == source else { return }
-            if scrolled[s] != v { scrolled[s] = v }
-        }, onScrollY: { y in
+        .environment(\.homeHeader, HomeHeader(active: true, pageVisible: rootTabActive && s == source, rest: rest, pagerTop: safeSpan?.top ?? 0, tabBar: bottomInset - indicator, onScrollY: { y in
             guard s == source, rootTabActive else { return }
             chrome?.report(y)
         }))
@@ -164,21 +159,14 @@ struct HomeView: View {
     var body: some View {
         pagerContent
         .padding(.bottom, indicator)
-        .ignoresSafeArea(.container, edges: .bottom)
+        // 顶部全屏：收起 chrome 后内容直接压到状态栏下面（与 YouTube 一致）；静止时由顶栏纯色底盖住状态栏区域。
+        .ignoresSafeArea(.container, edges: [.top, .bottom])
         .background { SpanReader(span: $safeSpan).ignoresSafeArea(.keyboard) }
         .overlay(alignment: .top) {
             header
                 .opacity(chromeHidden ? 0 : 1)
                 .allowsHitTesting(!chromeHidden)
         }
-        .overlay(alignment: .top) {
-            // 静止时状态栏是纯色底；滚动时才浮现磨砂渐变，避免内容从时间/信号栏下面透出来。
-            StatusBarFrost(height: layout.safeTop)
-                .offset(y: -layout.safeTop)
-                .opacity(pinned ? 1 : 0)
-                .animation(.easeOut(duration: 0.2), value: pinned)
-        }
-        .dsAmbient(visible: !pinned)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showChannels, onDismiss: { reorderingSources = false; draggingSourceRow = false }) { channelPanel }
         .sheet(item: $editingFolder) { f in
@@ -382,7 +370,7 @@ struct HomeView: View {
                 }
             }
         }
-        .padding(.top, 8)
+        .padding(.top, layout.safeTop + 8)
         .padding(.bottom, 8)
         .background { STVTheme.bg }
         .background { SpanReader(span: $headerSpan) }
