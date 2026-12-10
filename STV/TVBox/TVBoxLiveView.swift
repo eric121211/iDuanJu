@@ -69,7 +69,6 @@ struct LivePage: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
-        .chromeScrollTracking()
         .refreshable { await pane.reload() }
         .task(id: ObjectIdentifier(pane)) { pane.ensure() }
         .compatOnChange(of: store.favoriteChannels) { pane.favoritesChanged() }

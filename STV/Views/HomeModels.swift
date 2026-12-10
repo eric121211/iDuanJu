@@ -330,8 +330,7 @@ struct HomeHeader {
     /// Where the pager starts, and how far it reaches under the tab bar.
     var pagerTop: CGFloat = 0
     var tabBar: CGFloat = 0
-    /// 连续滚动偏移，用于驱动顶部/底部 chrome 的收起与恢复。
-    var onScrollY: (CGFloat) -> Void = { _ in }
+    var onScrolled: (Bool) -> Void = { _ in }
 }
 
 private struct HomeHeaderKey: EnvironmentKey { static let defaultValue = HomeHeader() }
@@ -346,15 +345,11 @@ extension EnvironmentValues {
 /// compares where its content would start and end with where the header and the tab bar really are.
 private struct HomePageInset: ViewModifier {
     @Environment(\.homeHeader) private var header
-    @Environment(\.layoutMetrics) private var layout
     @State private var own: VSpan?
     /// A cell that is not on screen yet can report a frame of its own coordinate space: only believe plausible ones.
-    /// 直接信任量到的 global 顶部：`pagerTop` 与分页 cell 的坐标系不一定同源（安全区/忽略安全区差一个状态栏高度），
-    /// 旧写法用 `pagerTop` 兜底会把顶部 inset 少算一个状态栏，二级榜单那一行正好被顶栏盖住。
-    private var placed: VSpan? { own }
+    private var placed: VSpan? { own.flatMap { abs($0.top - header.pagerTop) < 40 ? $0 : nil } }
     private var top: CGFloat {
-        // SpanReader 上报前的首帧回退：头部估高 114 + 状态栏，缩小冷启动第一帧的偏差。
-        guard let rest = header.rest else { return 114 + layout.safeTop }
+        guard let rest = header.rest else { return 114 }
         return max(0, rest.top - (placed?.top ?? header.pagerTop))
     }
     private var bottom: CGFloat {
@@ -366,7 +361,7 @@ private struct HomePageInset: ViewModifier {
             content
                 .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: top) }
                 .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: bottom) }
-                .compatOnScrollYContinuous { header.onScrollY($0) }
+                .compatOnScrolled(threshold: 6) { header.onScrolled($0) }
                 .background { SpanReader(span: $own) }
         } else {
             content

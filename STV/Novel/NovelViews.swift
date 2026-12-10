@@ -124,7 +124,6 @@ struct NovelHomeView: View {
             .compatScrollContent().compatScrollYContent()
         }
         .scrollIndicators(.hidden)
-        .chromeScrollTracking()
         .overlay(alignment: .bottom) { editBar(books) }
         .homePageInset()
         .dsDialog("部分文件导入失败", isPresented: Binding(get: { !errors.isEmpty }, set: { if !$0 { errors = [] } }), message: errors.joined(separator: "\n")) {

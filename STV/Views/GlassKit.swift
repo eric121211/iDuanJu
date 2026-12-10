@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 // Liquid Glass, in one place.
 //
@@ -238,68 +237,6 @@ struct LiquidEdgeFade: View {
         .ignoresSafeArea(edges: edge == .top ? .top : .bottom)
         .opacity(visible ? 1 : 0)
         .animation(.easeOut(duration: 0.22), value: visible)
-        .allowsHitTesting(false)
-    }
-}
-
-/// 状态栏背景：使用 UIKit 原生模糊采样，避免 SwiftUI 材质在滚动内容上产生类似透镜的扭曲。
-/// 主体保持同一模糊强度，只在底部边缘淡出；向下延伸少量距离，让它自然融入页面。
-private struct StatusBarBlurView: UIViewRepresentable {
-    let style: UIBlurEffect.Style
-
-    func makeUIView(context: Context) -> UIVisualEffectView {
-        let view = UIVisualEffectView(effect: UIBlurEffect(style: style))
-        view.backgroundColor = .clear
-        view.isUserInteractionEnabled = false
-        return view
-    }
-
-    func updateUIView(_ view: UIVisualEffectView, context: Context) {
-        if view.effect == nil {
-            view.effect = UIBlurEffect(style: style)
-        }
-    }
-}
-
-struct StatusBarFrost: View {
-    var height: CGFloat
-    /// 轻微底色只用于维持时间与系统图标的对比度，不形成独立色带。
-    var tint: Double = 0.08
-    var color: Color = STVTheme.bg
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    // 过渡完全限制在状态栏安全区域内，不向页面内容额外延伸。
-    private var total: CGFloat { max(height, 1) }
-
-    private var bottomEdgeMask: LinearGradient {
-        LinearGradient(
-            stops: [
-                .init(color: .white, location: 0),
-                .init(color: .white, location: 0.68),
-                .init(color: .white.opacity(0.82), location: 0.80),
-                .init(color: .white.opacity(0.42), location: 0.91),
-                .init(color: .clear, location: 1)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
-
-    var body: some View {
-        Group {
-            if reduceTransparency {
-                color
-            } else {
-                ZStack {
-                    // Chrome blur samples the real content underneath without adding a glass/lens distortion.
-                    StatusBarBlurView(style: .systemChromeMaterial)
-                    color.opacity(tint)
-                }
-                .mask(bottomEdgeMask)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: total)
         .allowsHitTesting(false)
     }
 }

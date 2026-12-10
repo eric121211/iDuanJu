@@ -16,110 +16,6 @@ extension EnvironmentValues {
     }
 }
 
-/// 根页面滚动驱动的 chrome 显隐：上滑时顶部搜索/频道与底部导航同时收起，下滑或回顶恢复。
-/// 由各 Tab 根页面的滚动视图通过 `chromeScrollTracking()` 上报连续偏移，二级页不上报。
-@MainActor
-final class RootChrome: ObservableObject {
-    @Published private(set) var hidden = false
-    /// 是否已离开顶部：状态栏磨砂只在滚动时出现，静止时保持纯色。
-    @Published private(set) var scrolled = false
-
-    private var lastY: CGFloat?
-    private var direction: CGFloat = 0
-    private var travel: CGFloat = 0
-    private var suppressUntil = Date.distantPast
-
-    func reset() {
-        lastY = nil
-        direction = 0
-        travel = 0
-        // 保留短抑制窗口：reset 常伴随 inset 级联（底部导航恢复、跨 tab 跳变），
-        // 不清零窗口，避免 reset 后首个 delta 被 inset 跳变污染。
-        suppressUntil = Date().addingTimeInterval(0.45)
-        if hidden { hidden = false }
-        if scrolled { scrolled = false }
-    }
-
-    /// 连续滚动偏移，顶部为 0。
-    func report(_ y: CGFloat) {
-        if y <= 4 {
-            travel = 0
-            // 回顶是确定状态：磨砂与收起都立刻恢复。
-            if scrolled {
-                scrolled = false
-                // 回顶后的 bounce 会把 y 短暂顶回 4 以上；0.35s 内不重新点亮 scrolled，
-                // 否则磨砂会随回弹淡出→淡入→淡出闪一下。
-                suppressUntil = Date().addingTimeInterval(0.35)
-            }
-            lastY = y
-            if hidden { set(false) }
-            return
-        }
-        if Date() < suppressUntil { lastY = y; return }
-        if !scrolled { scrolled = true }
-        guard let last = lastY else { lastY = y; return }
-        lastY = y
-        let dy = y - last
-        // 回弹、切页跳变、布局收放造成的突跳直接丢弃。
-        guard abs(dy) > 0.4, abs(dy) < 140 else { return }
-        let dir: CGFloat = dy > 0 ? 1 : -1
-        if dir != direction {
-            direction = dir
-            travel = 0
-        }
-        travel += abs(dy)
-        if dir > 0, !hidden, travel >= 24, y > 24 {
-            set(true)
-        } else if dir < 0, hidden, travel >= 16 {
-            set(false)
-        }
-    }
-
-    private func set(_ v: Bool) {
-        guard hidden != v else { return }
-        // 收起/展开会改变安全区 inset，0.45s 内忽略滚动报告，避免 inset 变化反过来触发误判。
-        suppressUntil = Date().addingTimeInterval(0.45)
-        travel = 0
-        // 动画交给视图层 `.animation(_:value:)`（RootTabView 容器上，遵守 Reduce Motion）。
-        hidden = v
-    }
-}
-
-private struct RootChromeKey: EnvironmentKey { static let defaultValue: RootChrome? = nil }
-extension EnvironmentValues {
-    var rootChrome: RootChrome? {
-        get { self[RootChromeKey.self] }
-        set { self[RootChromeKey.self] = newValue }
-    }
-}
-
-/// `RootChrome.hidden` 的值类型镜像。ObservableObject 放在自定义 EnvironmentKey 里不会被订阅，
-/// 子视图读这个 Bool 才会在收起/恢复时重算 body（TVBox 顶栏因此不隐藏）。
-private struct RootChromeHiddenKey: EnvironmentKey { static let defaultValue = false }
-extension EnvironmentValues {
-    var rootChromeHidden: Bool {
-        get { self[RootChromeHiddenKey.self] }
-        set { self[RootChromeHiddenKey.self] = newValue }
-    }
-}
-
-/// 挂在根页面的竖向 ScrollView 上；iOS 16–17 需要内容侧同时加 `compatScrollYContent()`。
-/// 只有当前可见的 Tab 才上报：非 active Tab 仍挂载，inset 变化也会触发它的滚动回调，
-/// 若不拦截会污染共享的 lastY/direction/travel（竞态）。
-private struct ChromeScrollTracking: ViewModifier {
-    @Environment(\.rootChrome) private var chrome
-    @Environment(\.rootTabActive) private var active
-    func body(content: Content) -> some View {
-        content.compatOnScrollYContinuous { y in
-            guard active else { return }
-            chrome?.report(y)
-        }
-    }
-}
-extension View {
-    func chromeScrollTracking() -> some View { modifier(ChromeScrollTracking()) }
-}
-
 /// 四个根页面 + 窄屏底部悬浮玻璃胶囊 / 平板宽屏左侧悬浮玻璃导航轨（系统 TabBar 隐藏）。
 /// 导航栏只在根页面显示；进入详情 / 播放器等二级页面时隐藏。
 struct RootTabView: View {
@@ -141,7 +37,6 @@ struct RootTabView: View {
     @State private var mountedTabs: Set<Int>
     @State private var paths = [NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath(), NavigationPath()]
     @State private var atRoot = Array(repeating: true, count: 8)
-    @StateObject private var chrome = RootChrome()
     @State private var musicDragProgress: CGFloat = 0
     @Namespace private var musicPlayerNS
 
@@ -191,12 +86,11 @@ struct RootTabView: View {
     }
     var body: some View {
         GeometryReader { geo in
-            let metrics = LayoutMetrics(width: geo.size.width, height: geo.size.height,
-                                        safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom)
+            let metrics = LayoutMetrics(width: geo.size.width, height: geo.size.height)
             let navItems = Self.visibleItems(showTVBox: gate.showTVBoxTab, showFootballLive: gate.showFootballLiveTab, showMusic: gate.showMusicTab, showNovel: gate.showNovelTab)
             let showNav = RootTabNavVisibility.shouldShowNav(pathIsEmpty: paths[tab].isEmpty, atRoot: atRoot[tab])
             let showRail = showNav && metrics.useRail
-            let showBottomBar = showNav && !metrics.useRail && !chrome.hidden
+            let showBottomBar = showNav && !metrics.useRail
             let rootBg = (tab == Self.musicTabId) ? YMTheme.base(colorScheme) : STVTheme.bg
             let playerExpanded = musicPlayer.showFullPlayer
             let clampedDrag = min(max(musicDragProgress, 0), 1)
@@ -209,43 +103,26 @@ struct RootTabView: View {
                     // desyncs on iOS 18/26 while keeping each visited tab's NavigationStack and scroll state alive.
                     ZStack {
                         let railInset: CGFloat = metrics.useRail ? metrics.railWidth : 0
-                        tabSlot(0, reserveBottomBar: !metrics.useRail && !chrome.hidden, leadingRail: railInset) { HomeView() }
+                        tabSlot(0, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { HomeView() }
                         if gate.showTVBoxTab {
-                            tabSlot(Self.tvboxTabId, reserveBottomBar: !metrics.useRail && !chrome.hidden, leadingRail: railInset) { TVBoxHubView() }
+                            tabSlot(Self.tvboxTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { TVBoxHubView() }
                         }
-                        tabSlot(2, reserveBottomBar: !metrics.useRail && !chrome.hidden, leadingRail: railInset) { CategoryView() }
+                        tabSlot(2, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { CategoryView() }
                         if gate.showFootballLiveTab {
-                            tabSlot(Self.footballTabId, reserveBottomBar: !metrics.useRail && !chrome.hidden, leadingRail: railInset) { FootballLiveModuleView() }
+                            tabSlot(Self.footballTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { FootballLiveModuleView() }
                         }
                         if gate.showMusicTab {
-                            tabSlot(Self.musicTabId, reserveBottomBar: !metrics.useRail && !chrome.hidden, leadingRail: railInset) { MusicHomeView(isRootTab: true) }
+                            tabSlot(Self.musicTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { MusicHomeView(isRootTab: true) }
                         }
                         if gate.showNovelTab {
-                            tabSlot(Self.novelTabId, reserveBottomBar: !metrics.useRail && !chrome.hidden, leadingRail: railInset) { NovelHomeView(embedded: false) }
+                            tabSlot(Self.novelTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { NovelHomeView(embedded: false) }
                         }
-                        tabSlot(Self.profileTabId, reserveBottomBar: !metrics.useRail && !chrome.hidden, leadingRail: railInset) { ProfileView() }
-                        tabSlot(Self.searchTabId, reserveBottomBar: !metrics.useRail && !chrome.hidden, leadingRail: railInset) { SearchView() }
+                        tabSlot(Self.profileTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { ProfileView() }
+                        tabSlot(Self.searchTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { SearchView() }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(rootBg.ignoresSafeArea())
                     .tint(STVTheme.accent)
-                    .environment(\.rootChrome, chrome)
-                    .environment(\.rootChromeHidden, chrome.hidden)
-                    .overlay(alignment: .top) {
-                        // 磨砂只负责"顶栏不在场"的状态栏遮盖：上滑收起后浮现；下滑顶栏一恢复就淡出，
-                        // 由顶栏的实底色接管（顶栏底色 ignoresSafeArea 继续盖住底层数据）。
-                        // 没有浮层顶栏的 Tab（找剧/我的/小说/搜索）：内容在状态栏下就一直保持磨砂。
-                        // ignoresSafeArea 让磨砂自己贴到窗口顶边，不依赖容器的安全区起点。
-                        let topBarTab = tab == 0 || tab == Self.tvboxTabId
-                        if atRoot[tab] {
-                            let frostOn = chrome.scrolled && (!topBarTab || chrome.hidden)
-                            StatusBarFrost(height: metrics.safeTop, color: rootBg)
-                                .ignoresSafeArea(edges: .top)
-                                .opacity(frostOn ? 1 : 0)
-                                .animation(.easeOut(duration: 0.2), value: frostOn)
-                                .allowsHitTesting(false)
-                        }
-                    }
                     .overlay(alignment: .bottom) {
                         ZStack(alignment: .bottom) {
                             // Keep GlassTabBar stably mounted on compact widths instead of tearing down /
@@ -280,7 +157,6 @@ struct RootTabView: View {
                         }
                     }
                     .compatOnChange(of: tab) { next in
-                        chrome.reset()
                         let oldIdx = navItems.firstIndex(where: { $0.id == previousTab }) ?? previousTab
                         let newIdx = navItems.firstIndex(where: { $0.id == next }) ?? next
                         tabDirection = newIdx >= oldIdx ? 1 : -1
@@ -288,10 +164,6 @@ struct RootTabView: View {
                         previousTab = next
                         mountedTabs.insert(next)
                     }
-                    .compatOnChange(of: paths[tab].count) { _ in chrome.reset() }
-                    // chrome 显隐驱动的所有布局/透明度变化（底部导航 inset、首页顶栏淡出等）
-                    // 统一在这层做动画；模型层不再包 withAnimation。
-                    .animation(DS.motion(DS.select, reduce: reduceMotion), value: chrome.hidden)
                     .compatOnChange(of: musicPlayer.showFullPlayer) { open in
                         if open { musicDragProgress = 0 }
                     }

@@ -25,6 +25,7 @@ struct CategoryView: View {
     @StateObject private var pager = Pager()
     @State private var panelGeneration = 0
     @State private var collapsed = false
+    @State private var scrolled = false
     @State private var warmingHome = false
 
     private var videoPlugins: [InstalledPlugin] {
@@ -140,17 +141,17 @@ struct CategoryView: View {
                     .transition(.opacity)
                 }
                 .padding(.bottom, 24)
-                .compatScrollContent().compatScrollYContent()
+                .compatScrollContent()
             }
             .scrollIndicators(.hidden)
-            .chromeScrollTracking()
+            .compatOnScrolled(threshold: 6) { v in scrolled = v }
+            .overlay(alignment: .top) { topFade }
             .overlay(alignment: .top) {
                 // The animation is scoped to the strip; on the scroll view it also animated every cell that changed in
                 // the same update.
                 ZStack(alignment: .top) {
                     if mode == .filter && collapsed {
                         stickyBar { withAnimation(DS.panel) { proxy.scrollTo("category.top", anchor: .top) } }
-                            .padding(.top, layout.safeTop)
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
@@ -158,8 +159,7 @@ struct CategoryView: View {
             }
         }
         .coordinateSpace(name: "category")
-        // 整屏页面底色：静止时状态栏区域也是同一块纯色，滚动磨砂由 RootTabView 统一提供。
-        .background(STVTheme.bg.ignoresSafeArea())
+        .dsAmbient(visible: !scrolled)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: pluginStore.revision) {
             await ensureInitialized()
@@ -182,6 +182,14 @@ struct CategoryView: View {
             reload()
         }
         .compatOnChange(of: selectedCatID) { reload() }
+    }
+
+    /// `.topfade`: page colour under the status bar, fading out over the content once it scrolls.
+    private var topFade: some View {
+        Color.clear.frame(height: collapsed && mode == .filter ? 52 : 2)
+            .frame(maxWidth: .infinity)
+            .background { LiquidEdgeFade(visible: scrolled) }
+            .allowsHitTesting(false)
     }
 
     // MARK: 榜单

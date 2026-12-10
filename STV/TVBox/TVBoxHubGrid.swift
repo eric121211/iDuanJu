@@ -48,7 +48,6 @@ struct VodGrid<Header: View>: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
-        .chromeScrollTracking()
         #if DEBUG
         .compatDefaultScrollAnchor(DebugScroll.anchor == .top ? nil : DebugScroll.anchor)
         #endif

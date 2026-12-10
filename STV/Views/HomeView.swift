@@ -24,6 +24,7 @@ struct HomeView: View {
     /// Lazy page mounting: only build the active page, its immediate ±1 swipe neighbors, and previously visited pages
     /// so jumping across tabs or installing a new plugin never instantiates all intermediate pages on the main thread.
     @State private var visited: Set<HomeSource>
+    @State private var scrolled: [HomeSource: Bool] = [:]
     @State private var headerSpan: VSpan?
     @State private var safeSpan: VSpan?
     @State private var showChannels = false
@@ -41,21 +42,14 @@ struct HomeView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.railLeadingInset) private var railInset
     @Environment(\.rootTabActive) private var rootTabActive
-    /// 可选注入：独立实例化 HomeView（Preview/截图 host）时为 nil，行为自动退化为常驻。
-    @Environment(\.rootChrome) private var chrome
-    /// 值类型镜像：环境里的 ObservableObject 不会被订阅，读 Bool 才能在收起/恢复时重算。
-    @Environment(\.rootChromeHidden) private var chromeHidden
-    /// 顶部 chrome 收起只切换头部与底部导航的显隐，不改变内容 inset（见 rest）：
-    /// 头部是浮层，内容滚动时本就穿过头部/状态栏区域（被头部纯色底盖住），所以收起/恢复零布局变化。
     private var rest: VSpan? {
         guard let h = headerSpan, let s = safeSpan else { return nil }
-        // headerSpan 在 offset 之前测量（见 body），恒为顶栏"在场"时的底边，不随收起/恢复变化；
-        // 收起/恢复零 inset 变化，列表纹丝不动。
         return VSpan(top: h.bottom, bottom: s.bottom)
     }
     private var bottomInset: CGFloat { safeSpan?.inset ?? GlassTabBar.clearance + 34 }
     /// Home-indicator part of the bottom safe area; the rest is the floating tab bar (none next to the iPad rail).
     private var indicator: CGFloat { bottomInset >= GlassTabBar.clearance ? bottomInset - GlassTabBar.clearance : bottomInset }
+    private var pinned: Bool { scrolled[source] ?? false }
     private var sourceRevisionToken: String {
         "\(gate.revision)-\(pluginStore.revision)-\(cmsStore.revision)"
     }
@@ -94,9 +88,9 @@ struct HomeView: View {
             isPrimary: s == firstMediaSource,
             tab: Binding(get: { subs[s] ?? s.subs.first ?? .hongguo(.all) }, set: { subs[s] = $0 })
         )
-        .environment(\.homeHeader, HomeHeader(active: true, pageVisible: rootTabActive && s == source, rest: rest, pagerTop: safeSpan?.top ?? 0, tabBar: bottomInset - indicator, onScrollY: { y in
-            guard s == source, rootTabActive else { return }
-            chrome?.report(y)
+        .environment(\.homeHeader, HomeHeader(active: true, pageVisible: rootTabActive && s == source, rest: rest, pagerTop: safeSpan?.top ?? 0, tabBar: bottomInset - indicator, onScrolled: { v in
+            guard s == source else { return }
+            if scrolled[s] != v { scrolled[s] = v }
         }))
     }
 
@@ -160,22 +154,14 @@ struct HomeView: View {
     }
 
     var body: some View {
-        // 页面底色（含状态栏）由这一层保证；header 与 pager 同处一个忽略安全区的 ZStack，
-        // safeTop 只由 header 的内边距算一次，纯色底确定覆盖信号栏。
-        ZStack(alignment: .top) {
-            pagerContent
-                .padding(.bottom, indicator)
-            header
-                // SpanReader 必须挂在 offset 之前：测的是顶栏"在场"的固定几何，
-                // 收起/恢复（opacity/offset 动画）不会让内容 inset 跟着跳。
-                .background { SpanReader(span: $headerSpan) }
-                .opacity(chromeHidden ? 0 : 1)
-                .offset(y: chromeHidden ? -24 : 0)
-                .allowsHitTesting(!chromeHidden)
-        }
-        .ignoresSafeArea(.container, edges: [.top, .bottom])
+        pagerContent
+        // The pager stops at the home indicator: iOS 26 centres pages in the UIKit safe region,
+        // so overlapping the indicator lifts every page by half its inset.
+        .padding(.bottom, indicator)
+        .ignoresSafeArea(.container, edges: .bottom)
         .background { SpanReader(span: $safeSpan).ignoresSafeArea(.keyboard) }
-        .background(STVTheme.bg.ignoresSafeArea())
+        .overlay(alignment: .top) { header }
+        .dsAmbient(visible: !pinned)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showChannels, onDismiss: { reorderingSources = false; draggingSourceRow = false }) { channelPanel }
         .sheet(item: $editingFolder) { f in
@@ -232,7 +218,6 @@ struct HomeView: View {
         .fullScreenCover(isPresented: $novelSearching) { NovelSearchView() }
         .sheet(isPresented: $showOnboarding, onDismiss: { onboardingDone = true }) { onboardingSheet }
         .compatOnChange(of: sourceRevisionToken) { _ in refreshSources() }
-        .compatOnChange(of: source) { _ in chrome?.reset() }
         .compatOnChange(of: scrollSourceKey) { nextKey in
             guard let nextKey, nextKey != source.key, let next = sources.first(where: { $0.key == nextKey }) else { return }
             if !visited.contains(next) { visited.insert(next) }
@@ -311,7 +296,7 @@ struct HomeView: View {
                         }
                         .foregroundStyle(STVTheme.text)
                         .padding(.horizontal, 14).frame(height: 38).contentShape(Capsule())
-                        .homeTopControlSurface(Capsule(style: .continuous))
+                        .ymControlSurface(Capsule(style: .continuous), floating: true)
                     }
                     .buttonStyle(GlassPress()).accessibilityLabel("筛选与全部频道").accessibilityIdentifier("home.filter")
                     .padding(.trailing, layout.pagePadding)
@@ -327,21 +312,21 @@ struct HomeView: View {
                         Button { novelSearching = true } label: {
                             DSSearchBarLabel(placeholder: "搜索书名或作者")
                                 .padding(.horizontal, 14).frame(height: 42).contentShape(Capsule())
-                                .homeTopControlSurface(Capsule(style: .continuous))
+                                .ymControlSurface(Capsule(style: .continuous), floating: true)
                         }
                         .buttonStyle(GlassPress()).accessibilityLabel("搜书").accessibilityIdentifier("home.search")
                     } else if let activeFolderEntry {
                         NavigationLink(value: Route.searchInFolder(activeFolderEntry.folder.id)) {
                             DSSearchBarLabel(placeholder: "在「\(activeFolderEntry.folder.name)」\(activeFolderEntry.members.count) 个片源中搜索")
                                 .padding(.horizontal, 14).frame(height: 42).contentShape(Capsule())
-                                .homeTopControlSurface(Capsule(style: .continuous))
+                                .ymControlSurface(Capsule(style: .continuous), floating: true)
                         }
                         .buttonStyle(GlassPress()).accessibilityLabel("搜索当前文件夹").accessibilityIdentifier("home.search")
                     } else {
                         NavigationLink(value: Route.searchFromSource(activeSearchSource)) {
                             DSSearchBarLabel()
                                 .padding(.horizontal, 14).frame(height: 42).contentShape(Capsule())
-                                .homeTopControlSurface(Capsule(style: .continuous))
+                                .ymControlSurface(Capsule(style: .continuous), floating: true)
                         }
                         .buttonStyle(GlassPress()).accessibilityLabel("搜索").accessibilityIdentifier("home.search")
                     }
@@ -353,7 +338,7 @@ struct HomeView: View {
                         }
                         .foregroundStyle(STVTheme.text)
                         .padding(.horizontal, 14).frame(height: 42).contentShape(Capsule())
-                        .homeTopControlSurface(Capsule(style: .continuous))
+                        .ymControlSurface(Capsule(style: .continuous), floating: true)
                     }
                     .buttonStyle(GlassPress()).accessibilityLabel("筛选与全部频道").accessibilityIdentifier("home.filter")
                     .contextMenu {
@@ -379,10 +364,10 @@ struct HomeView: View {
                 }
             }
         }
-        .padding(.top, layout.safeTop + 8)
+        .padding(.top, 8)
         .padding(.bottom, 8)
-        // 纯色底向上覆盖状态栏：即使容器从安全区下方开始，信号栏区域也是页面底色，不再露出白层。
-        .background { STVTheme.bg.ignoresSafeArea(edges: .top) }
+        .background { LiquidEdgeFade(visible: pinned) }
+        .background { SpanReader(span: $headerSpan) }
     }
 
     private var topChannelBar: some View {
@@ -1470,40 +1455,6 @@ struct HomeView: View {
             .background(on ? STVTheme.accentSoft : STVTheme.glass, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(PressScale())
-    }
-}
-
-/// 顶部搜索框 / 频道按钮的扁平底：纯色填充 + 细描边，无玻璃、无阴影。
-private struct HomeFlatControlSurface<S: InsettableShape>: View {
-    let shape: S
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        shape
-            .fill(STVTheme.surface.opacity(scheme == .dark ? 0.94 : 0.98))
-            .overlay { shape.strokeBorder(STVTheme.hairline, lineWidth: 0.8) }
-            .allowsHitTesting(false)
-    }
-}
-
-/// 液态玻璃主题下顶部搜索/频道按钮走扁平底；曜石手绘主题保持原有磨砂手绘外观。
-private struct HomeTopControlSurface<S: InsettableShape>: ViewModifier {
-    let shape: S
-    @Environment(\.appVisualTheme) private var visualTheme
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if visualTheme == .liquidGlass {
-            content.background { HomeFlatControlSurface(shape: shape) }
-        } else {
-            content.ymControlSurface(shape, floating: true)
-        }
-    }
-}
-
-private extension View {
-    func homeTopControlSurface<S: InsettableShape>(_ shape: S) -> some View {
-        modifier(HomeTopControlSurface(shape: shape))
     }
 }
 

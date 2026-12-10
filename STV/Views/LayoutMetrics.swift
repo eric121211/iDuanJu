@@ -10,9 +10,6 @@ enum SizeTier: Equatable {
 struct LayoutMetrics: Equatable {
     var width: CGFloat = 390
     var height: CGFloat = 844
-    /// 窗口安全区，供顶部状态栏磨砂层等固定 chrome 使用。
-    var safeTop: CGFloat = 0
-    var safeBottom: CGFloat = 0
 
     var tier: SizeTier {
         if width >= 840 { return .expanded }

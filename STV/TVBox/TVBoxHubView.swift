@@ -7,9 +7,6 @@ struct TVBoxHubView: View {
     @ObservedObject private var store = TVBoxStore.shared
     @ObservedObject private var gate = SourceGate.shared
     @StateObject private var hub = TVBoxHubModel()
-    /// 值类型镜像：环境里的 ObservableObject 不会被订阅，读 Bool 才能在收起/恢复时重算。
-    @Environment(\.rootChromeHidden) private var chromeHidden
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var picking = false
     @State private var asking: TVBoxRepo?
     @State private var paired = BridgeClient.shared.paired
@@ -51,16 +48,8 @@ struct TVBoxHubView: View {
         let s = Subject(store, adult: gate.unlocked, paired: paired)
         content(s)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // 与首页统一：普通 inset 顶栏 + 纯色底，收起只做位移/淡出，内容 inset 不变；
-            // 状态栏磨砂由 RootTabView 统一提供，不再单独使用系统 safeAreaBar / scrollEdgeEffect。
-            .safeAreaInset(edge: .top, spacing: 0) {
-                header(s)
-                    .background { STVTheme.bg.ignoresSafeArea(edges: .top) }
-                    .opacity(chromeHidden ? 0 : 1)
-                    .offset(y: chromeHidden ? (reduceMotion ? 0 : -24) : 0)
-                    .allowsHitTesting(!chromeHidden)
-                    .animation(DS.motion(DS.panel, reduce: reduceMotion), value: chromeHidden)
-            }
+            .liquidTopBar { header(s) }
+            .dsAmbient(cool: hub.mode == .live)
             .toolbar(.hidden, for: .navigationBar)
             .overlay { if hub.acting { DSBusyOverlay(label: "正在执行…") } }
             .animation(DS.panel, value: hub.acting)
