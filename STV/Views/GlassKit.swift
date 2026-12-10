@@ -268,7 +268,7 @@ struct StatusBarFrost: View {
     var color: Color = STVTheme.bg
     /// 在安全区下方保留短距离的自然淡出区，不改变页面布局。
     var overhang: CGFloat = 22
-    @Environment(\\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var total: CGFloat { max(height, 1) + max(overhang, 0) }
 
