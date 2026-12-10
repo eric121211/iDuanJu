@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // Liquid Glass, in one place.
 //
@@ -241,26 +242,43 @@ struct LiquidEdgeFade: View {
     }
 }
 
-/// 状态栏磨砂：主体保持均匀材质，只在底部边缘柔和淡出，让滚动内容自然融入。
-/// 不通过逐层减少模糊强度制造渐变，避免出现明显的横向分界线。
+/// 状态栏背景：使用 UIKit 原生模糊采样，避免 SwiftUI 材质在滚动内容上产生类似透镜的扭曲。
+/// 主体保持同一模糊强度，只在底部边缘淡出；向下延伸少量距离，让它自然融入页面。
+private struct StatusBarBlurView: UIViewRepresentable {
+    let style: UIBlurEffect.Style
+
+    func makeUIView(context: Context) -> UIVisualEffectView {
+        let view = UIVisualEffectView(effect: UIBlurEffect(style: style))
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: UIVisualEffectView, context: Context) {
+        if view.effect == nil {
+            view.effect = UIBlurEffect(style: style)
+        }
+    }
+}
+
 struct StatusBarFrost: View {
     var height: CGFloat
-    /// 极轻的底色，只给状态栏文字留一点对比，不承担遮盖。
-    var tint: Double = 0.10
-    /// 底色，默认跟随全局页面色；音乐等自带底色的 Tab 可传入自己的 base。
+    /// 轻微底色只用于维持时间与系统图标的对比度，不形成独立色带。
+    var tint: Double = 0.08
     var color: Color = STVTheme.bg
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    /// 在安全区下方保留短距离的自然淡出区，不改变页面布局。
+    var overhang: CGFloat = 22
+    @Environment(\\.accessibilityReduceTransparency) private var reduceTransparency
 
-    private var total: CGFloat { max(height, 1) }
+    private var total: CGFloat { max(height, 1) + max(overhang, 0) }
 
-    /// 只淡出玻璃层的底部边缘；材质本身在整个主体区域保持一致。
     private var bottomEdgeMask: LinearGradient {
         LinearGradient(
             stops: [
                 .init(color: .white, location: 0),
-                .init(color: .white, location: 0.68),
-                .init(color: .white.opacity(0.88), location: 0.82),
-                .init(color: .white.opacity(0.48), location: 0.93),
+                .init(color: .white, location: 0.72),
+                .init(color: .white.opacity(0.82), location: 0.86),
+                .init(color: .white.opacity(0.42), location: 0.94),
                 .init(color: .clear, location: 1)
             ],
             startPoint: .top,
@@ -274,16 +292,15 @@ struct StatusBarFrost: View {
                 color
             } else {
                 ZStack {
-                    // 单一、均匀的系统磨砂材质，不再叠加不同深度的模糊层。
-                    Rectangle().fill(.regularMaterial)
-                    // 轻微底色与磨砂一起淡出，避免留下独立的色带或横向边线。
+                    // Chrome blur samples the real content underneath without adding a glass/lens distortion.
+                    StatusBarBlurView(style: .systemChromeMaterial)
                     color.opacity(tint)
                 }
                 .mask(bottomEdgeMask)
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: max(0, total))
+        .frame(height: total)
         .allowsHitTesting(false)
     }
 }
