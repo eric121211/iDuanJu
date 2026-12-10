@@ -266,19 +266,18 @@ struct StatusBarFrost: View {
     /// 轻微底色只用于维持时间与系统图标的对比度，不形成独立色带。
     var tint: Double = 0.08
     var color: Color = STVTheme.bg
-    /// 在安全区下方保留短距离的自然淡出区，不改变页面布局。
-    var overhang: CGFloat = 22
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    private var total: CGFloat { max(height, 1) + max(overhang, 0) }
+    // 过渡完全限制在状态栏安全区域内，不向页面内容额外延伸。
+    private var total: CGFloat { max(height, 1) }
 
     private var bottomEdgeMask: LinearGradient {
         LinearGradient(
             stops: [
                 .init(color: .white, location: 0),
-                .init(color: .white, location: 0.72),
-                .init(color: .white.opacity(0.82), location: 0.86),
-                .init(color: .white.opacity(0.42), location: 0.94),
+                .init(color: .white, location: 0.68),
+                .init(color: .white.opacity(0.82), location: 0.80),
+                .init(color: .white.opacity(0.42), location: 0.91),
                 .init(color: .clear, location: 1)
             ],
             startPoint: .top,
