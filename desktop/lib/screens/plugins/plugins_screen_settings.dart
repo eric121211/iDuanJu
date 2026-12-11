@@ -128,6 +128,12 @@ extension _PluginsScreenSettingsExt on _PluginsScreenState {
                 value: ctrl.settings.enableMaccms,
                 onChanged: (v) => ctrl.updateSettings(ctrl.settings.copyWith(enableMaccms: v)),
               ),
+              _SettingSwitchRow(
+                title: '允许不安全的订阅/插件地址',
+                subtitle: '自建反代专用：允许 http、任意端口、地址内凭证、IP 与内网地址导入插件或订阅（默认关闭）',
+                value: ctrl.settings.allowInsecurePluginUrls,
+                onChanged: (v) => ctrl.updateSettings(ctrl.settings.copyWith(allowInsecurePluginUrls: v)),
+              ),
               const SizedBox(height: 24),
               const YMDoodleSectionHeader(title: '全局播放偏好与弹幕默认设置'),
               const SizedBox(height: 10),
@@ -504,6 +510,139 @@ extension _PluginsScreenSettingsExt on _PluginsScreenState {
           child: ListView(
             padding: const EdgeInsets.only(left: 12, bottom: 92),
             children: [
+              _buildNetworkProxySection(c, ctrl),
+              const SizedBox(height: 24),
+              YMDoodleSectionHeader(
+                title: Platform.isWindows ? '软件更新与版本' : '版本列表',
+                note: 'v${ctrl.appVersion} · ${Platform.isMacOS ? "macOS" : (Platform.isWindows ? "Windows" : "Linux")}',
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    YMControlSurface(
+                      radius: 999,
+                      height: 32,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      onTap: () => ctrl.openReleaseListModal(),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.history_rounded, size: 15, color: c.text),
+                          const SizedBox(width: 5),
+                          Text(
+                            '版本列表',
+                            style: TextStyle(color: c.text, fontSize: 12.5, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (Platform.isWindows) ...[
+                      const SizedBox(width: 8),
+                      YMAsyncButton(
+                        label: ctrl.checkingUpdate ? '检查中…' : '检查更新',
+                        loadingLabel: '检查中…',
+                        icon: Icons.system_update_alt_rounded,
+                        focused: true,
+                        height: 32,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        onPressed: () => ctrl.checkForUpdate(manual: true),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (Platform.isWindows)
+                _SettingSwitchRow(
+                  title: '启动时自动检测更新',
+                  subtitle: '开启后每次启动自动检测 Windows 安装版新版本（每 6 小时至多一次），支持一键自动覆盖安装与版本回退',
+                  value: ctrl.settings.autoCheckUpdate,
+                  onChanged: (v) async {
+                    await ctrl.updateSettings(ctrl.settings.copyWith(autoCheckUpdate: v));
+                    ctrl.showToast(v ? '已开启启动自动检测更新' : '已关闭自动检测更新');
+                  },
+                ),
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: c.hairline)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '更新加速镜像（可选）',
+                      style: TextStyle(color: c.text, fontSize: 14, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '留空则直连 GitHub；国内网络可填写公开 HTTPS 镜像前缀，仅对官方发布地址生效',
+                      style: TextStyle(color: c.secondary, fontSize: 12),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: YMTextField(
+                            controller: _updateMirrorCtrl,
+                            placeholder: 'https://gh-proxy.com/（留空直连）',
+                            mono: true,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        YMAsyncButton(
+                          label: '保存',
+                          loadingLabel: '保存中…',
+                          height: 38,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          onPressed: () async {
+                            final err = await ctrl.setUpdateMirrorPrefix(_updateMirrorCtrl.text);
+                            if (err != null) {
+                              ctrl.showToast(err);
+                            } else {
+                              _updateMirrorCtrl.text = ctrl.settings.updateMirrorPrefix;
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final preset in const [
+                          ('直连', ''),
+                          ('gh-proxy.com', 'https://gh-proxy.com/'),
+                          ('ghfast.top', 'https://ghfast.top/'),
+                        ])
+                          YMControlSurface(
+                            radius: 999,
+                            height: 26,
+                            focused: ctrl.settings.updateMirrorPrefix == preset.$2,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            onTap: () async {
+                              _updateMirrorCtrl.text = preset.$2;
+                              final err = await ctrl.setUpdateMirrorPrefix(preset.$2);
+                              if (err != null) ctrl.showToast(err);
+                            },
+                            child: Center(
+                              widthFactor: 1.0,
+                              child: Text(
+                                preset.$1,
+                                style: TextStyle(
+                                  color: ctrl.settings.updateMirrorPrefix == preset.$2 ? c.accent : c.secondary,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
               const YMDoodleSectionHeader(title: '跨端备份（兼容 iOS / Android）'),
               const SizedBox(height: 12),
               Text(
@@ -568,6 +707,214 @@ extension _PluginsScreenSettingsExt on _PluginsScreenState {
                   }),
                 ),
               ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNetworkProxySection(IdjColors c, AppController ctrl) {
+    final effectiveMode = _draftProxyMode ?? ctrl.settings.proxyMode;
+    final modeIndex = switch (effectiveMode) {
+      'manual' => 1,
+      'direct' => 2,
+      _ => 0,
+    };
+    final noteText = switch (ctrl.settings.proxyMode) {
+      'manual' => ctrl.settings.proxyUrl.isEmpty ? '手动代理（待保存）' : ctrl.settings.proxyUrl,
+      'direct' => '强制直连',
+      _ => ctrl.detectedSystemProxy != null ? '系统代理 ${ctrl.detectedSystemProxy}' : '跟随系统',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        YMDoodleSectionHeader(
+          title: '网络与代理',
+          note: noteText,
+          trailing: YMAsyncButton(
+            label: ctrl.testingProxy ? '测试中…' : '测试连通性',
+            loadingLabel: '测试中…',
+            icon: Icons.network_check_rounded,
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            onPressed: () => ctrl.testNetworkProxy(
+              mode: effectiveMode,
+              url: _proxyUrlCtrl.text.trim(),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: c.hairline)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '代理连接模式',
+                style: TextStyle(color: c.text, fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '未开全局 / TUN 虚拟网卡时，可直接手动填写 Clash / v2rayN 本地 HTTP 或 SOCKS5 端口（自动绕过本机与局域网 NAS）',
+                style: TextStyle(color: c.secondary, fontSize: 12, height: 1.45),
+              ),
+              const SizedBox(height: 10),
+              YMSegmentedTabs(
+                labels: const ['跟随系统代理', '手动设置代理', '直连（禁用代理）'],
+                selectedIndex: modeIndex,
+                onChanged: (i) async {
+                  final targetMode = switch (i) {
+                    1 => 'manual',
+                    2 => 'direct',
+                    _ => 'system',
+                  };
+                  if (targetMode == 'manual' && _proxyUrlCtrl.text.trim().isEmpty) {
+                    _rebuild(() {
+                      _draftProxyMode = 'manual';
+                      _proxyUrlCtrl.text = 'http://127.0.0.1:7890';
+                    });
+                    final err = await ctrl.setNetworkProxy(
+                      mode: 'manual',
+                      url: _proxyUrlCtrl.text,
+                    );
+                    if (err != null) {
+                      ctrl.showToast(err);
+                    } else {
+                      _rebuild(() {
+                        _draftProxyMode = null;
+                        _proxyUrlCtrl.text = ctrl.settings.proxyUrl;
+                      });
+                    }
+                    return;
+                  }
+                  _rebuild(() => _draftProxyMode = targetMode);
+                  final err = await ctrl.setNetworkProxy(
+                    mode: targetMode,
+                    url: _proxyUrlCtrl.text,
+                  );
+                  if (err != null) {
+                    ctrl.showToast(err);
+                  } else {
+                    _rebuild(() {
+                      _draftProxyMode = null;
+                      _proxyUrlCtrl.text = ctrl.settings.proxyUrl;
+                    });
+                  }
+                },
+              ),
+              if (effectiveMode == 'manual') ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: YMTextField(
+                        controller: _proxyUrlCtrl,
+                        placeholder: 'http://127.0.0.1:7890 或 socks5://127.0.0.1:10808',
+                        mono: true,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    YMAsyncButton(
+                      label: '保存',
+                      loadingLabel: '保存中…',
+                      focused: true,
+                      height: 38,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      onPressed: () async {
+                        final err = await ctrl.setNetworkProxy(
+                          mode: 'manual',
+                          url: _proxyUrlCtrl.text,
+                        );
+                        if (err != null) {
+                          ctrl.showToast(err);
+                        } else {
+                          _rebuild(() {
+                            _draftProxyMode = null;
+                            _proxyUrlCtrl.text = ctrl.settings.proxyUrl;
+                          });
+                        }
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final preset in const [
+                      ('Clash (7890)', 'http://127.0.0.1:7890'),
+                      ('Clash Verge (7897)', 'http://127.0.0.1:7897'),
+                      ('v2rayN HTTP (10809)', 'http://127.0.0.1:10809'),
+                      ('v2rayN SOCKS5 (10808)', 'socks5://127.0.0.1:10808'),
+                    ])
+                      YMControlSurface(
+                        radius: 999,
+                        height: 26,
+                        focused: ctrl.settings.proxyMode == 'manual' &&
+                            ctrl.settings.proxyUrl == preset.$2,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        onTap: () async {
+                          _proxyUrlCtrl.text = preset.$2;
+                          final err = await ctrl.setNetworkProxy(
+                            mode: 'manual',
+                            url: preset.$2,
+                          );
+                          if (err != null) {
+                            ctrl.showToast(err);
+                          } else {
+                            _rebuild(() {
+                              _draftProxyMode = null;
+                              _proxyUrlCtrl.text = ctrl.settings.proxyUrl;
+                            });
+                          }
+                        },
+                        child: Center(
+                          widthFactor: 1.0,
+                          child: Text(
+                            preset.$1,
+                            style: TextStyle(
+                              color: ctrl.settings.proxyMode == 'manual' &&
+                                      ctrl.settings.proxyUrl == preset.$2
+                                  ? c.accent
+                                  : c.secondary,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ] else if (effectiveMode == 'system') ...[
+                const SizedBox(height: 8),
+                Text(
+                  ctrl.detectedSystemProxy != null
+                      ? '当前已自动识别系统代理：${ctrl.detectedSystemProxy}'
+                      : '当前未检测到系统代理；若代理工具仅监听本地端口而未开「系统代理」或「TUN 模式」，请切换至「手动设置代理」',
+                  style: TextStyle(
+                    color: ctrl.detectedSystemProxy != null ? c.accent : c.tertiary,
+                    fontSize: 11.5,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+              if (ctrl.lastProxyTestMessage != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  ctrl.lastProxyTestMessage!,
+                  style: TextStyle(
+                    color: ctrl.lastProxyTestOk == true ? c.accent : c.danger,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    height: 1.4,
+                  ),
+                ),
+              ],
             ],
           ),
         ),

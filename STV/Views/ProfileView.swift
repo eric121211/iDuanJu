@@ -6,6 +6,7 @@ struct ProfileView: View {
     @State private var backupBusy: String?
     @State private var refreshTick = 0
     @State private var showUpdateMirror = false
+    @State private var showReleaseList = false
 
     @ObservedObject private var webdav = WebDAVSync.shared
     @ObservedObject private var theme = AppThemeStore.shared
@@ -85,6 +86,9 @@ struct ProfileView: View {
                 message = toast
             }
         }
+        .sheet(isPresented: $showReleaseList) {
+            AppReleaseListSheet(updater: updater)
+        }
         .dsToast($message, icon: "checkmark.circle.fill", bottom: 16)
     }
 
@@ -92,6 +96,15 @@ struct ProfileView: View {
 
     @ViewBuilder private var updateSection: some View {
         DSSection("版本与更新", separatorInset: 58) {
+            DSRow(
+                "iOS 版本列表",
+                icon: "clock.arrow.circlepath",
+                subtitle: "查看全部 iOS 历史版本，可按需手动下载 IPA 升级或回退",
+                value: updater.currentVersionString,
+                chevron: true
+            ) {
+                showReleaseList = true
+            }
             DSRow(
                 "检查更新",
                 icon: "arrow.triangle.2.circlepath.circle",

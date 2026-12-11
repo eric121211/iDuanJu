@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-pub const APP_VERSION: &str = "1.0.18";
+pub const APP_VERSION: &str = "1.0.21";
 pub const PLUGIN_COMPAT_VERSION: &str = "1.6.50";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -681,6 +681,8 @@ pub struct NovelAudioTone {
 #[serde(rename_all = "camelCase")]
 pub struct NovelAudio {
     pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxied_url: Option<String>,
     #[serde(default)]
     pub headers: HashMap<String, String>,
     #[serde(default)]
@@ -1067,6 +1069,34 @@ pub struct AppSettings {
     pub pinned_search_sources: Vec<String>,
     #[serde(default = "default_audio_resume")]
     pub music_resume_policy: String, // "smart" | "always" | "manual"
+    #[serde(default = "default_true")]
+    pub auto_check_update: bool,
+    #[serde(default)]
+    pub update_mirror_prefix: String,
+    #[serde(default)]
+    pub ignored_update_tag: String,
+    #[serde(default)]
+    pub last_update_check_ms: i64,
+    #[serde(default = "default_proxy_mode")]
+    pub proxy_mode: String, // "system" | "manual" | "direct"
+    #[serde(default)]
+    pub proxy_url: String,
+    /// Drama aspect preference: "" follows the source type, "vertical" = 9:16, "landscape" = 16:9.
+    #[serde(default)]
+    pub drama_aspect_mode: String,
+    /// Last mini-window bounds (0 = never recorded) so 9:16 小窗 reopens where it was closed.
+    #[serde(default)]
+    pub mini_window_width: i32,
+    #[serde(default)]
+    pub mini_window_height: i32,
+    #[serde(default)]
+    pub mini_window_x: i32,
+    #[serde(default)]
+    pub mini_window_y: i32,
+    /// Opt-in for self-hosted reverse proxies: plugin/subscription URLs may use http, custom
+    /// ports, credentials, IP literals and LAN/loopback hosts.
+    #[serde(default)]
+    pub allow_insecure_plugin_urls: bool,
     #[serde(default)]
     pub webdav: Option<WebDavConfig>,
 }
@@ -1107,6 +1137,9 @@ fn default_music_play_mode() -> String {
 fn default_audio_resume() -> String {
     "smart".to_string()
 }
+fn default_proxy_mode() -> String {
+    "system".to_string()
+}
 
 impl Default for AppSettings {
     fn default() -> Self {
@@ -1137,6 +1170,18 @@ impl Default for AppSettings {
             home_aliases: HashMap::new(),
             pinned_search_sources: Vec::new(),
             music_resume_policy: default_audio_resume(),
+            auto_check_update: true,
+            update_mirror_prefix: String::new(),
+            ignored_update_tag: String::new(),
+            last_update_check_ms: 0,
+            proxy_mode: default_proxy_mode(),
+            proxy_url: String::new(),
+            drama_aspect_mode: String::new(),
+            mini_window_width: 0,
+            mini_window_height: 0,
+            mini_window_x: 0,
+            mini_window_y: 0,
+            allow_insecure_plugin_urls: false,
             webdav: None,
         }
     }

@@ -4,6 +4,7 @@ import SwiftUI
 struct STVApp: App {
     @UIApplicationDelegateAdaptor(OrientationGate.self) private var orientation
     @ObservedObject private var theme = AppThemeStore.shared
+    @ObservedObject private var statusBar = StatusBarGate.shared
     @ObservedObject private var updater = AppUpdater.shared
     init() {
         CFSolver.install()
@@ -75,6 +76,7 @@ struct STVApp: App {
                     #endif
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                    SourceGate.shared.relock()
                     Task {
                         await AppBackup.writeAutoBackupIfNeeded()
                         await WebDAVSync.shared.autoSyncIfNeeded()
@@ -86,6 +88,7 @@ struct STVApp: App {
                 .background(STVTheme.bg)
             }
             .ignoresSafeArea()
+            .persistentSystemOverlays(statusBar.homeIndicatorAutoHidden ? .hidden : .automatic)
         }
     }
 }

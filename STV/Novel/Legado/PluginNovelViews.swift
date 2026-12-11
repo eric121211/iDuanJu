@@ -490,7 +490,7 @@ struct PluginNovelDetailView: View {
     @State private var reading: NovelBook?
     @State private var showToc = false
     @State private var showReviews = false
-    @State private var listening = false
+    @State private var listeningBook: NovelBook?
 
     init(pluginID: String, item: PluginNovelItem) {
         self.pluginID = pluginID
@@ -533,9 +533,18 @@ struct PluginNovelDetailView: View {
         .fullScreenCover(item: $reading) { b in NovelReaderView(book: store.book(b.id) ?? b) }
         .sheet(isPresented: $showToc) { tocSheet }
         .sheet(isPresented: $showReviews) { ReviewsSheet(pluginID: pluginID, bookID: item.id, bookTitle: detail.title) }
-        .sheet(isPresented: $listening) {
-            let startIdx = onShelf.flatMap { store.progress[$0.id]?.chapter } ?? 0
-            PluginNovelAudioView(pluginID: pluginID, book: detail, chapters: chapters, startIndex: startIdx)
+        .fullScreenCover(item: $listeningBook) { shelf in
+            let saved = store.progress[shelf.id]
+            let startIdx = saved?.chapter ?? 0
+            let startPos = saved?.audioPositionSec ?? 0
+            PluginNovelAudioView(
+                pluginID: pluginID,
+                book: detail,
+                chapters: chapters,
+                startIndex: startIdx,
+                shelfBook: store.book(shelf.id) ?? shelf,
+                startPositionSec: startPos
+            )
         }
         .task { await load() }
     }
@@ -596,8 +605,12 @@ struct PluginNovelDetailView: View {
             .accessibilityIdentifier("novel.plugin.add")
 
             if supportsListen {
-                Button { listening = true } label: { MiniButtonLabel(title: "听书") }
+                Button {
+                    DS.tick()
+                    addAndListen()
+                } label: { MiniButtonLabel(title: "听书") }
                     .buttonStyle(PressScale())
+                    .disabled(loading || chapters.isEmpty)
                     .accessibilityIdentifier("novel.plugin.listen")
             }
             if provider.supports("reviews") {
@@ -731,6 +744,13 @@ struct PluginNovelDetailView: View {
         // Local intent wins: mirror the add to the site bookshelf when the plugin supports it.
         PluginAccountManager.shared.syncNovelShelfItemAsync(pluginID: pluginID, bookID: detail.id, inShelf: true)
         reading = store.book(book.id) ?? book
+    }
+
+    private func addAndListen() {
+        guard !chapters.isEmpty else { return }
+        let book = store.addPluginBook(pluginID: pluginID, item: detail, chapters: chapters)
+        PluginAccountManager.shared.syncNovelShelfItemAsync(pluginID: pluginID, bookID: detail.id, inShelf: true)
+        listeningBook = store.book(book.id) ?? book
     }
 
     private func read(chapter index: Int) async {
@@ -892,9 +912,14 @@ struct PluginNovelAudioView: View {
     let book: PluginNovelItem
     let chapters: [PluginNovelChapter]
     let startIndex: Int
+    let shelfBook: NovelBook?
+    let startPositionSec: Double
 
     @Environment(\.dismiss) private var dismiss
     @State private var index: Int
+    @State private var resolvedShelfBook: NovelBook?
+    @State private var pendingResumeSec: Double
+    @State private var lastSavedAt: TimeInterval = 0
     @State private var player: AVPlayer?
     @State private var playing = false
     @State private var loading = false
@@ -907,14 +932,27 @@ struct PluginNovelAudioView: View {
     @State private var loadTask: Task<Void, Never>?
     @State private var loadToken = UUID()
     @State private var endObserver: NSObjectProtocol?
+    @State private var npToken: UUID?
+    @State private var audioClaimed = false
     private let ticker = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
-    init(pluginID: String, book: PluginNovelItem, chapters: [PluginNovelChapter], startIndex: Int) {
+    init(
+        pluginID: String,
+        book: PluginNovelItem,
+        chapters: [PluginNovelChapter],
+        startIndex: Int,
+        shelfBook: NovelBook? = nil,
+        startPositionSec: Double = 0
+    ) {
         self.pluginID = pluginID
         self.book = book
         self.chapters = chapters
         self.startIndex = startIndex
+        self.shelfBook = shelfBook
+        self.startPositionSec = startPositionSec
         _index = State(initialValue: max(0, min(startIndex, max(0, chapters.count - 1))))
+        _resolvedShelfBook = State(initialValue: shelfBook)
+        _pendingResumeSec = State(initialValue: startPositionSec > 1 ? startPositionSec : 0)
     }
 
     private var chapter: PluginNovelChapter? { chapters.indices.contains(index) ? chapters[index] : nil }
@@ -945,6 +983,7 @@ struct PluginNovelAudioView: View {
                                 dragging = editing
                                 if !editing, let player, duration > 0 {
                                     player.seek(to: CMTime(seconds: progress, preferredTimescale: 600))
+                                    persistProgress(chapter: index, positionSec: progress, forceSync: false)
                                 }
                             }
                         )
@@ -1001,8 +1040,17 @@ struct PluginNovelAudioView: View {
                 let d = item.duration.seconds
                 if d.isFinite, d > 0 { duration = d }
                 if let e = player?.currentItem?.error { error = e.localizedDescription; playing = false }
+                if playing && !dragging {
+                    let now = Date().timeIntervalSince1970
+                    if now - lastSavedAt >= 5 {
+                        persistProgress(chapter: index, positionSec: progress, forceSync: false)
+                    }
+                }
             }
-            .onDisappear { cleanup() }
+            .onDisappear {
+                persistProgress(chapter: index, positionSec: progress, forceSync: true)
+                cleanup(releaseAudio: true)
+            }
         }
     }
 
@@ -1012,25 +1060,98 @@ struct PluginNovelAudioView: View {
         return String(format: "%02d:%02d", s / 60, s % 60)
     }
 
-    private func cleanup() {
+    private func cleanup(releaseAudio: Bool = false) {
         loadTask?.cancel()
         loadTask = nil
         loadToken = UUID()
         if let obs = endObserver { NotificationCenter.default.removeObserver(obs); endObserver = nil }
+        if let npToken { NovelNowPlaying.shared.detach(token: npToken); self.npToken = nil }
         player?.pause()
         player = nil
         playing = false
+        if releaseAudio, audioClaimed {
+            audioClaimed = false
+            MusicPlayerEngine.shared.leaveImmersive("novelAudio")
+            AppAudioArbiter.shared.release(.novelAudio)
+        }
+    }
+
+    private func claimAudio() {
+        guard !audioClaimed else { return }
+        audioClaimed = true
+        MusicPlayerEngine.shared.enterImmersive("novelAudio")
+        AppAudioArbiter.shared.claim(.novelAudio)
+    }
+
+    private func attachNowPlaying(_ p: AVPlayer, chapterIndex: Int) {
+        if let npToken { NovelNowPlaying.shared.detach(token: npToken) }
+        let token = UUID()
+        npToken = token
+        NovelNowPlaying.shared.attach(
+            token: token,
+            meta: .init(
+                title: chapters.indices.contains(chapterIndex) ? chapters[chapterIndex].title : book.title,
+                artist: book.title,
+                album: book.author,
+                artworkURL: book.cover
+            ),
+            state: {
+                let elapsed = p.currentTime().seconds
+                let duration = p.currentItem?.duration.seconds ?? 0
+                return (elapsed.isFinite ? max(0, elapsed) : 0,
+                        duration.isFinite ? max(0, duration) : 0,
+                        p.timeControlStatus == .playing)
+            },
+            actions: .init(
+                play: { p.play() },
+                pause: { p.pause() },
+                next: chapterIndex + 1 < chapters.count ? { go(chapterIndex + 1) } : nil,
+                previous: chapterIndex > 0 ? { go(chapterIndex - 1) } : nil,
+                seek: { p.seek(to: CMTime(seconds: $0, preferredTimescale: 600)); progress = $0 }
+            )
+        )
+    }
+
+    private func ensureShelfBook() -> NovelBook? {
+        if let existing = resolvedShelfBook {
+            return NovelStore.shared.book(existing.id) ?? existing
+        }
+        guard !chapters.isEmpty else { return nil }
+        let added = NovelStore.shared.addPluginBook(pluginID: pluginID, item: book, chapters: chapters)
+        PluginAccountManager.shared.syncNovelShelfItemAsync(pluginID: pluginID, bookID: book.id, inShelf: true)
+        resolvedShelfBook = added
+        return added
+    }
+
+    private func persistProgress(chapter chapterIdx: Int, positionSec: Double, forceSync: Bool) {
+        guard chapters.indices.contains(chapterIdx), let target = ensureShelfBook() else { return }
+        let cleanPos = (positionSec.isFinite && positionSec > 0) ? positionSec : 0
+        NovelStore.shared.record(
+            target,
+            chapter: chapterIdx,
+            offset: 0,
+            audioPositionSec: cleanPos > 0 ? cleanPos : nil,
+            forceSync: forceSync
+        )
+        lastSavedAt = Date().timeIntervalSince1970
     }
 
     private func go(_ next: Int) {
         guard chapters.indices.contains(next) else { return }
+        pendingResumeSec = 0
         index = next
+        persistProgress(chapter: next, positionSec: 0, forceSync: true)
         load()
     }
 
     private func toggle() {
         guard let player else { return }
-        if playing { player.pause() } else { player.play() }
+        if playing {
+            player.pause()
+            persistProgress(chapter: index, positionSec: progress, forceSync: true)
+        } else {
+            player.play()
+        }
         playing.toggle()
     }
 
@@ -1041,10 +1162,13 @@ struct PluginNovelAudioView: View {
         loadToken = token
         loading = true
         error = nil
-        progress = 0
+        let resumeAt = (index == startIndex && pendingResumeSec > 1) ? pendingResumeSec : 0
+        pendingResumeSec = 0
+        progress = resumeAt
         duration = 0
         let targetIndex = index
         let selectedTone = toneID
+        persistProgress(chapter: targetIndex, positionSec: resumeAt, forceSync: false)
         loadTask = Task {
             do {
                 let audio = try await provider.audio(bookID: book.id, chapterID: chapter.id, toneID: selectedTone)
@@ -1057,7 +1181,14 @@ struct PluginNovelAudioView: View {
                 tones = audio.tones
                 if audio.durationMs > 0 { duration = Double(audio.durationMs) / 1000.0 }
                 let item = AVPlayerItem(asset: asset)
+                // Signed CDN URLs expose no extension; the declared MIME already covers the format,
+                // and a forward buffer keeps a network wobble from stalling playback (#110).
+                item.preferredForwardBufferDuration = 12
                 let p = AVPlayer(playerItem: item)
+                p.automaticallyWaitsToMinimizeStalling = true
+                if resumeAt > 1 {
+                    _ = await p.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600))
+                }
                 player = p
                 endObserver = NotificationCenter.default.addObserver(
                     forName: .AVPlayerItemDidPlayToEndTime,
@@ -1068,10 +1199,14 @@ struct PluginNovelAudioView: View {
                         go(targetIndex + 1)
                     } else {
                         playing = false
+                        persistProgress(chapter: targetIndex, positionSec: 0, forceSync: true)
                     }
                 }
+                claimAudio()
+                attachNowPlaying(p, chapterIndex: targetIndex)
                 p.play()
                 playing = true
+                persistProgress(chapter: targetIndex, positionSec: resumeAt, forceSync: false)
             } catch {
                 if !Task.isCancelled, loadToken == token {
                     self.error = error.localizedDescription

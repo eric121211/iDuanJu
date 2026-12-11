@@ -4,12 +4,7 @@
 
 use crate::models::WebDavConfig;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-use reqwest::{
-    header,
-    Method,
-    StatusCode,
-    Client,
-};
+use reqwest::{header, Client, Method, StatusCode};
 use std::time::Duration;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(25);
@@ -61,14 +56,16 @@ fn strong_etag(headers: &header::HeaderMap) -> Option<String> {
 
 impl WebDavRemote {
     pub fn new(cfg: &WebDavConfig) -> Result<Self, String> {
-        let client = Client::builder()
-            .timeout(REQUEST_TIMEOUT)
+        let client = crate::net_proxy::apply_proxy_policy(Client::builder().timeout(REQUEST_TIMEOUT))
             .build()
             .map_err(|e| format!("创建 WebDAV 客户端失败：{}", e))?;
         Ok(Self {
             client,
             base: cfg.url.trim().trim_end_matches('/').to_string(),
-            authorization: format!("Basic {}", B64.encode(format!("{}:{}", cfg.username, cfg.password))),
+            authorization: format!(
+                "Basic {}",
+                B64.encode(format!("{}:{}", cfg.username, cfg.password))
+            ),
         })
     }
 
@@ -97,8 +94,14 @@ impl WebDavRemote {
             return Err(format!("WebDAV 拉取返回 HTTP {}", resp.status()));
         }
         let etag = strong_etag(resp.headers());
-        let bytes = resp.bytes().await.map_err(|e| format!("WebDAV 读取响应失败：{}", e))?;
-        Ok(Some(RemoteFile { bytes: bytes.to_vec(), etag }))
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| format!("WebDAV 读取响应失败：{}", e))?;
+        Ok(Some(RemoteFile {
+            bytes: bytes.to_vec(),
+            etag,
+        }))
     }
 
     /// 上传到相对路径；前置条件不满足时返回 `Conflict`。
@@ -118,7 +121,11 @@ impl WebDavRemote {
             WritePrecondition::IfAbsent => req.header(header::IF_NONE_MATCH, "*"),
             WritePrecondition::Unconditional => req,
         };
-        let resp = req.body(payload).send().await.map_err(|e| format!("WebDAV 上传失败：{}", e))?;
+        let resp = req
+            .body(payload)
+            .send()
+            .await
+            .map_err(|e| format!("WebDAV 上传失败：{}", e))?;
         if resp.status() == StatusCode::PRECONDITION_FAILED {
             return Ok(PutOutcome::Conflict);
         }

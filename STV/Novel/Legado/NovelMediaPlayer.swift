@@ -41,14 +41,19 @@ struct NovelMediaPlayer: View {
     let chapters: [LegadoChapter]
     let startIndex: Int
     let book: [String: String]
+    var shelfBook: NovelBook? = nil
+    var startPositionSec: Double = 0
     @Environment(\.dismiss) private var dismiss
     @State private var selected: Int?
     @State private var player: AVPlayer?
     @State private var token: String?
+    @State private var npToken: UUID?
     @StateObject private var clock = AudioClock()
     @State private var showQueue = false
     @State private var failure: String?
     @State private var retry = 0
+    @State private var pendingResumeSec: Double? = nil
+    @State private var lastSavedAt: TimeInterval = 0
     private var index: Int { selected ?? startIndex }
     private var title: String { book["name"] ?? source.bookSourceName }
     private var chapterName: String { chapters.indices.contains(index) ? chapters[index].title : title }
@@ -109,20 +114,36 @@ struct NovelMediaPlayer: View {
         .task(id: "\(index)-\(retry)") { await playAudio() }
         .task(id: "\(index)-\(retry)-\(clock.playing)") {
             clock.tick()
+            if !clock.playing && clock.elapsed > 0 {
+                persistAudioProgress(chapter: index, positionSec: clock.elapsed, forceSync: true)
+            }
             guard clock.playing || (player != nil && failure == nil && clock.duration <= 0) else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard !Task.isCancelled else { break }
                 clock.tick()
+                if clock.playing {
+                    let now = Date().timeIntervalSince1970
+                    if now - lastSavedAt >= 5 {
+                        persistAudioProgress(chapter: index, positionSec: clock.elapsed, forceSync: false)
+                    }
+                }
                 if !clock.playing && clock.duration > 0 { break }
             }
         }
         .onReceive(clock.$failed) { if $0 { failure = "本章暂时无法播放" } }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { notification in
-            if let item = notification.object as? AVPlayerItem, item === player?.currentItem, index + 1 < chapters.count { selected = index + 1 }
+            if let item = notification.object as? AVPlayerItem, item === player?.currentItem, index + 1 < chapters.count {
+                selected = index + 1
+                persistAudioProgress(chapter: index + 1, positionSec: 0, forceSync: true)
+            }
         }
-        .onAppear { MusicPlayerEngine.shared.enterImmersive("novelAudio") }
+        .onAppear {
+            if pendingResumeSec == nil { pendingResumeSec = startPositionSec > 1 ? startPositionSec : 0 }
+            MusicPlayerEngine.shared.enterImmersive("novelAudio")
+        }
         .onDisappear {
+            persistAudioProgress(chapter: index, positionSec: clock.elapsed, forceSync: true)
             MusicPlayerEngine.shared.leaveImmersive("novelAudio")
             stop()
         }
@@ -166,8 +187,27 @@ struct NovelMediaPlayer: View {
         guard !Task.isCancelled, let url = URL(string: local) else { if let token = LocalHLSProxy.token(of: local) { LocalHLSProxy.shared.release(token) }; throw CancellationError() }
         return url
     }
+    @MainActor private func persistAudioProgress(chapter chapterIdx: Int, positionSec: Double, forceSync: Bool) {
+        guard let shelfBook, chapters.indices.contains(chapterIdx) else { return }
+        let target = NovelStore.shared.book(shelfBook.id) ?? shelfBook
+        let cleanPos = (positionSec.isFinite && positionSec > 0) ? positionSec : 0
+        NovelStore.shared.record(
+            target,
+            chapter: chapterIdx,
+            offset: 0,
+            audioPositionSec: cleanPos > 0 ? cleanPos : nil,
+            forceSync: forceSync
+        )
+        lastSavedAt = Date().timeIntervalSince1970
+    }
+
     @MainActor private func playAudio() async {
         stop(releasingAudio: false); failure = nil
+        let resumeAt = (index == startIndex && (pendingResumeSec ?? (startPositionSec > 1 ? startPositionSec : 0)) > 1)
+            ? (pendingResumeSec ?? startPositionSec)
+            : 0
+        pendingResumeSec = 0
+        persistAudioProgress(chapter: index, positionSec: resumeAt, forceSync: false)
         do {
             let url = try await mediaURL(index)
             let nextToken = LocalHLSProxy.token(of: url.absoluteString)
@@ -178,11 +218,47 @@ struct NovelMediaPlayer: View {
             token = nextToken
             AppAudioArbiter.shared.claim(.novelAudio)
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-            let next = AVPlayer(url: url); player = next; clock.player = next; next.play()
+            try? AVAudioSession.sharedInstance().setActive(true)
+            let next = AVPlayer(url: url)
+            // Buffer ahead like the music engine so a network wobble does not stall the chapter (#110).
+            next.automaticallyWaitsToMinimizeStalling = true
+            next.currentItem?.preferredForwardBufferDuration = 12
+            if resumeAt > 1 {
+                _ = await next.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600))
+                clock.elapsed = resumeAt
+            }
+            player = next; clock.player = next
+            attachNowPlaying(next)
+            next.play()
         } catch { if !Task.isCancelled { failure = error.localizedDescription } }
     }
+    @MainActor private func attachNowPlaying(_ player: AVPlayer) {
+        if let npToken { NovelNowPlaying.shared.detach(token: npToken) }
+        let token = UUID()
+        npToken = token
+        NovelNowPlaying.shared.attach(
+            token: token,
+            meta: .init(title: chapterName, artist: title, album: "有声书", artworkURL: book["cover"]),
+            state: {
+                let elapsed = player.currentTime().seconds
+                let duration = player.currentItem?.duration.seconds ?? 0
+                return (elapsed.isFinite ? max(0, elapsed) : 0,
+                        duration.isFinite ? max(0, duration) : 0,
+                        player.timeControlStatus == .playing)
+            },
+            actions: .init(
+                play: { player.play() },
+                pause: { player.pause() },
+                next: index + 1 < chapters.count ? { selected = index + 1 } : nil,
+                previous: index > 0 ? { selected = index - 1 } : nil,
+                seek: { player.seek(to: CMTime(seconds: $0, preferredTimescale: 600)); clock.elapsed = $0 }
+            )
+        )
+    }
+
     @MainActor private func stop(releasingAudio: Bool = true) {
         let wasActive = player != nil
+        if let npToken { NovelNowPlaying.shared.detach(token: npToken); self.npToken = nil }
         player?.pause(); player = nil; clock.reset()
         if let token { LocalHLSProxy.shared.release(token) }; token = nil
         if releasingAudio && wasActive {
