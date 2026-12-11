@@ -1,24 +1,22 @@
-use crate::maccms_tvbox::normalize_maccms_api;
-use crate::models::{InstalledPlugin, MacCmsSite, MediaItem, PluginArchive, PluginManifest, PluginSubscription, PluginType};
+use super::helpers::{opt_str_field, str_field, str_vec};
+use super::CoreEngine;
+use crate::maccms_tvbox::{cms_site_key, normalize_maccms_api};
+use crate::models::{
+    InstalledPlugin, MacCmsSite, MediaItem, PluginArchive, PluginManifest, PluginSubscription, PluginType,
+};
 use crate::plugin_runtime::{cookie_header_for_url, load_plugin_cookies};
-use crate::proxy::ProxyTicket;
-use crate::security::{is_blocked_private_host, validate_manifest};
+use crate::proxy::{cover_pipeline_required, ProxyTicket};
+use crate::security::{is_blocked_private_host, plugin_directory_name, validate_manifest};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use url::Url;
-use super::helpers::{str_field, opt_str_field, str_vec};
-use super::CoreEngine;
 
 impl CoreEngine {
     // ==================== Image Proxy Helper ====================
 
     pub(super) fn plugin_dir_path(&self, plugin_id: &str) -> PathBuf {
-        let safe: String = plugin_id
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
-            .collect();
-        self.plugins_dir.join(safe)
+        self.plugins_dir.join(plugin_directory_name(plugin_id))
     }
 
     pub(crate) fn proxy_image_if_needed(
@@ -45,12 +43,7 @@ impl CoreEngine {
         let cookies = load_plugin_cookies(&dir);
         if !cookies.is_empty() {
             if let Ok(parsed) = Url::parse(u) {
-                let share = plugin
-                    .manifest
-                    .permissions
-                    .cookie_share
-                    .as_deref()
-                    .unwrap_or(&[]);
+                let share = plugin.manifest.permissions.cookie_share.as_deref().unwrap_or(&[]);
                 if let Some(ck) = cookie_header_for_url(&cookies, &parsed, share) {
                     headers.entry("Cookie".to_string()).or_insert(ck);
                 }
@@ -86,9 +79,9 @@ impl CoreEngine {
                     .or_insert_with(|| "https://www.kugou.com/".to_string());
             }
         }
-        let needs_legacy_xor =
-            lower_u.contains("lkkwip.cn") || (lower_u.contains("/cf") && lower_u.contains("/image/"));
-        if headers.is_empty() && transform.is_none() && !needs_legacy_xor {
+        let needs_cover_crypto = cover_pipeline_required(&lower_u);
+        let force_proxy = crate::net_proxy::should_proxy_external_media();
+        if headers.is_empty() && transform.is_none() && !needs_cover_crypto && !force_proxy {
             return u.to_string();
         }
         self.proxy.register_image(ProxyTicket {
@@ -98,6 +91,65 @@ impl CoreEngine {
             image_transform: transform,
             ..Default::default()
         })
+    }
+
+    pub(crate) fn proxy_plain_external_image_if_needed(&self, raw_url: &str) -> String {
+        let u = raw_url.trim();
+        if u.is_empty()
+            || (!u.starts_with("http://") && !u.starts_with("https://"))
+            || u.starts_with("http://127.0.0.1:")
+            || u.starts_with("http://localhost:")
+        {
+            return u.to_string();
+        }
+        if !cover_pipeline_required(u) && !crate::net_proxy::should_proxy_external_media() {
+            return u.to_string();
+        }
+        self.proxy.register_image(ProxyTicket {
+            url: u.to_string(),
+            format: "image".into(),
+            ..Default::default()
+        })
+    }
+
+    pub(super) fn decorate_history_covers(
+        &self,
+        plugins: &[InstalledPlugin],
+        rows: &[crate::models::WatchProgress],
+    ) -> Vec<crate::models::WatchProgress> {
+        rows.iter()
+            .map(|r| {
+                let mut next = r.clone();
+                if !next.cover.is_empty() && !next.cover.starts_with("http://127.0.0.1:") {
+                    if let Some(pl) = plugins.iter().find(|p| p.id == next.plugin_id) {
+                        next.cover = self.proxy_image_if_needed(pl, &next.cover, None, None);
+                    } else {
+                        next.cover = self.proxy_plain_external_image_if_needed(&next.cover);
+                    }
+                }
+                next
+            })
+            .collect()
+    }
+
+    pub(super) fn decorate_favorite_covers(
+        &self,
+        plugins: &[InstalledPlugin],
+        rows: &[crate::models::FavoriteMedia],
+    ) -> Vec<crate::models::FavoriteMedia> {
+        rows.iter()
+            .map(|r| {
+                let mut next = r.clone();
+                if !next.cover.is_empty() && !next.cover.starts_with("http://127.0.0.1:") {
+                    if let Some(pl) = plugins.iter().find(|p| p.id == next.plugin_id) {
+                        next.cover = self.proxy_image_if_needed(pl, &next.cover, None, None);
+                    } else {
+                        next.cover = self.proxy_plain_external_image_if_needed(&next.cover);
+                    }
+                }
+                next
+            })
+            .collect()
     }
 
     pub(super) fn normalize_media_items(
@@ -180,10 +232,7 @@ impl CoreEngine {
         let prev = s.state.plugins.iter().find(|p| p.id == id).cloned();
         let prev_enabled = prev.as_ref().map(|p| p.enabled).unwrap_or(true);
         let prev_settings = prev.as_ref().map(|p| p.settings.clone()).unwrap_or_default();
-        let prev_extra_domains = prev
-            .as_ref()
-            .map(|p| p.extra_domains.clone())
-            .unwrap_or_default();
+        let prev_extra_domains = prev.as_ref().map(|p| p.extra_domains.clone()).unwrap_or_default();
         let prev_origin = prev.as_ref().and_then(|p| p.origin_url.clone());
         s.write_plugin_files(&id, text, &archive.files)
             .map_err(|e| ("E_IO".into(), e))?;
@@ -205,22 +254,28 @@ impl CoreEngine {
         self.push_log(
             &id,
             "OK",
-            &format!("安装插件 {} v{}", installed.manifest.name, installed.manifest.version),
+            &format!(
+                "安装插件 {} v{}",
+                installed.manifest.name, installed.manifest.version
+            ),
         );
         Ok(json!({ "installed": [installed] }))
     }
 
     pub(super) async fn install_from_url(&self, url_str: &str) -> Result<Value, (String, String)> {
-        let parsed = Url::parse(url_str)
-            .map_err(|_| ("E_PARSE".into(), "请输入有效的 HTTP/HTTPS 链接".into()))?;
-        if is_blocked_private_host(parsed.host_str().unwrap_or("")) {
+        let parsed =
+            Url::parse(url_str).map_err(|_| ("E_PARSE".into(), "请输入有效的 HTTP/HTTPS 链接".into()))?;
+        let allow_insecure = self.store.read().state.settings.allow_insecure_plugin_urls;
+        if !allow_insecure && is_blocked_private_host(parsed.host_str().unwrap_or("")) {
             return Err(("E_PERMISSION".into(), "禁止从本机或内网地址导入插件".into()));
         }
-        let client = reqwest::Client::builder()
-            .connect_timeout(std::time::Duration::from_secs(10))
-            .timeout(std::time::Duration::from_secs(25))
-            .build()
-            .map_err(|e| ("E_INTERNAL".into(), e.to_string()))?;
+        let client = crate::net_proxy::apply_proxy_policy(
+            reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .timeout(std::time::Duration::from_secs(25)),
+        )
+        .build()
+        .map_err(|e| ("E_INTERNAL".into(), e.to_string()))?;
         let text = client
             .get(parsed.clone())
             .send()
@@ -291,23 +346,29 @@ impl CoreEngine {
             let mut cms_added = 0usize;
             if let Some(cms_arr) = val.get("cms").and_then(|v| v.as_array()) {
                 let mut s = self.store.write();
+                let allow_insecure = s.state.settings.allow_insecure_plugin_urls;
                 for c in cms_arr {
                     let api = normalize_maccms_api(&str_field(c.get("api")));
                     let Ok(u) = Url::parse(&api) else { continue };
-                    if is_blocked_private_host(u.host_str().unwrap_or("")) {
+                    if !allow_insecure && is_blocked_private_host(u.host_str().unwrap_or("")) {
                         continue;
                     }
-                    if s.state.maccms_sites.iter().any(|x| x.api == api) {
+                    let raw_key = str_field(c.get("key"));
+                    let key = if raw_key.is_empty() {
+                        cms_site_key(&api)
+                    } else {
+                        raw_key
+                    };
+                    if s.state
+                        .maccms_sites
+                        .iter()
+                        .any(|x| x.key == key || normalize_maccms_api(&x.api) == api)
+                    {
                         continue;
                     }
                     let name = str_field(c.get("name"));
-                    let key = str_field(c.get("key"));
                     s.state.maccms_sites.push(MacCmsSite {
-                        key: if key.is_empty() {
-                            format!("cms_{}", uuid::Uuid::new_v4().simple())
-                        } else {
-                            key
-                        },
+                        key,
                         name: if name.is_empty() {
                             u.host_str().unwrap_or("采集站").to_string()
                         } else {
@@ -338,7 +399,6 @@ impl CoreEngine {
         }
         Err(("E_PARSE".into(), "无法识别的插件或订阅格式".into()))
     }
-
 
     pub(crate) fn load_plugin_bundle(
         &self,

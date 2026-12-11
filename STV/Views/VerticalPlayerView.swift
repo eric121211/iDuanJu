@@ -276,7 +276,7 @@ struct PlayerScreen: View {
                             .frame(width: full.width, height: full.height)
                     }
                     let previewDanmaku = panel == .danmaku
-                    if danmakuAvailable, !inPiP, !speedMode,
+                    if danmakuAvailable, !inPiP,
                        (previewDanmaku || (danmaku.enabled && co.current != nil && co.readyIndex == co.current)) {
                         danmakuLayer(co.current ?? 0, full: full, ins: ins, previewActive: previewDanmaku)
                     }
@@ -467,6 +467,7 @@ struct PlayerScreen: View {
                 owner: statusBarOwner,
                 hidden: landscape || !controlsVisible || panel == .danmaku,
                 style: .lightContent,
+                homeIndicatorAutoHidden: true,
                 animated: false
             )
         }
@@ -479,6 +480,7 @@ struct PlayerScreen: View {
                 owner: statusBarOwner,
                 hidden: landscape || !controlsVisible || panel == .danmaku,
                 style: .lightContent,
+                homeIndicatorAutoHidden: true,
                 animated: false
             )
             UIApplication.shared.isIdleTimerDisabled = keepScreenAwake
@@ -491,6 +493,7 @@ struct PlayerScreen: View {
                 owner: statusBarOwner,
                 hidden: hideBar,
                 style: .lightContent,
+                homeIndicatorAutoHidden: true,
                 animated: true
             )
         }
@@ -516,6 +519,13 @@ struct PlayerScreen: View {
         .compatOnChange(of: co.current) { new in
             cancelHorizontalSeek()
             scrubbing = false
+            // Auto-advance can recycle the page that owns the long-press recognizer before `.ended` fires.
+            if speedMode {
+                speedMode = false
+                pendingLock = false
+                pendingCancel = false
+                co.restoreLockedOrNormal()
+            }
             if let new, co.channelList, co.episodes.indices.contains(new) {
                 LiveHooks.remember(co.episodes[new], in: series)
                 showOSD("\(new + 1)  \(co.episodes[new].title)")

@@ -38,10 +38,17 @@ class AppUpdater(private val ctx: Context) {
     var phase by mutableStateOf<Phase>(Phase.Idle)
     var checking by mutableStateOf(false)
         private set
+    var autoCheckEnabled by mutableStateOf(sp.getBoolean(KEY_AUTO_CHECK, true))
+        private set
     var mirrorPrefix by mutableStateOf(
         runCatching { AppRelease.normalizeMirrorPrefix(sp.getString(KEY_MIRROR, "").orEmpty()).orEmpty() }.getOrDefault(""),
     )
         private set
+
+    fun updateAutoCheckEnabled(enabled: Boolean) {
+        autoCheckEnabled = enabled
+        sp.edit().putBoolean(KEY_AUTO_CHECK, enabled).apply()
+    }
 
     val mirrorLabel: String
         get() = mirrorPrefix.takeIf { it.isNotEmpty() }?.let { AppRelease.mirrorHost(it).ifEmpty { "已配置" } } ?: "直连 GitHub"
@@ -61,10 +68,10 @@ class AppUpdater(private val ctx: Context) {
         AppRelease.parseVersion(name) ?: emptyList()
     }
 
-    /** Launch check: at most every [AUTO_INTERVAL_MS], skips an ignored version, never reports errors. */
+    /** Launch check: respects [autoCheckEnabled], throttled to [AUTO_INTERVAL_MS], skips ignored tag, silent on failure. */
     suspend fun autoCheck() {
         val now = System.currentTimeMillis()
-        if (now - sp.getLong(KEY_LAST, 0) < AUTO_INTERVAL_MS) return
+        if (!AppRelease.shouldAutoCheck(autoCheckEnabled, sp.getLong(KEY_LAST, 0), now, AUTO_INTERVAL_MS)) return
         val r = runCatching { fetchNewer() }.getOrNull() ?: return
         sp.edit().putLong(KEY_LAST, now).apply()
         if (r.tag != sp.getString(KEY_IGNORED, null)) present(r)
@@ -87,13 +94,17 @@ class AppUpdater(private val ctx: Context) {
     fun ignore(r: AppRelease) { sp.edit().putString(KEY_IGNORED, r.tag).apply(); dismiss() }
     fun dismiss() { offer = null; if (phase !is Phase.Downloading) phase = Phase.Idle }
 
+    fun selectRelease(r: AppRelease) {
+        present(r)
+    }
+
     private fun present(r: AppRelease) {
         offer = r
         val f = apkFile(r)
         phase = if (f.isFile && f.length() == r.apkSize) Phase.Ready(f) else Phase.Idle
     }
 
-    private suspend fun fetchNewer(): AppRelease? = withContext(Dispatchers.IO) {
+    private suspend fun fetchReleasesJson(): String = withContext(Dispatchers.IO) {
         val mirror = mirrorPrefix
         val urls = buildList {
             if (mirror.isNotEmpty()) add(AppRelease.applyMirror(AppRelease.API, mirror))
@@ -109,14 +120,19 @@ class AppUpdater(private val ctx: Context) {
                 return@withContext http.newCall(req).execute().use { resp ->
                     if (resp.code == 403 || resp.code == 429) error("GitHub 请求过于频繁，请稍后再试")
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                    AppRelease.newestAndroid(resp.body!!.string())
-                }?.takeIf { AppRelease.compare(it.version, currentVersion) > 0 }
+                    resp.body!!.string()
+                }
             } catch (e: Exception) {
                 lastError = e
             }
         }
         throw lastError ?: IllegalStateException("无法连接更新服务器")
     }
+
+    suspend fun fetchReleaseList(): List<AppRelease> = AppRelease.allAndroid(fetchReleasesJson())
+
+    private suspend fun fetchNewer(): AppRelease? =
+        AppRelease.newestAndroid(fetchReleasesJson())?.takeIf { AppRelease.compare(it.version, currentVersion) > 0 }
 
     private fun apkFile(r: AppRelease) = File(dir, "iDuanJu-${r.versionName}-android.apk")
 
@@ -198,6 +214,7 @@ class AppUpdater(private val ctx: Context) {
         private const val KEY_LAST = "update.lastCheck"
         private const val KEY_IGNORED = "update.ignoredTag"
         private const val KEY_MIRROR = "update.mirrorPrefix"
+        private const val KEY_AUTO_CHECK = "update.autoCheck"
         const val AUTO_INTERVAL_MS = 6 * 60 * 60 * 1000L
     }
 }

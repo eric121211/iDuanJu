@@ -7,6 +7,7 @@ pub mod library;
 pub mod maccms_tvbox;
 pub mod models;
 pub mod music_runtime;
+pub mod net_proxy;
 pub mod novel;
 pub mod plugin_runtime;
 pub mod proxy;
@@ -14,6 +15,7 @@ pub mod security;
 pub mod settings_patch;
 pub mod state;
 pub mod sync;
+pub mod updater;
 
 use crate::models::RpcResponse;
 use crate::state::CoreEngine;
