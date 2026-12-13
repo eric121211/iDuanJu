@@ -126,6 +126,9 @@ struct RootTabView: View {
                     .background(rootBg.ignoresSafeArea())
                     .tint(STVTheme.accent)
                     .overlay(alignment: .bottom) {
+                        // Center the dock against the physical width on asymmetric-cutout displays.
+                        let fullBottomWidth = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
+                        let bottomCenterShift = (geo.safeAreaInsets.trailing - geo.safeAreaInsets.leading) * 0.5
                         ZStack(alignment: .bottom) {
                             // Keep GlassTabBar stably mounted on compact widths instead of tearing down /
                             // re-inserting LiquidGlassGroup mid-swipe-back, which can leave the bar invisible on iOS 18/26.
@@ -141,18 +144,22 @@ struct RootTabView: View {
                             }
                             if !metrics.useRail && novelAudio.shouldShowGlobalMiniBar && !playerExpanded {
                                 NovelAudioMiniPlayerBar()
-                                    .padding(.horizontal, 14)
+                                    .frame(maxWidth: 440)
+                                    .padding(.horizontal, 16)
                                     .padding(.bottom, showBottomBar ? 64 : 10)
                                     .transition(DS.transition(.move(edge: .bottom).combined(with: .opacity), reduce: reduceMotion))
                                     .animation(DS.motion(DS.select, reduce: reduceMotion), value: showBottomBar)
                             } else if !metrics.useRail && musicPlayer.shouldShowGlobalMiniBar && !playerExpanded {
                                 MusicMiniPlayerBar(playerNS: musicPlayerNS)
-                                    .padding(.horizontal, 14)
+                                    .frame(maxWidth: 440)
+                                    .padding(.horizontal, 16)
                                     .padding(.bottom, showBottomBar ? 64 : 10)
                                     .transition(DS.transition(.move(edge: .bottom).combined(with: .opacity), reduce: reduceMotion))
                                     .animation(DS.motion(DS.select, reduce: reduceMotion), value: showBottomBar)
                             }
                         }
+                        .frame(width: fullBottomWidth)
+                        .offset(x: bottomCenterShift)
                         .animation(DS.motion(DS.select, reduce: reduceMotion), value: musicPlayer.shouldShowGlobalMiniBar)
                         .animation(DS.motion(DS.select, reduce: reduceMotion), value: novelAudio.shouldShowGlobalMiniBar)
                     }

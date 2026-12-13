@@ -166,16 +166,34 @@ enum PluginMedia {
             return try PluginCrypto.aes(encrypt: false, mode: t["mode"] as? String ?? "cbc", key: key, iv: iv, data: input,
                                         padding: (t["padding"] as? String ?? "pkcs7") != "none")
         case "xor":
-            let key = Array((t["key"] as? String ?? "").utf8)
+            let enc = t["keyEncoding"] as? String ?? "utf8"
+            let key = Array(try PluginCrypto.decode(t["key"] as? String ?? "", enc))
             guard !key.isEmpty else { return data }
             let cap = (t["maxBytes"] as? NSNumber)?.intValue ?? data.count
             var b = [UInt8](data)
             let n = min(max(0, cap), b.count)
             for i in 0..<n { b[i] ^= key[i % key.count] }
-            return Data(b)
+            let out = Data(b)
+            if (t["dataUrl"] as? Bool) == true || out.starts(with: Data("data:image/".utf8)) {
+                return try decodeDataURLImage(out)
+            }
+            return out
         default:
             return data
         }
+    }
+
+    private static func decodeDataURLImage(_ data: Data) throws -> Data {
+        let head = String(decoding: data.prefix(64), as: UTF8.self)
+        guard let marker = head.range(of: ";base64,", options: .caseInsensitive) else {
+            throw ProviderError.invalid("图片 data URL 格式无效")
+        }
+        let offset = head.utf8.distance(from: head.startIndex, to: marker.upperBound)
+        let b64 = String(decoding: data.dropFirst(offset), as: UTF8.self)
+        guard let img = Data(base64Encoded: b64, options: .ignoreUnknownCharacters), !img.isEmpty else {
+            throw ProviderError.invalid("图片 data URL Base64 无效")
+        }
+        return img
     }
 }
 
@@ -800,11 +818,17 @@ struct JSVideoProvider: SiteProvider {
             let u = PluginOut.url(st["url"])
             // Session-authorized playback URLs: allow any public HTTPS-443 CDN host returned by play()
             // while enforcing strict scheme/port/credential/non-IP/public-DNS SSRF guards.
-            guard let url = URL(string: u), let host = url.host, url.scheme == "https", url.user == nil, url.password == nil, (url.port == nil || url.port == 443), !NetGuard.isIPLiteral(host) else {
+            guard let url = URL(string: u), let host = url.host, url.scheme == "https", url.user == nil, url.password == nil, (url.port == nil || url.port == 443) else {
                 PluginLog.add(pluginID, "✕ 丢弃非公网 HTTPS 的流地址 \(URL(string: u)?.host ?? u.prefix(40).description)")
                 continue
             }
-            let blocked = await Task.detached { NetGuard.resolvesToBlocked(host) }.value
+            let cleanHost = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+            let blocked: Bool
+            if NetGuard.isIPLiteral(host) {
+                blocked = NetGuard.isBlockedIP(cleanHost)
+            } else {
+                blocked = await Task.detached { NetGuard.resolvesToBlocked(host) }.value
+            }
             if blocked { PluginLog.add(pluginID,"✕ 丢弃解析到内网的媒体地址");continue }
             let fmt = (st["format"] as? String) ?? (u.contains(".m3u8") ? "hls" : "mp4")
             var key = PluginOut.s(st["key"], max: 64)
@@ -1407,12 +1431,8 @@ struct JSMusicProvider: Sendable {
         }
     }
 
-    func playlists(limit: Int = 12) async -> (playlists: [MusicPlaylist], personalized: Bool) {
-        guard PluginRuntime.supportsCapability(pluginID, "playlists") else { return ([], false) }
-        guard let o = try? await PluginRuntime.call(pluginID, "playlists", ["limit": limit], timeout: 20) as? [String: Any] else { return ([], false) }
-        let personalized = (o["personalized"] as? Bool) ?? false
-        let arr = (o["items"] as? [[String: Any]]) ?? []
-        let list = arr.prefix(limit).compactMap { item -> MusicPlaylist? in
+    private func parsePlaylistItems(_ arr: [[String: Any]], limit: Int) -> [MusicPlaylist] {
+        arr.prefix(limit).compactMap { item -> MusicPlaylist? in
             let rid = PluginOut.s(item["id"], max: 120)
             let name = PluginOut.s(item["name"], max: 160)
             guard !rid.isEmpty, !name.isEmpty else { return nil }
@@ -1434,7 +1454,27 @@ struct JSMusicProvider: Sendable {
                 pluginId: pluginID
             )
         }
-        return (list, personalized)
+    }
+
+    func playlists(limit: Int = 12) async -> (playlists: [MusicPlaylist], personalized: Bool) {
+        guard PluginRuntime.supportsCapability(pluginID, "playlists") else { return ([], false) }
+        guard let o = try? await PluginRuntime.call(pluginID, "playlists", ["limit": limit], timeout: 20) as? [String: Any] else { return ([], false) }
+        let personalized = (o["personalized"] as? Bool) ?? false
+        let arr = (o["items"] as? [[String: Any]]) ?? []
+        return (parsePlaylistItems(arr, limit: limit), personalized)
+    }
+
+    func searchPlaylists(_ keyword: String, page: Int = 1, limit: Int = 16) async -> [MusicPlaylist] {
+        let q = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, PluginRuntime.supportsCapability(pluginID, "searchPlaylists") else { return [] }
+        guard let raw = try? await PluginRuntime.call(
+            pluginID,
+            "searchPlaylists",
+            ["keyword": q, "page": page, "limit": limit],
+            timeout: 18
+        ) else { return [] }
+        let arr = (raw as? [String: Any])?["items"] as? [[String: Any]] ?? (raw as? [[String: Any]]) ?? []
+        return parsePlaylistItems(arr, limit: limit)
     }
 
     func playlistDetail(id: String) async -> [MusicTrack] {

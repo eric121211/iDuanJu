@@ -48,7 +48,6 @@ struct SourcesView: View {
                         DSToggleRow("底部导航显示「小说」", isOn: Binding(get: { gate.showNovelTab }, set: { gate.setShowNovelTab($0) }), icon: "text.book.closed", subtitle: "在底部导航栏（平板侧栏）显示独立小说入口，与音乐平级")
                         DSToggleRow("底部导航显示「音乐」", isOn: Binding(get: { gate.showMusicTab }, set: { gate.setShowMusicTab($0) }), icon: "music.note", subtitle: "在底部导航栏（平板侧栏）显示独立音乐入口")
                         DSToggleRow("底部导航显示「TVBox」", isOn: Binding(get: { gate.showTVBoxTab }, set: { gate.setShowTVBoxTab($0) }), icon: "tv", subtitle: "默认关闭；开启后在底部导航栏（平板侧栏）显示 TVBox 入口")
-                        DSToggleRow("底部导航显示「赛事」", isOn: Binding(get: { gate.showFootballLiveTab }, set: { gate.setShowFootballLiveTab($0) }), icon: "sportscourt", subtitle: "在底部导航栏（平板侧栏）显示独立赛事直播入口")
                         DSToggleRow("启用苹果 CMS 采集站", isOn: Binding(get: { gate.enableCMS }, set: { gate.setEnableCMS($0) }), icon: "server.rack", subtitle: "默认关闭；开启后可在「插件」中管理采集站并在首页与搜索中显示")
                     }
                     DSSection(gate.enableCMS ? "插件与采集站" : "插件", separatorInset: 58) {
@@ -176,13 +175,34 @@ struct SourcesView: View {
             }
             .dsRow(vertical: 14)
             VStack(alignment: .leading, spacing: 12) {
-                DSRowLabel(title: "弹幕滚动速度", icon: "hare", subtitle: "调整弹幕横穿画面的默认流速")
-                SegmentedTabs(
-                    items: Array(DanmakuSettings.Speed.allCases),
-                    selection: $danmaku.speed,
-                    label: { $0.label },
-                    idPrefix: "settings.dm.speed"
-                )
+                DSRowLabel(title: "弹幕滚动速度", icon: "hare", subtitle: "调整弹幕横穿画面的默认流速", value: "\(danmaku.speed.label) · \(danmaku.speed.durationLabel)")
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 6)], spacing: 6) {
+                    ForEach(DanmakuSettings.Speed.allCases) { item in
+                        let on = danmaku.speed == item
+                        Button {
+                            if !on {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                danmaku.speed = item
+                            }
+                        } label: {
+                            Text(item.label)
+                                .font(.system(size: 12.5, weight: on ? .semibold : .regular))
+                                .foregroundStyle(on ? STVTheme.accent : STVTheme.text)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 34)
+                                .background(
+                                    on ? STVTheme.accent.opacity(0.16) : STVTheme.elevated,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(on ? STVTheme.accent.opacity(0.55) : STVTheme.text.opacity(0.10), lineWidth: 0.8)
+                                )
+                        }
+                        .buttonStyle(PressScale())
+                        .accessibilityIdentifier("settings.dm.speed.\(item.id)")
+                    }
+                }
             }
             .dsRow(vertical: 14)
             VStack(alignment: .leading, spacing: 8) {
@@ -191,10 +211,38 @@ struct SourcesView: View {
                     .tint(STVTheme.accent)
             }
             .dsRow(vertical: 12)
-            VStack(alignment: .leading, spacing: 8) {
-                DSRowLabel(title: "弹幕字号缩放", icon: "textformat.size", value: "\(Int(danmaku.fontPoints.rounded())) pt")
-                Slider(value: $danmaku.fontScale, in: 0.65...1.40, step: 0.05)
+            VStack(alignment: .leading, spacing: 10) {
+                DSRowLabel(
+                    title: "弹幕字号缩放",
+                    icon: "textformat.size",
+                    value: "\(Int((danmaku.fontScale * 100).rounded()))% · \(Int(danmaku.fontPoints.rounded())) pt"
+                )
+                Slider(value: $danmaku.fontScale, in: DanmakuSettings.minFontScale...DanmakuSettings.maxFontScale, step: 0.05)
                     .tint(STVTheme.accent)
+                HStack(spacing: 6) {
+                    ForEach(DanmakuSettings.fontScalePresets, id: \.label) { preset in
+                        let on = abs(danmaku.fontScale - preset.scale) < 0.05
+                        Button {
+                            UISelectionFeedbackGenerator().selectionChanged()
+                            danmaku.fontScale = preset.scale
+                        } label: {
+                            Text(preset.label)
+                                .font(.system(size: 12, weight: on ? .semibold : .regular))
+                                .foregroundStyle(on ? STVTheme.accent : STVTheme.text)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 30)
+                                .background(
+                                    on ? STVTheme.accent.opacity(0.16) : STVTheme.elevated,
+                                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .strokeBorder(on ? STVTheme.accent.opacity(0.55) : STVTheme.text.opacity(0.10), lineWidth: 0.8)
+                                )
+                        }
+                        .buttonStyle(PressScale())
+                    }
+                }
             }
             .dsRow(vertical: 12)
             DSToggleRow("智能防挡字幕", isOn: $danmaku.avoidSubtitle, icon: "captions.bubble", subtitle: "自动避开底部字幕显示区")
