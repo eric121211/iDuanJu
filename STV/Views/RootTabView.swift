@@ -144,13 +144,15 @@ struct RootTabView: View {
                             }
                             if !metrics.useRail && novelAudio.shouldShowGlobalMiniBar && !playerExpanded {
                                 NovelAudioMiniPlayerBar()
-                                    .padding(.horizontal, 14)
+                                    .frame(maxWidth: 440)
+                                    .padding(.horizontal, 16)
                                     .padding(.bottom, showBottomBar ? 64 : 10)
                                     .transition(DS.transition(.move(edge: .bottom).combined(with: .opacity), reduce: reduceMotion))
                                     .animation(DS.motion(DS.select, reduce: reduceMotion), value: showBottomBar)
                             } else if !metrics.useRail && musicPlayer.shouldShowGlobalMiniBar && !playerExpanded {
                                 MusicMiniPlayerBar(playerNS: musicPlayerNS)
-                                    .padding(.horizontal, 14)
+                                    .frame(maxWidth: 440)
+                                    .padding(.horizontal, 16)
                                     .padding(.bottom, showBottomBar ? 64 : 10)
                                     .transition(DS.transition(.move(edge: .bottom).combined(with: .opacity), reduce: reduceMotion))
                                     .animation(DS.motion(DS.select, reduce: reduceMotion), value: showBottomBar)
