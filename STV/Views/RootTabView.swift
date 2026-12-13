@@ -126,6 +126,9 @@ struct RootTabView: View {
                     .background(rootBg.ignoresSafeArea())
                     .tint(STVTheme.accent)
                     .overlay(alignment: .bottom) {
+                        // Center the dock against the physical width on asymmetric-cutout displays.
+                        let fullBottomWidth = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
+                        let bottomCenterShift = (geo.safeAreaInsets.trailing - geo.safeAreaInsets.leading) * 0.5
                         ZStack(alignment: .bottom) {
                             // Keep GlassTabBar stably mounted on compact widths instead of tearing down /
                             // re-inserting LiquidGlassGroup mid-swipe-back, which can leave the bar invisible on iOS 18/26.
@@ -153,6 +156,8 @@ struct RootTabView: View {
                                     .animation(DS.motion(DS.select, reduce: reduceMotion), value: showBottomBar)
                             }
                         }
+                        .frame(width: fullBottomWidth)
+                        .offset(x: bottomCenterShift)
                         .animation(DS.motion(DS.select, reduce: reduceMotion), value: musicPlayer.shouldShowGlobalMiniBar)
                         .animation(DS.motion(DS.select, reduce: reduceMotion), value: novelAudio.shouldShowGlobalMiniBar)
                     }
