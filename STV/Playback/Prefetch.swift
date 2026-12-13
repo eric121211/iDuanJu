@@ -12,7 +12,8 @@ enum BufferSettings {
         get { UserDefaults.standard.object(forKey: key) as? Int ?? 128 }
         set { UserDefaults.standard.set(newValue, forKey: key) }
     }
-    static func budget(for source: DramaSource) -> Int { source.isLongVideo ? megabytes * 1_048_576 : 0 }
+    /// 直播源不使用点播预缓冲：分片窗口滚动、地址短期有效，缓存命中会把同一小段反复喂给播放器。
+    static func budget(for source: DramaSource) -> Int { source.isLongVideo && !source.isLiveChannel ? megabytes * 1_048_576 : 0 }
     static func label(_ mb: Int) -> String { mb == 0 ? "关" : "\(mb)MB" }
     /// Total on-disk cap across streams (LRU), and the free-space floor below which we stop and purge.
     static let cacheCap: Int64 = 2 * 1_073_741_824

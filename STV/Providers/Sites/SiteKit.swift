@@ -11,6 +11,12 @@ extension DramaSource {
         if let p = pluginID, PluginStore.snapshot(p)?.manifest.type == .shortdrama { return false }
         return self != .hongguo && self != .huangguo
     }
+    /// 直播源（赛事直播插件 / TVBox 直播列表）：没有“集”的概念，地址与分片随直播窗口滚动，
+    /// 不能套用长视频的点播预缓冲/去广告改写。
+    var isLiveChannel: Bool {
+        if let p = pluginID, PluginStore.snapshot(p)?.manifest.type == .live { return true }
+        return tvboxLiveUID != nil
+    }
     /// Hidden until enabled in 片源管理 (and optionally behind Face ID).
     /// Telegram channel videos play in the long-video player but are not a 片源管理 site
     /// (adult channels are gated per channel by `SourceGate.showAdultChannels`).

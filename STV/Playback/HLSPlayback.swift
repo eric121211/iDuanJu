@@ -9,6 +9,8 @@ final class HLSPlayback: NSObject, AVAssetResourceLoaderDelegate {
 
     let headers: [String: String]
     let keyHex: String
+    /// 直播滚动窗口：playlist 不做去广告改写（删段会让 MEDIA-SEQUENCE 与分片错位）。
+    let live: Bool
     private let queue = DispatchQueue(label: "stv.hls.loader")
     private static let session: URLSession = {
         let c = URLSessionConfiguration.default
@@ -18,9 +20,10 @@ final class HLSPlayback: NSObject, AVAssetResourceLoaderDelegate {
     /// In-flight network tasks keyed by loading request (accessed exclusively on `queue`).
     private var inFlight: [ObjectIdentifier: URLSessionDataTask] = [:]
 
-    init(headers: [String: String], keyHex: String) {
+    init(headers: [String: String], keyHex: String, live: Bool = false) {
         self.headers = headers
         self.keyHex = keyHex
+        self.live = live
     }
 
     deinit {
@@ -70,7 +73,8 @@ final class HLSPlayback: NSObject, AVAssetResourceLoaderDelegate {
                     req.finishLoading(with: err ?? URLError(.badServerResponse))
                     return
                 }
-                let text = self.rewrite(HLSAdFilter.apply(String(decoding: data, as: UTF8.self), base: real), base: real)
+                let playlist = String(decoding: data, as: UTF8.self)
+                let text = self.rewrite(self.live ? playlist : HLSAdFilter.apply(playlist, base: real), base: real)
                 let body = Data(text.utf8)
                 req.contentInformationRequest?.contentType = "public.m3u-playlist"
                 req.contentInformationRequest?.contentLength = Int64(body.count)
