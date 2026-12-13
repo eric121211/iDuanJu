@@ -4682,6 +4682,8 @@ private struct FootballInlineLivePlayer: View {
     /// 亮度/音量手势调节（与系统播放器共用 PlayerAdjuster 组件）。
     @StateObject private var adjuster = PlayerAdjuster()
     @State private var controlsVisible = true
+    /// 首帧出现后保持加载层关闭，避免自动故障转移重置 readyIndex 时让连接提示闪烁。
+    @State private var didRenderFirstFrame = false
     @State private var controlsHideTask: Task<Void, Never>?
     @Environment(\.appNavigationPath) private var appNavigationPath
 
@@ -4750,9 +4752,12 @@ private struct FootballInlineLivePlayer: View {
             // 加载/错误状态层：resolve 与起播期间显示连接中；起播失败显示错误卡+重试
             // （重试走统一自愈：重解析→换画质→换线路）。加载层不拦截触摸。
             FootballPlayerStatusOverlay(
-                isLoading: coordinator.readyIndex == nil && coordinatorError == nil,
+                isLoading: !didRenderFirstFrame && coordinatorError == nil,
                 errorText: coordinatorError,
-                onRetry: coordinatorError == nil ? nil : { coordinator.retry(coordinator.current ?? 0) }
+                onRetry: coordinatorError == nil ? nil : {
+                    didRenderFirstFrame = false
+                    coordinator.retry(coordinator.current ?? 0)
+                }
             )
             VStack(spacing: 0) {
                 HStack(spacing: 7) {
@@ -4826,6 +4831,7 @@ private struct FootballInlineLivePlayer: View {
         .accessibilityIdentifier("football.inlinePlayer")
         .task {
             coordinator.start()
+            didRenderFirstFrame = coordinator.hasFirstFrame
             coordinator.detail = detail
             // Recreated views keep the retained live line and current episode; only a fresh
             // coordinator adopts the preferred line and starts at its first channel.
@@ -4858,6 +4864,13 @@ private struct FootballInlineLivePlayer: View {
             // 赛事播放期间跟随设备方向：竖持留在详情内嵌，横持由详情页把播放器铺满。
             OrientationGate.allowDeviceRotation()
             scheduleControlsHide()
+        }
+        .compatOnChange(of: coordinator.hasFirstFrame) { hasFrame in
+            if hasFrame { didRenderFirstFrame = true }
+        }
+        // 切换到另一条线路后，新的线路尚未显示首帧，应重新显示连接状态。
+        .compatOnChange(of: coordinator.lineIndex) { _ in
+            didRenderFirstFrame = false
         }
         .compatOnChange(of: coordinator.paused) { paused in
             if paused {
