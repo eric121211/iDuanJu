@@ -43,8 +43,6 @@ final class LocalHLSProxy: @unchecked Sendable {
         var chunk = BufferSettings.mp4Chunk
         /// TVBox: address policy of the playlist and of everything it names (see `LanPolicy`).
         var lan: Bool? = nil
-        /// 直播源：playlist 是滚动窗口，去广告删段会让 MEDIA-SEQUENCE 与分片错位，必须原样透传。
-        var live: Bool = false
         /// Insertion order for bounded FIFO eviction (never wipes active routes wholesale).
         var seq: UInt64 = 0
     }
@@ -106,13 +104,11 @@ final class LocalHLSProxy: @unchecked Sendable {
 
     /// Proxy URL for an upstream m3u8 (nil if the listener can't start).
     /// When `hlsKey` (16-byte AES-128 key) is supplied, `#EXT-X-KEY` URIs are rewritten to `/<token>/k.key`.
-    /// `live`: the upstream is a rolling live window; playlists pass through without VOD ad rewriting.
-    func playlistURL(_ upstream: String, headers: [String: String], strip: Bool = true, budget: Int = 0, hlsKey: Data? = nil, lan: Bool? = nil, inlineManifest: String? = nil, live: Bool = false) -> String? {
+    func playlistURL(_ upstream: String, headers: [String: String], strip: Bool = true, budget: Int = 0, hlsKey: Data? = nil, lan: Bool? = nil, inlineManifest: String? = nil) -> String? {
         guard let u = register(upstream, headers: headers, strip: strip, budget: budget, kind: "p.m3u8", lan: lan) else { return nil }
         if let token = Self.token(of: u) {
             lock.lock()
             if let hlsKey, hlsKey.count == 16 { routes[token]?.hlsKey = hlsKey }
-            if live { routes[token]?.live = true }
             if let inlineManifest, !inlineManifest.isEmpty {
                 routes[token]?.inlineManifest = inlineManifest
                 routes[token]?.rootUpstream = upstream
@@ -554,8 +550,7 @@ final class LocalHLSProxy: @unchecked Sendable {
                 return reply(c, 502, "text/plain", Data("upstream did not return a valid HLS playlist".utf8), head: isHead)
             }
             do {
-                // 直播窗口原样透传：去广告会删段并保留旧 MEDIA-SEQUENCE，导致播放器重复取同一窗口。
-                let original = rt.live ? inline : HLSAdFilter.apply(inline, base: url)
+                let original = HLSAdFilter.apply(inline, base: url)
                 if let pf = rt.prefetcher, let units = HLSMedia.parse(original, base: url), units.allSatisfy({ $0.range == nil }), await permitted(units, lan) {
                     pf.setUnits(units)
                 }
@@ -629,7 +624,7 @@ final class LocalHLSProxy: @unchecked Sendable {
                 guard Self.isValidPlaylist(rawPlaylist) else {
                     return reply(c, 502, "text/plain", Data("upstream did not return a valid HLS playlist".utf8), head: isHead)
                 }
-                let original = (rt.guardedNet != nil || rt.live) ? rawPlaylist : HLSAdFilter.apply(rawPlaylist, base: final)
+                let original = rt.guardedNet != nil ? rawPlaylist : HLSAdFilter.apply(rawPlaylist, base: final)
                 let text = try rewrite(original, base: final, token: segs[0], activePort: activePort, guarded: rt.guardedNet != nil, hasStaticKey: rt.hlsKey != nil)
                 reply(c, 200, "application/vnd.apple.mpegurl", Data(text.utf8), head: isHead)
                 let keyURL = (rt.guardedNet == nil && rt.hlsKey == nil) ? Self.firstKeyURL(in: original, base: final) : nil

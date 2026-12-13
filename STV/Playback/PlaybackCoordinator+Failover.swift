@@ -179,9 +179,7 @@ extension PlaybackCoordinator {
                 #endif
                 guard activation == token else { return }
                 // a line of a dynamic source has its time for probing and opening as well
-                // 直播从 playlist/首个分片开始拉流本就更慢：等 load 返回、真正开始起播后再计时，
-                // 否则正在连接的正常慢启动会被判成卡死并触发多余的内核切换。
-                if series.source.isDynamic, !isLive { armWatchdog(i, src: src, token: token) }
+                if series.source.isDynamic { armWatchdog(i, src: src, token: token) }
                 let container = await self.container(of: src, stream: chosen[i])
                 guard activation == token else { return }
                 openedSource = src
@@ -280,7 +278,7 @@ extension PlaybackCoordinator {
                 refreshPiP()
                 if wantsPlayback, !interrupted { play() }
                 waitingForMedia = wantsPlayback && !interrupted && !next.hasRenderedFrame
-                if !series.source.isDynamic || isLive { armWatchdog(i, src: src, token: token) }
+                if !series.source.isDynamic { armWatchdog(i, src: src, token: token) }
                 if pipActive, engine.pipIdentity == pipIdentity { continuePiP = false }
                 scheduleShortDramaPrefetch(after: i, token: token)
                 if Catalog.effectiveSource(for: series.source) == .hongguo {
@@ -319,9 +317,8 @@ extension PlaybackCoordinator {
         }
     }
 
-    /// Seconds to the first frame. Live streams go through the plugin resolve + loopback playlist/segment fetch
-    /// before the core can render, so 6 s fired during a normal slow start and forced unnecessary failover.
-    var patience: Double { isLive ? 15 : (series.source.isLongVideo ? 15 : (series.source.isDynamic ? 8 : 15)) }
+    /// Seconds to the first frame. Short for dynamic short-drama/TVBox sources; long-video overseas CDNs get 15 s.
+    var patience: Double { isLive ? 6 : (series.source.isLongVideo ? 15 : (series.source.isDynamic ? 8 : 15)) }
 
     /// No frame after a while: move on instead of leaving a spinner. A user pause, an interruption or background time never
     /// counts as a stall.
@@ -744,7 +741,7 @@ extension PlaybackCoordinator {
                    let f = EpisodePlaybackLoader.cachedFile(vid: ep.vid, stream: s) {
                     return .file(f)
                 }
-                let budget = (bypass || isLive) ? 0 : BufferSettings.budget(for: series.source)
+                let budget = bypass ? 0 : BufferSettings.budget(for: series.source)
                 if budget > 0, let proxied = await self?.prebuffered(s, budget: budget, index: i) { return proxied }
                 if !bypass, s.kind == .hls || s.kind == .hlsAES {
                     // Route HLS (clear & AES-128) through the loopback HTTP proxy so AVPlayer plays a standard
@@ -753,7 +750,7 @@ extension PlaybackCoordinator {
                     if LocalHLSProxy.token(of: s.url) != nil, let u = URL(string: s.url) {
                         if LocalHLSProxy.shared.isLiveProxyURL(u) { return .direct(u) }
                         if let rawUpstream = LocalHLSProxy.upstreamURL(of: s.url),
-                           let rebound = LocalHLSProxy.shared.playlistURL(rawUpstream, headers: s.headers, strip: true, budget: 0, hlsKey: s.key.isEmpty ? nil : Bytes.fromHex(s.key).map { Data($0) }, inlineManifest: s.hlsManifest, live: isLive),
+                           let rebound = LocalHLSProxy.shared.playlistURL(rawUpstream, headers: s.headers, strip: true, budget: 0, hlsKey: s.key.isEmpty ? nil : Bytes.fromHex(s.key).map { Data($0) }, inlineManifest: s.hlsManifest),
                            let ru = URL(string: rebound) {
                             if let tok = LocalHLSProxy.token(of: rebound) {
                                 if let old = self?.prefetchTokens[i], old != tok { LocalHLSProxy.shared.release(old) }
@@ -763,7 +760,7 @@ extension PlaybackCoordinator {
                         }
                     }
                     let keyData = s.key.isEmpty ? nil : Bytes.fromHex(s.key).map { Data($0) }
-                    if let p = LocalHLSProxy.shared.playlistURL(s.url, headers: s.headers, strip: false, budget: 0, hlsKey: keyData, inlineManifest: s.hlsManifest, live: isLive),
+                    if let p = LocalHLSProxy.shared.playlistURL(s.url, headers: s.headers, strip: false, budget: 0, hlsKey: keyData, inlineManifest: s.hlsManifest),
                        let u = URL(string: p) {
                         if let tok = LocalHLSProxy.token(of: p) {
                             if let old = self?.prefetchTokens[i], old != tok { LocalHLSProxy.shared.release(old) }
@@ -772,7 +769,7 @@ extension PlaybackCoordinator {
                         return .direct(u)
                     }
                 }
-                return .stream(HLSPlayback(headers: s.headers, keyHex: s.key, live: isLive), s.url)
+                return .stream(HLSPlayback(headers: s.headers, keyHex: s.key), s.url)
             }
         }
         tasks[i] = task
@@ -796,8 +793,8 @@ extension PlaybackCoordinator {
         let keyData = s.key.isEmpty ? nil : Bytes.fromHex(s.key).map { Data($0) }
         switch s.kind {
         case _ where series.source.isTVBox: proxied = LocalHLSProxy.shared.playlistURL(s.url, headers: s.headers, strip: false, budget: budget, lan: s.lan)
-        case .hls: proxied = LocalHLSProxy.shared.playlistURL(s.url, headers: s.headers, strip: false, budget: budget, inlineManifest: s.hlsManifest, live: isLive)
-        case .hlsAES: proxied = LocalHLSProxy.shared.playlistURL(s.url, headers: s.headers, strip: false, budget: budget, hlsKey: keyData, inlineManifest: s.hlsManifest, live: isLive)
+        case .hls: proxied = LocalHLSProxy.shared.playlistURL(s.url, headers: s.headers, strip: false, budget: budget, inlineManifest: s.hlsManifest)
+        case .hlsAES: proxied = LocalHLSProxy.shared.playlistURL(s.url, headers: s.headers, strip: false, budget: budget, hlsKey: keyData, inlineManifest: s.hlsManifest)
         case .mp4Clear: proxied = LocalHLSProxy.shared.mp4URL(s.url, headers: s.headers, budget: budget)
         default: proxied = nil
         }

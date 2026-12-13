@@ -104,7 +104,6 @@ import UIKit
         // Only bypass buffering prediction when starting a network stream fresh at 0; local files and
         // `start > 0` resumes prime `readyToPlay` first so audio and video timebases start locked together.
         loadedStart = resumeStart
-        liveTimeBase = nil
         awaitingFirstPlay = !isLocalFile && resumeStart <= 0
         player.volume = 1.0
         item.nowPlayingInfo = [MPMediaItemPropertyTitle: title]
@@ -175,9 +174,6 @@ import UIKit
     /// AVPlayer predicts it can play through (that prediction is what makes slow CDNs sit on a spinner).
     private var awaitingFirstPlay = false
     private var loadedStart = 0.0
-    /// 直播 HLS 的 `currentTime` 是媒体时间轴（可能是几百/上千秒），不能用 `loadedStart=0` 当基线；
-    /// 首次进入 playing 时记录观测点，之后用它计算真正播放了多久。
-    private var liveTimeBase: Double?
     private var expectsVideo = true
     private var isHLSItem = false
 
@@ -244,7 +240,6 @@ import UIKit
         player.currentItem?.cancelPendingSeeks()
         player.pause()
         player.replaceCurrentItem(with: nil)
-        liveTimeBase = nil
     }
 
     var currentTime: Double { player.currentTime().seconds.isFinite ? player.currentTime().seconds : 0 }
@@ -269,18 +264,7 @@ import UIKit
     var droppedVideoTrack: Bool {
         guard expectsVideo, let item = player.currentItem, item.status == .readyToPlay else { return false }
         guard item.presentationSize.width <= 0, player.timeControlStatus == .playing else { return false }
-        let now = currentTime
-        guard now.isFinite else { return false }
-        // 直播的 currentTime 是媒体时间轴，直接减 loadedStart(0) 会让起播瞬间就“已播放很久”，
-        // 把还没合成好的视频轨误判成丢失并触发无谓换内核。
-        let base: Double
-        if prefersLowLatency {
-            if liveTimeBase == nil { liveTimeBase = now }
-            base = liveTimeBase ?? now
-        } else {
-            base = loadedStart
-        }
-        let elapsed = now - base
+        let elapsed = currentTime - loadedStart
         if elapsed > 0.65 { return true }
         if elapsed > 0.35, !item.tracks.isEmpty {
             let hasEnabledVideo = item.tracks.contains { $0.isEnabled && $0.assetTrack?.mediaType == .video }
