@@ -371,6 +371,7 @@ struct RootTabView: View {
             nativeTabRootContent(idx)
         }
         .environment(\.rootTabActive, active)
+        .toolbar((!paths[idx].isEmpty || !atRoot[idx]) ? .hidden : .automatic, for: .tabBar)
     }
 
     @available(iOS 26.0, *)
@@ -479,7 +480,7 @@ private struct Stack<V: View>: View {
             content
                 .environment(\.railLeadingInset, leadingRail)
                 .padding(.leading, leadingRail)
-                .toolbar(hideSystemTabBar ? .hidden : .visible, for: .tabBar)
+                .toolbar(hideSystemTabBar ? .hidden : .automatic, for: .tabBar)
                 .toolbarColorScheme(colorScheme, for: .navigationBar)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if reserveBottomBar {
