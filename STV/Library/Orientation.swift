@@ -276,7 +276,9 @@ final class StatusBarHostVC<Content: View>: UIViewController {
         if immediate {
             OrientationGate.refresh()
         } else {
-            DispatchQueue.main.async { OrientationGate.refresh() }
+            DispatchQueue.main.async {
+                OrientationGate.refresh()
+            }
         }
     }
 
@@ -300,29 +302,38 @@ final class StatusBarHostVC<Content: View>: UIViewController {
     }
 }
 
-/// Pure orientation rules shared by OrientationGate and tests.
+/// Pure orientation rules shared by `OrientationGate` and unit tests.
 enum OrientationPolicy {
+    /// Tablet-class canvas: iPad, or an unfolded foldable display (e.g. iPhone Duo inner screen `669×951` / `951×669`,
+    /// shorter side >= 600 pt). Folded iPhone Duo (`466×678`) and standard phones stay compact (`false`).
     static func isLargeCanvas(idiom: UIUserInterfaceIdiom, bounds: CGRect?) -> Bool {
         if idiom == .pad { return true }
         guard let b = bounds, b.width > 0, b.height > 0 else { return false }
         return min(b.width, b.height) >= 600
     }
 
-    static func supportedMask(idiom: UIUserInterfaceIdiom, bounds: CGRect?, phoneMask: UIInterfaceOrientationMask) -> UIInterfaceOrientationMask {
+    static func supportedMask(
+        idiom: UIUserInterfaceIdiom,
+        bounds: CGRect?,
+        phoneMask: UIInterfaceOrientationMask
+    ) -> UIInterfaceOrientationMask {
         if idiom == .pad { return .all }
         if isLargeCanvas(idiom: idiom, bounds: bounds) { return .allButUpsideDown }
         return phoneMask
     }
 }
 
-/// Portrait by default on compact iPhones; unlock rotation on iPad and unfolded foldables.
+/// Portrait by default on compact iPhones; unlock rotation on iPad, unfolded foldables (e.g. iPhone Duo),
+/// and while a landscape video player is on screen.
 final class OrientationGate: NSObject, UIApplicationDelegate {
     private static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     static var mask: UIInterfaceOrientationMask = UIDevice.current.userInterfaceIdiom == .pad ? .all : .portrait
     private static var pendingBounds: CGRect?
     private static var rotationGeneration = 0
 
-    static func setPendingBounds(_ bounds: CGRect?) { pendingBounds = bounds }
+    static func setPendingBounds(_ bounds: CGRect?) {
+        pendingBounds = bounds
+    }
 
     private static func activeWindowScene() -> UIWindowScene? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -344,11 +355,18 @@ final class OrientationGate: NSObject, UIApplicationDelegate {
     }
 
     static func isLargeCanvas(for window: UIWindow? = nil, fallbackBounds: CGRect? = nil) -> Bool {
-        OrientationPolicy.isLargeCanvas(idiom: UIDevice.current.userInterfaceIdiom, bounds: sceneBounds(for: window, fallback: fallbackBounds))
+        OrientationPolicy.isLargeCanvas(
+            idiom: UIDevice.current.userInterfaceIdiom,
+            bounds: sceneBounds(for: window, fallback: fallbackBounds)
+        )
     }
 
     static func resolvedMask(for window: UIWindow? = nil, fallbackBounds: CGRect? = nil) -> UIInterfaceOrientationMask {
-        OrientationPolicy.supportedMask(idiom: UIDevice.current.userInterfaceIdiom, bounds: sceneBounds(for: window, fallback: fallbackBounds), phoneMask: mask)
+        OrientationPolicy.supportedMask(
+            idiom: UIDevice.current.userInterfaceIdiom,
+            bounds: sceneBounds(for: window, fallback: fallbackBounds),
+            phoneMask: mask
+        )
     }
 
     static var currentMask: UIInterfaceOrientationMask { resolvedMask() }
@@ -375,6 +393,7 @@ final class OrientationGate: NSObject, UIApplicationDelegate {
         guard let scene = activeWindowScene() else { return }
         if isLargeCanvas() {
             let b = sceneBounds() ?? .zero
+            // Never twist an already-landscape unfolded foldable (e.g. iPhone Duo landscapeLeft) upside-down.
             if b.width < b.height {
                 scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape)) { _ in }
             }

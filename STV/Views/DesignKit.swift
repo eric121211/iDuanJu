@@ -174,15 +174,18 @@ private struct DSAmbient: ViewModifier {
     let visible: Bool
     @Environment(\.railLeadingInset) private var railInset
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.appVisualTheme) private var visualTheme
     func body(content: Content) -> some View {
         content
             .background(alignment: .top) {
-                AmbientGlow(cool: cool)
+                if visualTheme != .liquidGlass {
+                    AmbientGlow(cool: cool)
                     .opacity(visible ? 1 : 0)
                     .animation(DS.motion(.easeOut(duration: 0.25), reduce: reduceMotion), value: visible)
                     .padding(.leading, -railInset)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
+                }
             }
             .background {
                 STVTheme.bg
