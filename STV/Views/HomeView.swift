@@ -25,6 +25,7 @@ struct HomeView: View {
     /// so jumping across tabs or installing a new plugin never instantiates all intermediate pages on the main thread.
     @State private var visited: Set<HomeSource>
     @State private var scrolled: [HomeSource: Bool] = [:]
+    @State private var headerCollapse: CGFloat = 0
     @State private var headerSpan: VSpan?
     @State private var safeSpan: VSpan?
     @State private var showChannels = false
@@ -52,11 +53,6 @@ struct HomeView: View {
     private var pinned: Bool { scrolled[source] ?? false }
     private var sourceRevisionToken: String {
         "\(gate.revision)-\(pluginStore.revision)-\(cmsStore.revision)"
-    }
-    /// Changes whenever the active source's inner ranking/category changes.
-    private var activeSubKey: String {
-        guard let sub = subs[source] else { return "default" }
-        return String(describing: sub)
     }
 
     init() {
@@ -87,13 +83,29 @@ struct HomeView: View {
         let firstMediaSource = sources.first {
             switch $0 { case .hongguo, .huangguo, .ai, .site: return true; default: return false }
         }
+        let subTab = subs[s] ?? s.subs.first ?? .hongguo(.all)
+        let isActivePage = rootTabActive && s == source
         return HomePageSlot(
             source: s,
             mounted: shouldMount(s),
             isPrimary: s == firstMediaSource,
             tab: Binding(get: { subs[s] ?? s.subs.first ?? .hongguo(.all) }, set: { subs[s] = $0 })
         )
-        .environment(\.homeHeader, HomeHeader(active: true, pageVisible: rootTabActive && s == source, rest: rest, pagerTop: safeSpan?.top ?? 0, tabBar: bottomInset - indicator, onScrolled: { v in
+        .background {
+            if isActivePage {
+                HomeTabBarScrollBinder(
+                    bindToken: "\(s.key)|\(subTab.hashValue)|\(sourceRevisionToken)",
+                    headerTravel: max(headerSpan.map { $0.bottom - $0.top } ?? 108, 72),
+                    onHeaderCollapse: { next in
+                        if abs(next - headerCollapse) > 0.004 {
+                            headerCollapse = next
+                        }
+                    }
+                )
+                .allowsHitTesting(false)
+            }
+        }
+        .environment(\.homeHeader, HomeHeader(active: true, pageVisible: isActivePage, rest: rest, pagerTop: safeSpan?.top ?? 0, tabBar: bottomInset - indicator, onScrolled: { v in
             guard s == source else { return }
             if scrolled[s] != v { scrolled[s] = v }
         }))
@@ -150,13 +162,12 @@ struct HomeView: View {
             }
         } else {
             TabView(selection: $source) {
-                ForEach(sources) { s in
+                ForEach(sources, id: \.key) { s in
                     pageCell(s)
                         .tag(s)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .id(sources.map(\.key).joined(separator: "|"))
         }
     }
 
@@ -167,17 +178,25 @@ struct HomeView: View {
         .padding(.bottom, indicator)
         .ignoresSafeArea(.container, edges: .bottom)
         .background { SpanReader(span: $safeSpan).ignoresSafeArea(.keyboard) }
-        .overlay(alignment: .top) { header }
-        .dsAmbient(visible: !pinned)
-        .background {
-            HomeTabBarScrollBinder(
-                activeSourceKey: source.key,
-                activeTabKey: activeSubKey,
-                isActive: rootTabActive
-            )
-            .frame(width: 0, height: 0)
+        .overlay(alignment: .top) {
+            let headerTravel = max(headerSpan.map { $0.bottom - $0.top } ?? 108, 72)
+            let clampedCollapse = min(max(headerCollapse, 0), 1)
+            header
+                .offset(y: -headerTravel * clampedCollapse)
+                .opacity(Double(max(0, 1 - clampedCollapse * 1.15)))
+                .allowsHitTesting(clampedCollapse < 0.85)
+                .background { SpanReader(span: $headerSpan) }
+        }
+        .overlay(alignment: .top) {
+            GeometryReader { g in
+                STVTheme.bg
+                    .frame(height: g.safeAreaInsets.top)
+                    .ignoresSafeArea(edges: .top)
+            }
+            .frame(height: 0)
             .allowsHitTesting(false)
         }
+        .dsAmbient(visible: !pinned)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showChannels, onDismiss: { reorderingSources = false; draggingSourceRow = false }) { channelPanel }
         .sheet(item: $editingFolder) { f in
@@ -234,6 +253,12 @@ struct HomeView: View {
         .fullScreenCover(isPresented: $novelSearching) { NovelSearchView() }
         .sheet(isPresented: $showOnboarding, onDismiss: { onboardingDone = true }) { onboardingSheet }
         .compatOnChange(of: sourceRevisionToken) { _ in refreshSources() }
+        .compatOnChange(of: source) { next in
+            if !visited.contains(next) { visited.insert(next) }
+            if headerCollapse > 0 {
+                withAnimation(.easeOut(duration: 0.2)) { headerCollapse = 0 }
+            }
+        }
         .compatOnChange(of: scrollSourceKey) { nextKey in
             guard let nextKey, nextKey != source.key, let next = sources.first(where: { $0.key == nextKey }) else { return }
             if !visited.contains(next) { visited.insert(next) }
@@ -383,7 +408,6 @@ struct HomeView: View {
         .padding(.top, 8)
         .padding(.bottom, 8)
         .background { LiquidEdgeFade(visible: pinned) }
-        .background { SpanReader(span: $headerSpan) }
     }
 
     private var topChannelBar: some View {
@@ -393,9 +417,16 @@ struct HomeView: View {
             horizontalPadding: layout.pagePadding,
             isUnlocked: { gate.isFolderUnlocked($0) },
             onSelectSource: { s in
+                if !visited.contains(s) { visited.insert(s) }
                 if source != s {
                     DS.tick()
-                    source = s
+                    if #available(iOS 17.0, *) {
+                        source = s
+                    } else {
+                        withAnimation(DS.motion(DS.select, reduce: reduceMotion)) {
+                            source = s
+                        }
+                    }
                 }
             },
             onSelectFolder: { f, members in
@@ -406,6 +437,7 @@ struct HomeView: View {
                             refreshSources()
                             let targetKey = f.lastActiveKey
                             if let m = members.first(where: { $0.key == targetKey }) ?? members.first {
+                                if !visited.contains(m) { visited.insert(m) }
                                 source = m
                             }
                         }
@@ -418,7 +450,14 @@ struct HomeView: View {
                     let targetKey = f.lastActiveKey
                     if let m = members.first(where: { $0.key == targetKey }) ?? members.first {
                         gate.setFolderLastActive(f.id, sourceKey: m.key)
-                        source = m
+                        if !visited.contains(m) { visited.insert(m) }
+                        if #available(iOS 17.0, *) {
+                            source = m
+                        } else {
+                            withAnimation(DS.motion(DS.select, reduce: reduceMotion)) {
+                                source = m
+                            }
+                        }
                     }
                 }
             },
@@ -1486,173 +1525,296 @@ struct HomeView: View {
     }
 }
 
-/// Connects the active Home page's real vertical scroll view to the native iOS tab bar.
-/// The horizontal source pager is deliberately excluded as a candidate, but its vertical
-/// descendants remain eligible.
+/// Binds the active page's vertical `UIScrollView` as the home root hosting controller's bottom content scroll view
+/// (on iOS 26+ for native `TabView.tabBarMinimizeBehavior(.onScrollDown)`) and tracks its scroll offset on all iOS
+/// versions to drive smooth top-header collapsing without ever binding to the outer horizontal pager or neighbor pages.
 private struct HomeTabBarScrollBinder: UIViewControllerRepresentable {
-    let activeSourceKey: String
-    let activeTabKey: String
-    let isActive: Bool
+    let bindToken: String
+    let headerTravel: CGFloat
+    let onHeaderCollapse: (CGFloat) -> Void
 
-    func makeUIViewController(context: Context) -> BinderViewController {
-        BinderViewController()
+    func makeUIViewController(context: Context) -> BinderVC { BinderVC() }
+
+    func updateUIViewController(_ vc: BinderVC, context: Context) {
+        vc.update(token: bindToken, headerTravel: headerTravel, onHeaderCollapse: onHeaderCollapse)
     }
 
-    func updateUIViewController(_ controller: BinderViewController, context: Context) {
-        controller.update(
-            key: "\(activeSourceKey)|\(activeTabKey)",
-            isActive: isActive
-        )
+    static func dismantleUIViewController(_ vc: BinderVC, coordinator: ()) {
+        vc.deactivate()
     }
 
-    final class BinderViewController: UIViewController {
-        private var bindingKey = ""
-        private var isHomeActive = false
-        private var retryIndex = 0
-        private var retryWorkItem: DispatchWorkItem?
-        private let retryDelays: [TimeInterval] = [0, 0.05, 0.2, 0.5, 1.0]
+    /// Zero-cost detach observer attached to the currently bound `UIScrollView`.
+    /// Fires synchronously when SwiftUI removes or replaces that scroll view (e.g. skeleton -> feed or sub-tab swap).
+    private final class ScrollViewDetachProbe: UIView {
+        var onDetach: (() -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: .zero)
+            isHidden = true
+            isUserInteractionEnabled = false
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { nil }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil {
+                onDetach?()
+            }
+        }
+    }
+
+    final class BinderVC: UIViewController {
+        private static let retryDelays: [TimeInterval] = [0.0, 0.05, 0.15, 0.35, 0.7, 1.2, 2.0]
+
+        private var lastToken: String = ""
+        private var headerTravel: CGFloat = 108
+        private var onHeaderCollapse: ((CGFloat) -> Void)?
+        private let collapseTracker = TopBarCollapseTracker()
+        private var isDeactivated = false
+        private var pendingItems: [DispatchWorkItem] = []
+        private weak var boundScrollView: UIScrollView?
+        private var detachProbe: ScrollViewDetachProbe?
+        private var hiddenObservation: NSKeyValueObservation?
+        private var offsetObservation: NSKeyValueObservation?
+        private var lastLayoutSize: CGSize = .zero
 
         override func viewDidLoad() {
             super.viewDidLoad()
-            view.isHidden = true
+            view.backgroundColor = .clear
+            view.isOpaque = false
             view.isUserInteractionEnabled = false
-        }
-
-        deinit {
-            retryWorkItem?.cancel()
-        }
-
-        func update(key: String, isActive: Bool) {
-            let keyChanged = key != bindingKey
-            let becameActive = isActive && !isHomeActive
-            bindingKey = key
-            isHomeActive = isActive
-
-            guard isActive else {
-                cancelRetries()
-                return
-            }
-            if keyChanged || becameActive {
-                scheduleBind(reset: true)
-            } else if !hasValidBinding() {
-                scheduleBind(reset: false)
-            }
         }
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            guard isHomeActive else { return }
-            scheduleBind(reset: true)
+            guard !isDeactivated else { return }
+            scheduleBind(force: true)
         }
 
         override func viewDidLayoutSubviews() {
             super.viewDidLayoutSubviews()
-            guard isHomeActive, !hasValidBinding(), retryWorkItem == nil,
-                  retryIndex < retryDelays.count else { return }
-            scheduleBind(reset: false)
-        }
-
-        override func viewWillDisappear(_ animated: Bool) {
-            super.viewWillDisappear(animated)
-            cancelRetries()
-        }
-
-        private func cancelRetries() {
-            retryWorkItem?.cancel()
-            retryWorkItem = nil
-            retryIndex = 0
-        }
-
-        private func scheduleBind(reset: Bool) {
-            guard isHomeActive else { return }
-            if reset {
-                retryWorkItem?.cancel()
-                retryWorkItem = nil
-                retryIndex = 0
+            guard !isDeactivated else { return }
+            let size = view.bounds.size
+            let sizeChanged = abs(size.width - lastLayoutSize.width) > 1 || abs(size.height - lastLayoutSize.height) > 1
+            if sizeChanged {
+                lastLayoutSize = size
             }
-            guard retryWorkItem == nil, retryIndex < retryDelays.count else { return }
-
-            let delay = retryDelays[retryIndex]
-            retryIndex += 1
-            let item = DispatchWorkItem { [weak self] in
-                guard let self else { return }
-                self.retryWorkItem = nil
-                guard self.isHomeActive else { return }
-                self.bindActiveVerticalScrollView()
-                if !self.hasValidBinding() {
-                    self.scheduleBind(reset: false)
-                }
+            if sizeChanged || !isCurrentBindingValid() {
+                scheduleBind(force: true)
             }
-            retryWorkItem = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
         }
 
-        private func activeHostViewController() -> UIViewController? {
-            navigationController?.topViewController ?? parent
+        func update(token: String, headerTravel: CGFloat, onHeaderCollapse: @escaping (CGFloat) -> Void) {
+            isDeactivated = false
+            self.headerTravel = max(headerTravel, 64)
+            self.onHeaderCollapse = onHeaderCollapse
+            let changed = token != lastToken
+            lastToken = token
+            if changed {
+                collapseTracker.reset()
+                DispatchQueue.main.async { onHeaderCollapse(0) }
+            }
+            if changed || !isCurrentBindingValid() {
+                scheduleBind(force: true)
+            }
         }
 
-        private func hasValidBinding() -> Bool {
-            guard #available(iOS 18.0, *),
-                  let host = activeHostViewController(),
-                  let window = host.viewIfLoaded?.window,
-                  let target = host.contentScrollView(for: .bottom) else { return false }
-            guard target.window === window, target.isDescendant(of: host.view) else { return false }
-            let frame = target.convert(target.bounds, to: window)
-            return frame.width >= 160
-                && frame.height >= 200
-                && frame.minX <= window.bounds.midX
-                && frame.maxX >= window.bounds.midX
+        func deactivate() {
+            isDeactivated = true
+            cancelPending()
+            detachFromCurrentScrollView()
         }
 
-        private func bindActiveVerticalScrollView() {
-            guard #available(iOS 18.0, *),
-                  let host = activeHostViewController(),
-                  let rootView = host.viewIfLoaded,
-                  let window = rootView.window else { return }
+        deinit {
+            cancelPending()
+            detachFromCurrentScrollView()
+        }
 
-            let screen = window.bounds
-            let screenMidX = screen.midX
-            var best: (scrollView: UIScrollView, area: CGFloat)?
+        private func cancelPending() {
+            pendingItems.forEach { $0.cancel() }
+            pendingItems.removeAll()
+        }
 
-            func scan(_ candidateView: UIView) {
-                guard !candidateView.isHidden, candidateView.alpha > 0.01 else { return }
+        private func detachFromCurrentScrollView() {
+            offsetObservation?.invalidate()
+            offsetObservation = nil
+            hiddenObservation?.invalidate()
+            hiddenObservation = nil
+            if let probe = detachProbe {
+                probe.onDetach = nil
+                probe.removeFromSuperview()
+                detachProbe = nil
+            }
+            boundScrollView = nil
+        }
 
-                if let scrollView = candidateView as? UIScrollView {
-                    let bounds = scrollView.bounds
-                    let frame = scrollView.convert(bounds, to: window)
-                    let visible = frame.intersection(screen)
-                    let isHorizontallyScrollable = scrollView.contentSize.width > bounds.width + 20
-                    let isVerticallyScrollable = scrollView.contentSize.height > bounds.height + 20
-                    let isVerticalCandidate = scrollView.isScrollEnabled
-                        && isVerticallyScrollable
-                        && scrollView.contentSize.width <= bounds.width + 8
-                        && !isHorizontallyScrollable
-                    let belongsToCurrentPage = frame.minX <= screenMidX && frame.maxX >= screenMidX
-
-                    // Exclude the horizontal pager itself, not its descendants. A vertical
-                    // ScrollView nested inside a horizontal pager is the intended target.
-                    if isVerticalCandidate,
-                       belongsToCurrentPage,
-                       visible.width >= 160,
-                       visible.height >= 200 {
-                        let area = visible.width * visible.height
-                        if best == nil || area > best!.area {
-                            best = (scrollView, area)
-                        }
+        private func scheduleBind(force: Bool = false) {
+            guard !isDeactivated else { return }
+            if !force && isCurrentBindingValid() { return }
+            cancelPending()
+            for delay in Self.retryDelays {
+                let item = DispatchWorkItem { [weak self] in
+                    guard let self, !self.isDeactivated else { return }
+                    if self.bindActiveVerticalScrollView() {
+                        self.cancelPending()
                     }
                 }
-
-                for subview in candidateView.subviews {
-                    scan(subview)
+                pendingItems.append(item)
+                if delay == 0 {
+                    DispatchQueue.main.async(execute: item)
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
                 }
+            }
+        }
+
+        private func resolveHomeHostVC() -> UIViewController? {
+            if let nav = navigationController {
+                guard let rootVC = nav.viewControllers.first else { return nil }
+                // Only bind while the home root view controller is on top (never touch pushed detail VCs).
+                guard nav.topViewController === rootVC else { return nil }
+                return rootVC
+            }
+            var vc = parent
+            while let p = vc?.parent, !(p is UITabBarController) {
+                vc = p
+            }
+            return vc
+        }
+
+        private func currentVisibleAnchorFrame(in window: UIWindow) -> CGRect? {
+            guard view.window === window, view.bounds.width >= 120, view.bounds.height >= 200 else { return nil }
+            let frame = view.convert(view.bounds, to: window)
+            let visible = frame.intersection(window.bounds)
+            guard !visible.isNull, visible.width >= 120, visible.height >= 200 else { return nil }
+            return visible
+        }
+
+        private func isCandidateVerticalScrollView(
+            _ sv: UIScrollView,
+            visibleAnchor: CGRect,
+            in window: UIWindow
+        ) -> (overlapArea: CGFloat, verticalScore: Int)? {
+            guard sv.window === window, !sv.isHidden, sv.alpha > 0.01, sv.isScrollEnabled else { return nil }
+            // Rule 1: Never bind to any ancestor of this page cell (100% excludes the outer horizontal pager,
+            // regardless of SwiftUI paging implementation or whether there is only 1 source).
+            if view.isDescendant(of: sv) { return nil }
+
+            // Rule 2: Explicitly exclude horizontal pagers and horizontal strips/carousels.
+            if sv.isPagingEnabled && sv.contentSize.width > sv.bounds.width + 10 { return nil }
+            if sv.alwaysBounceHorizontal && !sv.alwaysBounceVertical { return nil }
+            if sv.contentSize.width > sv.bounds.width + 20 && sv.contentSize.height <= sv.bounds.height + 2 { return nil }
+
+            let frame = sv.convert(sv.bounds, to: window)
+            let overlap = frame.intersection(visibleAnchor)
+            guard !overlap.isNull else { return nil }
+
+            // Rule 3: Must belong spatially to the active page (excludes adjacent preloaded pages & top header bars).
+            guard frame.midX >= visibleAnchor.minX - 4 && frame.midX <= visibleAnchor.maxX + 4 else { return nil }
+            let minWidth = max(160, visibleAnchor.width * 0.6)
+            let minHeight = max(200, visibleAnchor.height * 0.45)
+            guard overlap.width >= minWidth, overlap.height >= minHeight else { return nil }
+
+            var score = 0
+            if sv.alwaysBounceVertical && !sv.alwaysBounceHorizontal { score += 4 }
+            if sv.contentSize.height > sv.bounds.height + 1 { score += 2 }
+            if sv.contentSize.width <= sv.bounds.width + 4 { score += 1 }
+            return (overlap.width * overlap.height, score)
+        }
+
+        private func isCurrentBindingValid() -> Bool {
+            guard let sv = boundScrollView,
+                  let hostVC = resolveHomeHostVC(),
+                  let rootView = hostVC.view,
+                  let window = rootView.window,
+                  let visibleAnchor = currentVisibleAnchorFrame(in: window) else {
+                return false
+            }
+            if #available(iOS 26.0, *) {
+                guard hostVC.contentScrollView(for: .bottom) === sv else { return false }
+            }
+            guard sv.isDescendant(of: rootView) else { return false }
+            return isCandidateVerticalScrollView(sv, visibleAnchor: visibleAnchor, in: window) != nil
+        }
+
+        private func attachLifecycleObservers(to sv: UIScrollView) {
+            if boundScrollView === sv, detachProbe?.superview === sv { return }
+            detachFromCurrentScrollView()
+            boundScrollView = sv
+
+            let probe = ScrollViewDetachProbe()
+            probe.onDetach = { [weak self, weak sv] in
+                DispatchQueue.main.async {
+                    guard let self, !self.isDeactivated else { return }
+                    if self.boundScrollView === sv || self.boundScrollView == nil {
+                        self.detachFromCurrentScrollView()
+                        self.scheduleBind(force: true)
+                    }
+                }
+            }
+            sv.addSubview(probe)
+            detachProbe = probe
+
+            hiddenObservation = sv.observe(\.isHidden, options: [.new]) { [weak self, weak sv] _, change in
+                guard change.newValue == true else { return }
+                DispatchQueue.main.async {
+                    guard let self, !self.isDeactivated else { return }
+                    if self.boundScrollView === sv {
+                        self.detachFromCurrentScrollView()
+                        self.scheduleBind(force: true)
+                    }
+                }
+            }
+
+            collapseTracker.reset()
+            offsetObservation = sv.observe(\.contentOffset, options: [.new]) { [weak self] scrollView, _ in
+                guard let self, !self.isDeactivated else { return }
+                if let next = self.collapseTracker.handleScroll(scrollView, travel: self.headerTravel) {
+                    DispatchQueue.main.async { [weak self] in
+                        self?.onHeaderCollapse?(next)
+                    }
+                }
+            }
+        }
+
+        @discardableResult
+        private func bindActiveVerticalScrollView() -> Bool {
+            guard let hostVC = resolveHomeHostVC(),
+                  let rootView = hostVC.view,
+                  let window = rootView.window,
+                  let visibleAnchor = currentVisibleAnchorFrame(in: window) else {
+                return false
+            }
+
+            var best: (sv: UIScrollView, score: Int, area: CGFloat)?
+
+            func scan(_ v: UIView) {
+                guard !v.isHidden, v.alpha > 0.01 else { return }
+                if let sv = v as? UIScrollView,
+                   let match = isCandidateVerticalScrollView(sv, visibleAnchor: visibleAnchor, in: window) {
+                    if let current = best {
+                        if match.verticalScore > current.score || (match.verticalScore == current.score && match.overlapArea > current.area) {
+                            best = (sv, match.verticalScore, match.overlapArea)
+                        }
+                    } else {
+                        best = (sv, match.verticalScore, match.overlapArea)
+                    }
+                }
+                for sub in v.subviews { scan(sub) }
             }
 
             scan(rootView)
-            guard let target = best?.scrollView else { return }
-            let current = host.contentScrollView(for: .bottom)
-            if current !== target || current?.window !== window {
-                host.setContentScrollView(target, for: .bottom)
+            guard let target = best?.sv else { return false }
+
+            if #available(iOS 26.0, *) {
+                if hostVC.contentScrollView(for: .bottom) !== target {
+                    hostVC.setContentScrollView(target, for: .bottom)
+                }
             }
+            attachLifecycleObservers(to: target)
+            return true
         }
     }
 }
