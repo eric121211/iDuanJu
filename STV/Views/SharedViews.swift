@@ -142,7 +142,8 @@ extension View {
     }
     func routes() -> some View {
         navigationDestination(for: Route.self) { r in
-            switch r {
+            Group {
+                switch r {
             case .series(let s): DramaDetailView(series: s)
             case .board(let b): BoardListView(board: b)
             case .play(let s, let i): VerticalPlayerView(series: s, startIndex: i)
@@ -193,7 +194,9 @@ extension View {
             case .contentFilter: ContentFilterSettingsView()
             case .tvboxConfig: TVBoxConfigView()
             case .webdav: WebDAVSyncView()
+                }
             }
+            .toolbar(.hidden, for: .tabBar)
         }
     }
 }

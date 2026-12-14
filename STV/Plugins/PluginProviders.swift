@@ -62,6 +62,19 @@ enum PluginMedia {
         return URLSession(configuration: c)
     }()
 
+    static let directSession: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.httpCookieStorage = nil
+        c.httpShouldSetCookies = false
+        c.urlCache = nil
+        c.timeoutIntervalForRequest = 20
+        c.connectionProxyDictionary = [
+            "HTTPEnable": 0, "HTTPSEnable": 0, "SOCKSEnable": 0,
+            "HTTPProxy": "", "HTTPSProxy": "", "SOCKSProxy": "",
+        ]
+        return URLSession(configuration: c)
+    }()
+
     /// Final image bytes (transform applied).
     static func load(_ ref: String) async throws -> Data {
         guard let r = parse(ref) else { throw ProviderError.invalid("图片地址无效") }
@@ -103,10 +116,11 @@ enum PluginMedia {
             for (k, v) in HTTPCookie.requestHeaderFields(with: cs) { req.setValue(v, forHTTPHeaderField: k) }
             var lastError: Error?
             var fetched: Data?
+            let activeSession = rec.manifest.prefersDirect ? directSession : session
             for attempt in 0..<3 {
                 let guardD = RedirectGuard(policy: policy)
                 do {
-                    let (d, resp) = try await session.data(for: req, delegate: guardD)
+                    let (d, resp) = try await activeSession.data(for: req, delegate: guardD)
                     if let b = guardD.blocked { throw ProviderError.invalid("图片跳转到未授权域名 \(b)") }
                     let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                     guard (200..<300).contains(code), !d.isEmpty else {

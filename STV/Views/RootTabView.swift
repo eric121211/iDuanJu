@@ -1,13 +1,19 @@
 import SwiftUI
 import UIKit
 
-/// Pure visibility & self-healing rules for the root tab navigation surfaces.
+/// Pure visibility & self-healing rules for the root floating tab bar / navigation rail.
 enum RootTabNavVisibility {
-    static func shouldShowNav(pathIsEmpty: Bool, atRoot: Bool) -> Bool { pathIsEmpty && atRoot }
+    static func shouldShowNav(pathIsEmpty: Bool, atRoot: Bool) -> Bool {
+        pathIsEmpty && atRoot
+    }
+
+    /// True when UIKit's `UINavigationController` has already settled at root (`count <= 1`),
+    /// no push/pop transition is in flight, yet SwiftUI's `NavigationPath` stayed non-empty (desync).
     static func shouldHealStalePath(navStackCount: Int, pathIsEmpty: Bool, hasActiveTransition: Bool) -> Bool {
         navStackCount <= 1 && !pathIsEmpty && !hasActiveTransition
     }
 }
+
 private struct RootTabActiveKey: EnvironmentKey { static let defaultValue = true }
 extension EnvironmentValues {
     var rootTabActive: Bool {
@@ -90,10 +96,18 @@ struct RootTabView: View {
         GeometryReader { geo in
             let metrics = LayoutMetrics(width: geo.size.width, height: geo.size.height)
             let navItems = Self.visibleItems(showTVBox: gate.showTVBoxTab, showFootballLive: gate.showFootballLiveTab, showMusic: gate.showMusicTab, showNovel: gate.showNovelTab)
+            let useNativeLiquidTabBar: Bool = {
+                #if compiler(>=6.2)
+                if #available(iOS 26.0, *) {
+                    return theme.visualTheme == .liquidGlass && !metrics.useRail
+                }
+                #endif
+                return false
+            }()
             let showNav = RootTabNavVisibility.shouldShowNav(pathIsEmpty: paths[tab].isEmpty, atRoot: atRoot[tab])
             let showRail = showNav && metrics.useRail
-            let showBottomBar = showNav && !metrics.useRail
-            let rootBg = (tab == Self.musicTabId) ? YMTheme.base(colorScheme) : STVTheme.bg
+            let showBottomBar = showNav && !metrics.useRail && !useNativeLiquidTabBar
+            let rootBg = STVTheme.bg
             let playerExpanded = musicPlayer.showFullPlayer
             let clampedDrag = min(max(musicDragProgress, 0), 1)
             let rootScale: CGFloat = (!playerExpanded || reduceMotion) ? 1.0 : (0.94 + 0.06 * clampedDrag)
@@ -101,67 +115,61 @@ struct RootTabView: View {
             let rootDim: Double = playerExpanded ? (0.30 * Double(1 - clampedDrag)) : 0
             ZStack {
                 ZStack(alignment: .leading) {
-                    // Deterministic lazy-mounted tab container: avoids UIKit TabView(.toolbar(.hidden)) selection
-                    // desyncs on iOS 18/26 while keeping each visited tab's NavigationStack and scroll state alive.
-                    ZStack {
-                        let railInset: CGFloat = metrics.useRail ? metrics.railWidth : 0
-                        tabSlot(0, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { HomeView() }
-                        if gate.showTVBoxTab {
-                            tabSlot(Self.tvboxTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { TVBoxHubView() }
+                    Group {
+                        #if compiler(>=6.2)
+                        if #available(iOS 26.0, *), useNativeLiquidTabBar {
+                            nativeLiquidTabView(navItems: navItems, playerExpanded: playerExpanded)
+                        } else {
+                            customTabContainer(metrics: metrics)
                         }
-                        tabSlot(2, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { CategoryView() }
-                        if gate.showFootballLiveTab {
-                            tabSlot(Self.footballTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { FootballLiveModuleView() }
-                        }
-                        if gate.showMusicTab {
-                            tabSlot(Self.musicTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { MusicHomeView(isRootTab: true) }
-                        }
-                        if gate.showNovelTab {
-                            tabSlot(Self.novelTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { NovelHomeView(embedded: false) }
-                        }
-                        tabSlot(Self.profileTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { ProfileView() }
-                        tabSlot(Self.searchTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { SearchView() }
+                        #else
+                        customTabContainer(metrics: metrics)
+                        #endif
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(rootBg.ignoresSafeArea())
                     .tint(STVTheme.accent)
                     .overlay(alignment: .bottom) {
-                        // Center the dock against the physical width on asymmetric-cutout displays.
-                        let fullBottomWidth = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
-                        let bottomCenterShift = (geo.safeAreaInsets.trailing - geo.safeAreaInsets.leading) * 0.5
-                        ZStack(alignment: .bottom) {
-                            // Keep GlassTabBar stably mounted on compact widths instead of tearing down /
-                            // re-inserting LiquidGlassGroup mid-swipe-back, which can leave the bar invisible on iOS 18/26.
-                            if !metrics.useRail {
-                                GlassTabBar(selection: $tab, items: navItems) { i in
-                                    handleTabReselect(i)
+                        if !useNativeLiquidTabBar {
+                            // On asymmetric horizontal-cutout screens (e.g. iPhone Duo folded outer display with a
+                            // top-right cutout), center the bottom dock across the full physical width since the
+                            // bottom edge has no cutout, and lock mini-bars to GlassTabBar's exact 440pt max width.
+                            let fullBottomWidth = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
+                            let bottomCenterShift = (geo.safeAreaInsets.trailing - geo.safeAreaInsets.leading) * 0.5
+                            ZStack(alignment: .bottom) {
+                                // Keep GlassTabBar stably mounted on compact widths instead of tearing down /
+                                // re-inserting LiquidGlassGroup mid-swipe-back, which can leave the bar invisible on iOS 18/26.
+                                if !metrics.useRail {
+                                    GlassTabBar(selection: $tab, items: navItems) { i in
+                                        handleTabReselect(i)
+                                    }
+                                    .opacity(showBottomBar ? 1 : 0)
+                                    .offset(y: showBottomBar ? 0 : (reduceMotion ? 0 : 96))
+                                    .allowsHitTesting(showBottomBar)
+                                    .accessibilityHidden(!showBottomBar)
+                                    .animation(DS.motion(DS.select, reduce: reduceMotion), value: showBottomBar)
                                 }
-                                .opacity(showBottomBar ? 1 : 0)
-                                .offset(y: showBottomBar ? 0 : (reduceMotion ? 0 : 96))
-                                .allowsHitTesting(showBottomBar)
-                                .accessibilityHidden(!showBottomBar)
-                                .animation(DS.motion(DS.select, reduce: reduceMotion), value: showBottomBar)
+                                if !metrics.useRail && novelAudio.shouldShowGlobalMiniBar && !playerExpanded {
+                                    NovelAudioMiniPlayerBar()
+                                        .frame(maxWidth: 440)
+                                        .padding(.horizontal, 16)
+                                        .padding(.bottom, showBottomBar ? 64 : 10)
+                                        .transition(DS.transition(.move(edge: .bottom).combined(with: .opacity), reduce: reduceMotion))
+                                        .animation(DS.motion(DS.select, reduce: reduceMotion), value: showBottomBar)
+                                } else if !metrics.useRail && musicPlayer.shouldShowGlobalMiniBar && !playerExpanded {
+                                    MusicMiniPlayerBar(playerNS: musicPlayerNS)
+                                        .frame(maxWidth: 440)
+                                        .padding(.horizontal, 16)
+                                        .padding(.bottom, showBottomBar ? 64 : 10)
+                                        .transition(DS.transition(.move(edge: .bottom).combined(with: .opacity), reduce: reduceMotion))
+                                        .animation(DS.motion(DS.select, reduce: reduceMotion), value: showBottomBar)
+                                }
                             }
-                            if !metrics.useRail && novelAudio.shouldShowGlobalMiniBar && !playerExpanded {
-                                NovelAudioMiniPlayerBar()
-                                    .frame(maxWidth: 440)
-                                    .padding(.horizontal, 16)
-                                    .padding(.bottom, showBottomBar ? 64 : 10)
-                                    .transition(DS.transition(.move(edge: .bottom).combined(with: .opacity), reduce: reduceMotion))
-                                    .animation(DS.motion(DS.select, reduce: reduceMotion), value: showBottomBar)
-                            } else if !metrics.useRail && musicPlayer.shouldShowGlobalMiniBar && !playerExpanded {
-                                MusicMiniPlayerBar(playerNS: musicPlayerNS)
-                                    .frame(maxWidth: 440)
-                                    .padding(.horizontal, 16)
-                                    .padding(.bottom, showBottomBar ? 64 : 10)
-                                    .transition(DS.transition(.move(edge: .bottom).combined(with: .opacity), reduce: reduceMotion))
-                                    .animation(DS.motion(DS.select, reduce: reduceMotion), value: showBottomBar)
-                            }
+                            .frame(width: fullBottomWidth)
+                            .offset(x: bottomCenterShift)
+                            .animation(DS.motion(DS.select, reduce: reduceMotion), value: musicPlayer.shouldShowGlobalMiniBar)
+                            .animation(DS.motion(DS.select, reduce: reduceMotion), value: novelAudio.shouldShowGlobalMiniBar)
                         }
-                        .frame(width: fullBottomWidth)
-                        .offset(x: bottomCenterShift)
-                        .animation(DS.motion(DS.select, reduce: reduceMotion), value: musicPlayer.shouldShowGlobalMiniBar)
-                        .animation(DS.motion(DS.select, reduce: reduceMotion), value: novelAudio.shouldShowGlobalMiniBar)
                     }
                     .overlay(alignment: .bottomTrailing) {
                         if metrics.useRail && novelAudio.shouldShowGlobalMiniBar && !playerExpanded {
@@ -172,9 +180,9 @@ struct RootTabView: View {
                                 .transition(DS.transition(.move(edge: .bottom).combined(with: .opacity), reduce: reduceMotion))
                         } else if metrics.useRail && musicPlayer.shouldShowGlobalMiniBar && !playerExpanded {
                             MusicMiniPlayerBar(playerNS: musicPlayerNS)
-                                .frame(maxWidth: 360)
+                                .frame(maxWidth: 560)
                                 .padding(.trailing, 20)
-                                .padding(.bottom, 16)
+                                .padding(.bottom, 14)
                                 .transition(DS.transition(.move(edge: .bottom).combined(with: .opacity), reduce: reduceMotion))
                         }
                     }
@@ -256,19 +264,130 @@ struct RootTabView: View {
             if let session = novelAudio.session {
                 switch session {
                 case let .plugin(pluginID, book, chapters, shelfBook):
-                    PluginNovelAudioView(pluginID: pluginID, book: book, chapters: chapters, startIndex: novelAudio.chapterIndex, shelfBook: shelfBook, startPositionSec: novelAudio.elapsed)
+                    PluginNovelAudioView(
+                        pluginID: pluginID,
+                        book: book,
+                        chapters: chapters,
+                        startIndex: novelAudio.chapterIndex,
+                        shelfBook: shelfBook,
+                        startPositionSec: novelAudio.elapsed
+                    )
                 case let .legado(source, book, chapters, shelfBook):
-                    NovelMediaPlayer(source: source, chapters: chapters, startIndex: novelAudio.chapterIndex, book: book, shelfBook: shelfBook, startPositionSec: novelAudio.elapsed)
+                    NovelMediaPlayer(
+                        source: source,
+                        chapters: chapters,
+                        startIndex: novelAudio.chapterIndex,
+                        book: book,
+                        shelfBook: shelfBook,
+                        startPositionSec: novelAudio.elapsed
+                    )
                 }
             }
         }
     }
 
+    /// Re-selecting the active tab pops back to root first; when already at root, smoothly scrolls to top (#122).
     private func handleTabReselect(_ idx: Int) {
         guard idx == tab, paths.indices.contains(idx) else { return }
-        if !paths[idx].isEmpty || !atRoot[idx] { paths[idx] = NavigationPath() }
-        else { scrollTopTick[idx] += 1 }
+        if !paths[idx].isEmpty || !atRoot[idx] {
+            paths[idx] = NavigationPath()
+        } else {
+            scrollTopTick[idx] += 1
+        }
     }
+
+    @ViewBuilder
+    private func customTabContainer(metrics: LayoutMetrics) -> some View {
+        // Deterministic lazy-mounted tab container for iOS 16–25, Doodle theme, and wide-screen rail mode.
+        ZStack {
+            let railInset: CGFloat = metrics.useRail ? metrics.railWidth : 0
+            tabSlot(0, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { HomeView() }
+            if gate.showTVBoxTab {
+                tabSlot(Self.tvboxTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { TVBoxHubView() }
+            }
+            tabSlot(2, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { CategoryView() }
+            if gate.showFootballLiveTab {
+                tabSlot(Self.footballTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { FootballLiveModuleView() }
+            }
+            if gate.showMusicTab {
+                tabSlot(Self.musicTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { MusicHomeView(isRootTab: true) }
+            }
+            if gate.showNovelTab {
+                tabSlot(Self.novelTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { NovelHomeView(embedded: false) }
+            }
+            tabSlot(Self.profileTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { ProfileView() }
+            tabSlot(Self.searchTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { SearchView() }
+        }
+    }
+
+    #if compiler(>=6.2)
+    @available(iOS 26.0, *)
+    @ViewBuilder
+    private func nativeLiquidTabView(navItems: [TabItem], playerExpanded: Bool) -> some View {
+        let selectionBinding = Binding<Int>(
+            get: { tab },
+            set: { next in
+                if next == tab {
+                    handleTabReselect(next)
+                } else {
+                    tab = next
+                }
+            }
+        )
+        let showNovelMini = novelAudio.shouldShowGlobalMiniBar && !playerExpanded
+        let showMusicMini = !showNovelMini && musicPlayer.shouldShowGlobalMiniBar && !playerExpanded
+        let hasAccessory = showNovelMini || showMusicMini
+
+        TabView(selection: selectionBinding) {
+            ForEach(navItems) { item in
+                Tab(item.title, systemImage: item.symbol, value: item.id) {
+                    nativeTabStack(item.id)
+                }
+            }
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .modifier(NativeLiquidTabAccessoryModifier(
+            isEnabled: hasAccessory,
+            showNovelMini: showNovelMini,
+            musicPlayerNS: musicPlayerNS
+        ))
+    }
+
+    @available(iOS 26.0, *)
+    @ViewBuilder
+    private func nativeTabStack(_ idx: Int) -> some View {
+        let active = tab == idx
+        Stack(
+            path: $paths[idx],
+            isActive: active,
+            hideSystemTabBar: false,
+            reserveBottomBar: false,
+            leadingRail: 0,
+            scrollTopTick: scrollTopTick[idx],
+            onAtRootChange: { isAtRoot in
+                if atRoot[idx] != isAtRoot { atRoot[idx] = isAtRoot }
+            }
+        ) {
+            nativeTabRootContent(idx)
+        }
+        .environment(\.rootTabActive, active)
+    }
+
+    @available(iOS 26.0, *)
+    @ViewBuilder
+    private func nativeTabRootContent(_ idx: Int) -> some View {
+        switch idx {
+        case 0: HomeView()
+        case Self.tvboxTabId: TVBoxHubView()
+        case 2: CategoryView()
+        case Self.footballTabId: FootballLiveModuleView()
+        case Self.musicTabId: MusicHomeView(isRootTab: true)
+        case Self.novelTabId: NovelHomeView(embedded: false)
+        case Self.profileTabId: ProfileView()
+        default: SearchView()
+        }
+    }
+    #endif
 
     @ViewBuilder
     private func tabSlot<V: View>(_ idx: Int, reserveBottomBar: Bool, leadingRail: CGFloat, @ViewBuilder content: () -> V) -> some View {
@@ -297,6 +416,39 @@ struct RootTabView: View {
     }
 }
 
+#if compiler(>=6.2)
+@available(iOS 26.0, *)
+private struct NativeLiquidTabAccessoryModifier: ViewModifier {
+    let isEnabled: Bool
+    let showNovelMini: Bool
+    let musicPlayerNS: Namespace.ID
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: isEnabled) {
+                accessoryContent
+            }
+        } else if isEnabled {
+            content.tabViewBottomAccessory {
+                accessoryContent
+            }
+        } else {
+            content
+        }
+    }
+
+    @ViewBuilder
+    private var accessoryContent: some View {
+        if showNovelMini {
+            NovelAudioMiniPlayerBar(embeddedInTabAccessory: true)
+        } else {
+            MusicMiniPlayerBar(playerNS: musicPlayerNS, embeddedInTabAccessory: true)
+        }
+    }
+}
+#endif
+
 private struct UnclippedOrRoundedShape: Shape {
     var radius: CGFloat
     var animatableData: CGFloat {
@@ -315,6 +467,7 @@ private struct Stack<V: View>: View {
     @Environment(\.colorScheme) private var colorScheme
     @Binding var path: NavigationPath
     var isActive: Bool = true
+    var hideSystemTabBar: Bool = true
     var reserveBottomBar: Bool = true
     var leadingRail: CGFloat = 0
     var scrollTopTick: Int = 0
@@ -326,9 +479,13 @@ private struct Stack<V: View>: View {
             content
                 .environment(\.railLeadingInset, leadingRail)
                 .padding(.leading, leadingRail)
-                .toolbar(.hidden, for: .tabBar)
+                .toolbar(hideSystemTabBar ? .hidden : .visible, for: .tabBar)
                 .toolbarColorScheme(colorScheme, for: .navigationBar)
-                .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: reserveBottomBar ? GlassTabBar.clearance : 0) }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if reserveBottomBar {
+                        Color.clear.frame(height: GlassTabBar.clearance)
+                    }
+                }
                 .background(
                     NavRootLifecycleObserver(
                         isActive: isActive,
@@ -344,11 +501,12 @@ private struct Stack<V: View>: View {
                 )
                 .routes()
         }.environment(\.zoomNS, ns)
-        .environment(\.appNavigationPath, $path)
     }
 }
 
-/// Keeps each tab's navigation visibility synchronized with UIKit and repairs stale SwiftUI paths.
+/// Observes the root view controller inside each tab's `NavigationStack` without touching
+/// `UINavigationController.delegate`. Keeps `atRoot` synchronized with UIKit's real stack depth
+/// and heals stale `NavigationPath` desyncs after interactive swipe-backs or zoom dismissals.
 private struct NavRootLifecycleObserver: UIViewControllerRepresentable {
     let isActive: Bool
     let pathIsEmpty: Bool
@@ -374,10 +532,14 @@ private struct NavRootLifecycleObserver: UIViewControllerRepresentable {
         vc.onAtRootChange = onAtRootChange
         vc.onHealStalePath = onHealStalePath
         if becameActive || (isActive && !pathIsEmpty) {
-            DispatchQueue.main.async { [weak vc] in vc?.syncDepth(allowHeal: becameActive) }
+            DispatchQueue.main.async { [weak vc] in
+                vc?.syncDepth(allowHeal: becameActive)
+            }
         }
         if shouldScrollTop {
-            DispatchQueue.main.async { [weak vc] in vc?.scrollPrimaryContentToTop() }
+            DispatchQueue.main.async { [weak vc] in
+                vc?.scrollPrimaryContentToTop()
+            }
         }
     }
 
@@ -389,29 +551,44 @@ private struct NavRootLifecycleObserver: UIViewControllerRepresentable {
         var onHealStalePath: (() -> Void)?
         private var fgObserver: NSObjectProtocol?
 
+        /// Finds the primary visible vertical `UIScrollView` inside the active root tab and scrolls it to top.
+        /// Works uniformly across all root tabs (Home paged sources, Category, Music, Novel, TVBox, Profile, Search)
+        /// without triggering data reloads or interrupting media playback (#122).
         func scrollPrimaryContentToTop() {
             guard let rootView = navigationController?.topViewController?.view ?? parent?.view,
                   let window = rootView.window else { return }
-            let bounds = window.bounds
-            var best: (view: UIScrollView, score: CGFloat)?
+            let screenBounds = window.bounds
+            var best: (scrollView: UIScrollView, score: CGFloat)?
+
             func inspect(_ view: UIView) {
                 guard !view.isHidden, view.alpha > 0.01 else { return }
-                if let scroll = view as? UIScrollView, scroll.isScrollEnabled {
-                    let frame = scroll.convert(scroll.bounds, to: window).intersection(bounds)
-                    let top = -scroll.adjustedContentInset.top
-                    let canScrollVertically = scroll.contentSize.height > scroll.bounds.height + 1 || scroll.contentOffset.y > top + 1
-                    let notHorizontal = !(scroll.contentSize.width > scroll.bounds.width + 20 && scroll.contentSize.height <= scroll.bounds.height + 1)
-                    if frame.width >= 120 && frame.height >= 160 && canScrollVertically && notHorizontal {
-                        let score = frame.width * frame.height + (scroll.contentOffset.y > top + 1 ? 10_000_000 : 0)
-                        if best == nil || score >= best!.score { best = (scroll, score) }
+                if let sv = view as? UIScrollView, sv.isScrollEnabled {
+                    let frameInWin = sv.convert(sv.bounds, to: window)
+                    let visible = frameInWin.intersection(screenBounds)
+                    let topY = -sv.adjustedContentInset.top
+                    let verticallyScrollable = sv.contentSize.height > sv.bounds.height + 1 || sv.contentOffset.y > topY + 1
+                    let notPureHorizontal = !(sv.contentSize.width > sv.bounds.width + 20 && sv.contentSize.height <= sv.bounds.height + 1)
+                    if visible.width >= 120 && visible.height >= 160 && verticallyScrollable && notPureHorizontal {
+                        let area = visible.width * visible.height
+                        // Prefer the deepest/most visible vertical scroll view (e.g. active page inside HomeView's horizontal pager).
+                        let offsetBonus: CGFloat = sv.contentOffset.y > topY + 1 ? 10_000_000 : 0
+                        let score = area + offsetBonus
+                        if best == nil || score >= best!.score {
+                            best = (sv, score)
+                        }
                     }
                 }
-                view.subviews.forEach(inspect)
+                for sub in view.subviews {
+                    inspect(sub)
+                }
             }
+
             inspect(rootView)
-            if let scroll = best?.view {
-                let top = -scroll.adjustedContentInset.top
-                if scroll.contentOffset.y > top + 1 { scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: top), animated: true) }
+            if let sv = best?.scrollView {
+                let topY = -sv.adjustedContentInset.top
+                if sv.contentOffset.y > topY + 1 {
+                    sv.setContentOffset(CGPoint(x: sv.contentOffset.x, y: topY), animated: true)
+                }
             }
         }
 
@@ -419,12 +596,18 @@ private struct NavRootLifecycleObserver: UIViewControllerRepresentable {
             super.viewDidLoad()
             view.isHidden = true
             view.isUserInteractionEnabled = false
-            fgObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            fgObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
                 self?.syncDepth(allowHeal: true)
             }
         }
 
-        deinit { if let fgObserver { NotificationCenter.default.removeObserver(fgObserver) } }
+        deinit {
+            if let fgObserver { NotificationCenter.default.removeObserver(fgObserver) }
+        }
 
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
@@ -474,7 +657,11 @@ private struct NavRootLifecycleObserver: UIViewControllerRepresentable {
             let count = nav.viewControllers.count
             let hasTransition = nav.transitionCoordinator != nil
             onAtRootChange?(count <= 1)
-            if allowHeal && RootTabNavVisibility.shouldHealStalePath(navStackCount: count, pathIsEmpty: pathIsEmpty, hasActiveTransition: hasTransition) {
+            if allowHeal && RootTabNavVisibility.shouldHealStalePath(
+                navStackCount: count,
+                pathIsEmpty: pathIsEmpty,
+                hasActiveTransition: hasTransition
+            ) {
                 onHealStalePath?()
             }
         }

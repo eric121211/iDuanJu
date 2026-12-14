@@ -456,7 +456,7 @@ extension PlaybackCoordinator {
                 guard !Task.isCancelled, self.activation == token, let stream = self.chosen[target] else { return }
                 if stream.kind == .mp4Cenc || (stream.kind == .mp4Clear && !stream.url.hasPrefix("tdfile://") && !stream.url.hasPrefix("file://")) {
                     let vid = self.episodes[target].vid
-                    if let local = try? await EpisodePlaybackLoader.playableFile(vid: vid, stream: stream) {
+                    if let local = try? await EpisodePlaybackLoader.playableFile(vid: vid, stream: stream, direct: self.prefersDirectSource) {
                         guard !Task.isCancelled, self.activation == token else { return }
                         if let oldTok = self.prefetchTokens.removeValue(forKey: target) {
                             LocalHLSProxy.shared.release(oldTok)
@@ -799,7 +799,7 @@ extension PlaybackCoordinator {
                 // whole-file download + decrypt is only the fallback (not streamable, or streaming failed once).
                 if let f = EpisodePlaybackLoader.cachedFile(vid: ep.vid, stream: s) { return .file(f) }
                 if !bypass, let src = await self?.cencStream(s, index: i) { return src }
-                return .file(try await EpisodePlaybackLoader.playableFile(vid: ep.vid, stream: s))
+                return .file(try await EpisodePlaybackLoader.playableFile(vid: ep.vid, stream: s, direct: self?.prefersDirectSource ?? false))
             case .mp4Clear where s.url.hasPrefix("tdfile://"):
                 // TDLib video: plain progressive file from the loopback proxy, downloaded window by window.
                 guard let ref = TDFileRef(s.url) else { throw ProviderError.invalid(s.url) }
@@ -813,8 +813,17 @@ extension PlaybackCoordinator {
                 guard let u = URL(string: s.url) else { throw ProviderError.upstream("文件地址无效") }
                 return .file(u)
             case .mp4Clear where bypass || Catalog.effectiveSource(for: series.source).pluginID != nil:
-                // Plugin progressive MP4s play directly (single connection) so rate-limited CDNs
-                // aren't hit by LocalHLSProxy's bytes=0-1 probe + 3-way concurrent prefetcher.
+                // Direct-declared plugins route progressive MP4 through loopback proxy (budget=0, direct=true)
+                // so AVPlayer/MPV bypasses system HTTP/SOCKS proxy; other plugin MP4s play directly.
+                if !bypass, self?.prefersDirectSource == true,
+                   let p = LocalHLSProxy.shared.mp4URL(s.url, headers: s.headers, budget: 0, direct: true),
+                   let pu = URL(string: p) {
+                    if let tok = LocalHLSProxy.token(of: p) {
+                        if let old = self?.prefetchTokens[i], old != tok { LocalHLSProxy.shared.release(old) }
+                        self?.prefetchTokens[i] = tok
+                    }
+                    return .direct(pu)
+                }
                 guard let u = URL(string: s.url) else { throw ProviderError.invalid(s.url) }
                 return .remote(u, s.headers)
             case _ where series.source.isTVBox:
@@ -840,7 +849,7 @@ extension PlaybackCoordinator {
                     if LocalHLSProxy.token(of: s.url) != nil, let u = URL(string: s.url) {
                         if LocalHLSProxy.shared.isLiveProxyURL(u) { return .direct(u) }
                         if let rawUpstream = LocalHLSProxy.upstreamURL(of: s.url),
-                           let rebound = LocalHLSProxy.shared.playlistURL(rawUpstream, headers: s.headers, strip: true, budget: 0, hlsKey: s.key.isEmpty ? nil : Bytes.fromHex(s.key).map { Data($0) }, inlineManifest: s.hlsManifest),
+                           let rebound = LocalHLSProxy.shared.playlistURL(rawUpstream, headers: s.headers, strip: true, budget: 0, hlsKey: s.key.isEmpty ? nil : Bytes.fromHex(s.key).map { Data($0) }, inlineManifest: s.hlsManifest, direct: self?.prefersDirectSource ?? false),
                            let ru = URL(string: rebound) {
                             if let tok = LocalHLSProxy.token(of: rebound) {
                                 if let old = self?.prefetchTokens[i], old != tok { LocalHLSProxy.shared.release(old) }
@@ -850,7 +859,7 @@ extension PlaybackCoordinator {
                         }
                     }
                     let keyData = s.key.isEmpty ? nil : Bytes.fromHex(s.key).map { Data($0) }
-                    if let p = LocalHLSProxy.shared.playlistURL(s.url, headers: s.headers, strip: false, budget: 0, hlsKey: keyData, inlineManifest: s.hlsManifest),
+                    if let p = LocalHLSProxy.shared.playlistURL(s.url, headers: s.headers, strip: false, budget: 0, hlsKey: keyData, inlineManifest: s.hlsManifest, direct: self?.prefersDirectSource ?? false),
                        let u = URL(string: p) {
                         if let tok = LocalHLSProxy.token(of: p) {
                             if let old = self?.prefetchTokens[i], old != tok { LocalHLSProxy.shared.release(old) }
@@ -870,6 +879,15 @@ extension PlaybackCoordinator {
         return src
     }
 
+    private var prefersDirectSource: Bool {
+        let eff = Catalog.effectiveSource(for: series.source)
+        if eff == .hongguo { return true }
+        if let pid = eff.pluginID {
+            return PluginStore.snapshot(pid)?.manifest.prefersDirect == true
+        }
+        return false
+    }
+
     /// Long-video sources go through the loopback proxy so segments / MP4 ranges come from the byte
     /// pre-buffer. AES-128 streams with an out-of-band key keep the resource-loader path.
     func prebuffered(_ s: HGStream, budget: Int, index i: Int) -> Source? {
@@ -880,12 +898,13 @@ extension PlaybackCoordinator {
             return nil
         }
         let proxied: String?
+        let direct = prefersDirectSource
         let keyData = s.key.isEmpty ? nil : Bytes.fromHex(s.key).map { Data($0) }
         switch s.kind {
-        case _ where series.source.isTVBox: proxied = LocalHLSProxy.shared.playlistURL(s.url, headers: s.headers, strip: false, budget: budget, lan: s.lan)
-        case .hls: proxied = LocalHLSProxy.shared.playlistURL(s.url, headers: s.headers, strip: false, budget: budget, inlineManifest: s.hlsManifest)
-        case .hlsAES: proxied = LocalHLSProxy.shared.playlistURL(s.url, headers: s.headers, strip: false, budget: budget, hlsKey: keyData, inlineManifest: s.hlsManifest)
-        case .mp4Clear: proxied = LocalHLSProxy.shared.mp4URL(s.url, headers: s.headers, budget: budget)
+        case _ where series.source.isTVBox: proxied = LocalHLSProxy.shared.playlistURL(s.url, headers: s.headers, strip: false, budget: budget, lan: s.lan, direct: direct)
+        case .hls: proxied = LocalHLSProxy.shared.playlistURL(s.url, headers: s.headers, strip: false, budget: budget, inlineManifest: s.hlsManifest, direct: direct)
+        case .hlsAES: proxied = LocalHLSProxy.shared.playlistURL(s.url, headers: s.headers, strip: false, budget: budget, hlsKey: keyData, inlineManifest: s.hlsManifest, direct: direct)
+        case .mp4Clear: proxied = LocalHLSProxy.shared.mp4URL(s.url, headers: s.headers, budget: budget, direct: direct)
         default: proxied = nil
         }
         guard let proxied, let u = URL(string: proxied), let tok = LocalHLSProxy.token(of: proxied) else { return nil }
@@ -896,7 +915,7 @@ extension PlaybackCoordinator {
 
     /// 红果 CENC MP4 served decrypted by the loopback proxy while it downloads (nil: not streamable).
     func cencStream(_ s: HGStream, index i: Int) async -> Source? {
-        guard let proxied = LocalHLSProxy.shared.cencMP4URL(s.url, headers: s.headers, key: s.key, budget: Self.cencBudget),
+        guard let proxied = LocalHLSProxy.shared.cencMP4URL(s.url, headers: s.headers, key: s.key, budget: Self.cencBudget, direct: prefersDirectSource),
               let u = URL(string: proxied), let tok = LocalHLSProxy.token(of: proxied) else { return nil }
         do {
             try await LocalHLSProxy.shared.prepareCENC(proxied)
