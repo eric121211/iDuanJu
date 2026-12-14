@@ -107,7 +107,73 @@ extension View {
     /// fills instead of their own glass, so glass never stacks on glass.
     func onGlassSurface(_ on: Bool = true) -> some View { environment(\.onGlass, on) }
 
-    /// Floating header of a scrolling page. iOS 26: a system bar, so content dissolves under it with the soft scroll
+    /// Pure scroll-delta accumulator for smooth, jitter-free top bar collapsing (`0` = expanded, `1` = collapsed).
+final class TopBarCollapseTracker {
+    private var lastY: CGFloat?
+    private var lastTopInset: CGFloat?
+    private(set) var progress: CGFloat = 0
+
+    func reset() {
+        lastY = nil
+        lastTopInset = nil
+        progress = 0
+    }
+
+    /// Updates collapse progress from a `UIScrollView`'s current offset; returns the new progress when it changes meaningfully.
+    func handleScroll(_ sv: UIScrollView, travel: CGFloat) -> CGFloat? {
+        let topInset = sv.adjustedContentInset.top
+        let y = sv.contentOffset.y + topInset
+        let maxY = max(0, sv.contentSize.height + sv.adjustedContentInset.bottom - sv.bounds.height + topInset)
+        let prev = progress
+
+        // Ignore programmatic inset changes (e.g. layout/safeArea updates) so they never feed back as scroll deltas.
+        if let prevInset = lastTopInset, abs(topInset - prevInset) > 1 {
+            lastTopInset = topInset
+            lastY = y
+            return nil
+        }
+        lastTopInset = topInset
+
+        // Always expand cleanly near the top (including pull-to-refresh).
+        if y <= 8 {
+            lastY = y
+            progress = 0
+            return abs(progress - prev) > 0.008 ? progress : nil
+        }
+
+        // Only react to genuine user scrolling / deceleration (never layout adjustments).
+        guard sv.isTracking || sv.isDragging || sv.isDecelerating else {
+            lastY = y
+            return nil
+        }
+
+        // Ignore bottom rubber-band bounce so bouncing back doesn't flicker the header.
+        if maxY > 40 && y >= maxY - 2 {
+            lastY = y
+            return nil
+        }
+
+        guard let prevY = lastY else {
+            lastY = y
+            return nil
+        }
+        let delta = y - prevY
+        lastY = y
+        guard abs(delta) > 0.5 else { return nil }
+
+        let distance = max(travel, 72)
+        if delta > 0 {
+            if y > 16 {
+                progress = min(1, progress + delta / distance)
+            }
+        } else {
+            progress = max(0, progress + delta / (distance * 0.75))
+        }
+        return abs(progress - prev) > 0.008 ? progress : nil
+    }
+}
+
+/// Floating header of a scrolling page. iOS 26: a system bar, so content dissolves under it with the soft scroll
     /// edge effect; earlier: the same layout over `LiquidEdgeFade`.
     @ViewBuilder
     func liquidTopBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
