@@ -53,6 +53,11 @@ struct HomeView: View {
     private var sourceRevisionToken: String {
         "\(gate.revision)-\(pluginStore.revision)-\(cmsStore.revision)"
     }
+    /// Changes whenever the active source's inner ranking/category changes.
+    private var activeSubKey: String {
+        guard let sub = subs[source] else { return "default" }
+        return String(describing: sub)
+    }
 
     init() {
         let e = ProcessInfo.processInfo.environment["STV_HOME_TAB"] ?? ""
@@ -164,6 +169,15 @@ struct HomeView: View {
         .background { SpanReader(span: $safeSpan).ignoresSafeArea(.keyboard) }
         .overlay(alignment: .top) { header }
         .dsAmbient(visible: !pinned)
+        .background {
+            HomeTabBarScrollBinder(
+                activeSourceKey: source.key,
+                activeTabKey: activeSubKey,
+                isActive: rootTabActive
+            )
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+        }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showChannels, onDismiss: { reorderingSources = false; draggingSourceRow = false }) { channelPanel }
         .sheet(item: $editingFolder) { f in
@@ -1469,6 +1483,177 @@ struct HomeView: View {
             .background(on ? STVTheme.accentSoft : STVTheme.glass, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(PressScale())
+    }
+}
+
+/// Connects the active Home page's real vertical scroll view to the native iOS tab bar.
+/// The horizontal source pager is deliberately excluded as a candidate, but its vertical
+/// descendants remain eligible.
+private struct HomeTabBarScrollBinder: UIViewControllerRepresentable {
+    let activeSourceKey: String
+    let activeTabKey: String
+    let isActive: Bool
+
+    func makeUIViewController(context: Context) -> BinderViewController {
+        BinderViewController()
+    }
+
+    func updateUIViewController(_ controller: BinderViewController, context: Context) {
+        controller.update(
+            key: "\(activeSourceKey)|\(activeTabKey)",
+            isActive: isActive
+        )
+    }
+
+    final class BinderViewController: UIViewController {
+        private var bindingKey = ""
+        private var isHomeActive = false
+        private var retryIndex = 0
+        private var retryWorkItem: DispatchWorkItem?
+        private let retryDelays: [TimeInterval] = [0, 0.05, 0.2, 0.5, 1.0]
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.isHidden = true
+            view.isUserInteractionEnabled = false
+        }
+
+        deinit {
+            retryWorkItem?.cancel()
+        }
+
+        func update(key: String, isActive: Bool) {
+            let keyChanged = key != bindingKey
+            let becameActive = isActive && !isHomeActive
+            bindingKey = key
+            isHomeActive = isActive
+
+            guard isActive else {
+                cancelRetries()
+                return
+            }
+            if keyChanged || becameActive {
+                scheduleBind(reset: true)
+            } else if !hasValidBinding() {
+                scheduleBind(reset: false)
+            }
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard isHomeActive else { return }
+            scheduleBind(reset: true)
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            guard isHomeActive, !hasValidBinding(), retryWorkItem == nil,
+                  retryIndex < retryDelays.count else { return }
+            scheduleBind(reset: false)
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            cancelRetries()
+        }
+
+        private func cancelRetries() {
+            retryWorkItem?.cancel()
+            retryWorkItem = nil
+            retryIndex = 0
+        }
+
+        private func scheduleBind(reset: Bool) {
+            guard isHomeActive else { return }
+            if reset {
+                retryWorkItem?.cancel()
+                retryWorkItem = nil
+                retryIndex = 0
+            }
+            guard retryWorkItem == nil, retryIndex < retryDelays.count else { return }
+
+            let delay = retryDelays[retryIndex]
+            retryIndex += 1
+            let item = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.retryWorkItem = nil
+                guard self.isHomeActive else { return }
+                self.bindActiveVerticalScrollView()
+                if !self.hasValidBinding() {
+                    self.scheduleBind(reset: false)
+                }
+            }
+            retryWorkItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+        }
+
+        private func activeHostViewController() -> UIViewController? {
+            navigationController?.topViewController ?? parent
+        }
+
+        private func hasValidBinding() -> Bool {
+            guard #available(iOS 18.0, *),
+                  let host = activeHostViewController(),
+                  let window = host.viewIfLoaded?.window,
+                  let target = host.contentScrollView(for: .bottom) else { return false }
+            guard target.window === window, target.isDescendant(of: host.view) else { return false }
+            let frame = target.convert(target.bounds, to: window)
+            return frame.width >= 160
+                && frame.height >= 200
+                && frame.minX <= window.bounds.midX
+                && frame.maxX >= window.bounds.midX
+        }
+
+        private func bindActiveVerticalScrollView() {
+            guard #available(iOS 18.0, *),
+                  let host = activeHostViewController(),
+                  let rootView = host.viewIfLoaded,
+                  let window = rootView.window else { return }
+
+            let screen = window.bounds
+            let screenMidX = screen.midX
+            var best: (scrollView: UIScrollView, area: CGFloat)?
+
+            func scan(_ candidateView: UIView) {
+                guard !candidateView.isHidden, candidateView.alpha > 0.01 else { return }
+
+                if let scrollView = candidateView as? UIScrollView {
+                    let bounds = scrollView.bounds
+                    let frame = scrollView.convert(bounds, to: window)
+                    let visible = frame.intersection(screen)
+                    let isHorizontallyScrollable = scrollView.contentSize.width > bounds.width + 20
+                    let isVerticallyScrollable = scrollView.contentSize.height > bounds.height + 20
+                    let isVerticalCandidate = scrollView.isScrollEnabled
+                        && isVerticallyScrollable
+                        && scrollView.contentSize.width <= bounds.width + 8
+                        && !isHorizontallyScrollable
+                    let belongsToCurrentPage = frame.minX <= screenMidX && frame.maxX >= screenMidX
+
+                    // Exclude the horizontal pager itself, not its descendants. A vertical
+                    // ScrollView nested inside a horizontal pager is the intended target.
+                    if isVerticalCandidate,
+                       belongsToCurrentPage,
+                       visible.width >= 160,
+                       visible.height >= 200 {
+                        let area = visible.width * visible.height
+                        if best == nil || area > best!.area {
+                            best = (scrollView, area)
+                        }
+                    }
+                }
+
+                for subview in candidateView.subviews {
+                    scan(subview)
+                }
+            }
+
+            scan(rootView)
+            guard let target = best?.scrollView else { return }
+            let current = host.contentScrollView(for: .bottom)
+            if current !== target || current?.window !== window {
+                host.setContentScrollView(target, for: .bottom)
+            }
+        }
     }
 }
 
