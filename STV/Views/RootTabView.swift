@@ -99,13 +99,13 @@ struct RootTabView: View {
             let useNativeLiquidTabBar: Bool = {
                 #if compiler(>=6.2)
                 if #available(iOS 26.0, *) {
-                    return theme.visualTheme == .liquidGlass && !metrics.useRail
+                    return theme.visualTheme == .liquidGlass
                 }
                 #endif
                 return false
             }()
             let showNav = RootTabNavVisibility.shouldShowNav(pathIsEmpty: paths[tab].isEmpty, atRoot: atRoot[tab])
-            let showRail = showNav && metrics.useRail
+            let showRail = showNav && metrics.useRail && !useNativeLiquidTabBar
             let showBottomBar = showNav && !metrics.useRail && !useNativeLiquidTabBar
             let rootBg = STVTheme.bg
             let playerExpanded = musicPlayer.showFullPlayer
@@ -131,11 +131,6 @@ struct RootTabView: View {
                     .tint(STVTheme.accent)
                     .overlay(alignment: .bottom) {
                         if !useNativeLiquidTabBar {
-                            // On asymmetric horizontal-cutout screens (e.g. iPhone Duo folded outer display with a
-                            // top-right cutout), center the bottom dock across the full physical width since the
-                            // bottom edge has no cutout, and lock mini-bars to GlassTabBar's exact 440pt max width.
-                            let fullBottomWidth = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
-                            let bottomCenterShift = (geo.safeAreaInsets.trailing - geo.safeAreaInsets.leading) * 0.5
                             ZStack(alignment: .bottom) {
                                 // Keep GlassTabBar stably mounted on compact widths instead of tearing down /
                                 // re-inserting LiquidGlassGroup mid-swipe-back, which can leave the bar invisible on iOS 18/26.
@@ -165,20 +160,18 @@ struct RootTabView: View {
                                         .animation(DS.motion(DS.select, reduce: reduceMotion), value: showBottomBar)
                                 }
                             }
-                            .frame(width: fullBottomWidth)
-                            .offset(x: bottomCenterShift)
                             .animation(DS.motion(DS.select, reduce: reduceMotion), value: musicPlayer.shouldShowGlobalMiniBar)
                             .animation(DS.motion(DS.select, reduce: reduceMotion), value: novelAudio.shouldShowGlobalMiniBar)
                         }
                     }
                     .overlay(alignment: .bottomTrailing) {
-                        if metrics.useRail && novelAudio.shouldShowGlobalMiniBar && !playerExpanded {
+                        if !useNativeLiquidTabBar && metrics.useRail && novelAudio.shouldShowGlobalMiniBar && !playerExpanded {
                             NovelAudioMiniPlayerBar()
                                 .frame(maxWidth: 360)
                                 .padding(.trailing, 20)
                                 .padding(.bottom, 16)
                                 .transition(DS.transition(.move(edge: .bottom).combined(with: .opacity), reduce: reduceMotion))
-                        } else if metrics.useRail && musicPlayer.shouldShowGlobalMiniBar && !playerExpanded {
+                        } else if !useNativeLiquidTabBar && metrics.useRail && musicPlayer.shouldShowGlobalMiniBar && !playerExpanded {
                             MusicMiniPlayerBar(playerNS: musicPlayerNS)
                                 .frame(maxWidth: 560)
                                 .padding(.trailing, 20)
@@ -212,7 +205,7 @@ struct RootTabView: View {
                     .compatOnChange(of: colorScheme) { _ in
                         StatusBarGate.shared.refreshAppearance()
                     }
-                    if metrics.useRail {
+                    if !useNativeLiquidTabBar && metrics.useRail {
                         GlassNavigationRail(selection: $tab, items: navItems, searchTag: Self.searchTabId) { i in
                             handleTabReselect(i)
                         }
@@ -345,6 +338,7 @@ struct RootTabView: View {
                 }
             }
         }
+        .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.onScrollDown)
         .modifier(NativeLiquidTabAccessoryModifier(
             isEnabled: hasAccessory,
@@ -371,7 +365,6 @@ struct RootTabView: View {
             nativeTabRootContent(idx)
         }
         .environment(\.rootTabActive, active)
-        .toolbar((!paths[idx].isEmpty || !atRoot[idx]) ? .hidden : .automatic, for: .tabBar)
     }
 
     @available(iOS 26.0, *)
@@ -610,9 +603,33 @@ private struct NavRootLifecycleObserver: UIViewControllerRepresentable {
             if let fgObserver { NotificationCenter.default.removeObserver(fgObserver) }
         }
 
+        private func applyNativeTabBarHidden(_ hidden: Bool, animated: Bool) {
+            if #available(iOS 18.0, *) {
+                guard let tbc = tabBarController, tbc.isTabBarHidden != hidden else { return }
+                tbc.setTabBarHidden(hidden, animated: animated)
+            }
+        }
+
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
+            let isReturningToRoot = (navigationController?.viewControllers.count ?? 1) <= 1
             if let coord = navigationController?.transitionCoordinator {
+                if !coord.isInteractive && isReturningToRoot {
+                    // Non-interactive pop (back button): reveal native tab bar immediately alongside the pop animation.
+                    applyNativeTabBarHidden(false, animated: animated)
+                    onAtRootChange?(true)
+                } else if coord.isInteractive {
+                    // Interactive swipe-back: reveal the instant the user commits the pop gesture.
+                    coord.notifyWhenInteractionChanges { [weak self] ctx in
+                        if !ctx.isCancelled {
+                            let atRootNow = (self?.navigationController?.viewControllers.count ?? 1) <= 1
+                            if atRootNow {
+                                self?.applyNativeTabBarHidden(false, animated: true)
+                                self?.onAtRootChange?(true)
+                            }
+                        }
+                    }
+                }
                 coord.animate(alongsideTransition: nil) { [weak self] ctx in
                     // Extract `isCancelled` synchronously: UIKit's `_UIViewControllerTransitionCoordinator`
                     // holds an unretained `_mainContext` that is deallocated once the completion returns,
@@ -623,6 +640,10 @@ private struct NavRootLifecycleObserver: UIViewControllerRepresentable {
                     }
                 }
             } else {
+                if isReturningToRoot {
+                    applyNativeTabBarHidden(false, animated: animated)
+                    onAtRootChange?(true)
+                }
                 DispatchQueue.main.async { [weak self] in
                     self?.syncDepth(allowHeal: false)
                 }
@@ -640,6 +661,7 @@ private struct NavRootLifecycleObserver: UIViewControllerRepresentable {
             super.viewWillDisappear(animated)
             let count = navigationController?.viewControllers.count ?? 1
             if count > 1 {
+                applyNativeTabBarHidden(true, animated: animated)
                 DispatchQueue.main.async { [weak self] in
                     self?.syncDepth(allowHeal: false)
                 }
@@ -657,7 +679,11 @@ private struct NavRootLifecycleObserver: UIViewControllerRepresentable {
             guard let nav = navigationController else { return }
             let count = nav.viewControllers.count
             let hasTransition = nav.transitionCoordinator != nil
-            onAtRootChange?(count <= 1)
+            let atRootNow = count <= 1
+            if !hasTransition {
+                applyNativeTabBarHidden(!atRootNow, animated: false)
+            }
+            onAtRootChange?(atRootNow)
             if allowHeal && RootTabNavVisibility.shouldHealStalePath(
                 navStackCount: count,
                 pathIsEmpty: pathIsEmpty,
