@@ -674,10 +674,15 @@ struct JSVideoProvider: SiteProvider {
     }
 
     func detail(_ s: HGSeries) async throws -> HGSeriesDetail {
+        try await detail(s, page: 1, cursor: nil)
+    }
+
+    func detail(_ s: HGSeries, page p: Int, cursor: String? = nil) async throws -> HGSeriesDetail {
         if PluginStore.snapshot(pluginID)?.manifest.type == .live {
             return try await FootballLiveJSProvider.detail(s, pluginID: pluginID)
         }
-        var arguments: [String: Any] = ["id": s.seriesId]
+        var arguments: [String: Any] = ["id": s.seriesId, "page": max(1, p)]
+        if let cursor, !cursor.isEmpty { arguments["cursor"] = cursor }
         if let match = s.liveMatch {
             var home: [String: Any] = ["name": match.home.name]
             if let logo = match.home.logo { home["logo"] = logo }
@@ -780,7 +785,24 @@ struct JSVideoProvider: SiteProvider {
         det.hotText = PluginOut.s(o["hotText"], max: 40)
         det.blocks = await parseDetailBlocks(o["blocks"])
         if PluginOut.s(o["mode"], max: 20).lowercased() == "list" {
-            det.nestedItems = PluginOut.unique(((o["items"] as? [[String: Any]]) ?? []).prefix(120).compactMap(series)) { $0.id }
+            det.nestedItems = PluginOut.unique(((o["items"] as? [[String: Any]]) ?? []).prefix(2000).compactMap(series)) { $0.id }
+            let rawTotal = (o["total"] as? NSNumber)?.intValue
+                ?? (o["totalCount"] as? NSNumber)?.intValue
+                ?? Int(PluginOut.s(o["total"] ?? o["totalCount"], max: 20))
+                ?? 0
+            det.nestedTotal = max(rawTotal, det.nestedItems.count)
+            det.nestedHasMore = (o["hasMore"] as? Bool) ?? ((o["hasMore"] as? NSNumber)?.boolValue ?? false)
+            let explicitNext = (o["nextPage"] as? NSNumber)?.intValue ?? (max(1, p) + 1)
+            det.nestedNextPage = max(max(1, p) + 1, explicitNext)
+            det.nestedNextCursor = PluginOut.s(o["nextCursor"] ?? o["cursor"], max: 500).nilIfEmpty
+            if !det.nestedItems.isEmpty || det.nestedTotal > 0 {
+                if det.cover.isEmpty, let firstCover = det.nestedItems.first(where: { !$0.cover.isEmpty })?.cover {
+                    det.cover = firstCover
+                }
+                if epLabel.isEmpty {
+                    det.episodeLabel = "共 \(max(det.nestedTotal, det.nestedItems.count)) 部作品"
+                }
+            }
         }
         return det
     }
