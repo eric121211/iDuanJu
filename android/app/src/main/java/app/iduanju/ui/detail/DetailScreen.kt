@@ -23,16 +23,35 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.PlayerView
+import app.iduanju.ui.player.PlayerHttp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -132,8 +151,37 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
     var err by remember(seriesId) { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var switchSourceOpen by remember { mutableStateOf(false) }
+    var nestedLoadingMore by remember(activeSid) { mutableStateOf(false) }
+    var nestedLoadError by remember(activeSid) { mutableStateOf<String?>(null) }
+    val detailScope = rememberCoroutineScope()
 
-    val availableSwitchSources = remember(activeSid, ia.plugins.plugins.toList(), ia.cms.sites.toList(), ia.cms.adultUnlocked, ia.tvbox.activeRepo) {
+    fun loadMoreNested() {
+        val current = d ?: return
+        if (nestedLoadingMore || !current.nestedHasMore) return
+        val targetSid = activeSid
+        nestedLoadingMore = true
+        nestedLoadError = null
+        detailScope.launch {
+            try {
+                val updated = app.iduanju.data.Catalog.loadNestedNextPage(targetSid, current)
+                if (activeSid == targetSid && d?.seriesId == current.seriesId) {
+                    d = updated
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (activeSid == targetSid) {
+                    nestedLoadError = e.message ?: "加载失败"
+                }
+            } finally {
+                if (activeSid == targetSid) {
+                    nestedLoadingMore = false
+                }
+            }
+        }
+    }
+
+    val availableSwitchSources = remember(activeSid, ia.plugins.plugins.toList(), ia.settings.adultUnlocked) {
         collectSwitchableSources(ia, activeSid)
     }
     val canSwitchSource = availableSwitchSources.isNotEmpty() && d?.isLive != true
@@ -199,6 +247,14 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
         app.iduanju.ui.player.EpisodeCache.warm(ep, lib.preferredQuality(activeSid))
     }
     val scroll = rememberScrollState()
+    LaunchedEffect(scroll.value, scroll.maxValue, d?.nestedHasMore, d?.nestedItems?.size, nestedLoadingMore, nestedLoadError) {
+        val cur = d
+        if (cur != null && cur.nestedHasMore && !nestedLoadingMore && nestedLoadError == null &&
+            scroll.maxValue > 0 && scroll.value >= scroll.maxValue - 600
+        ) {
+            loadMoreNested()
+        }
+    }
     LaunchedEffect(d) {
         if (d != null && app.iduanju.BuildConfig.DEBUG && app.iduanju.ui.UiEvidence.scroll) {
             kotlinx.coroutines.delay(1200)
@@ -231,10 +287,10 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
 
     val live = d?.isLive == true
     val resumeEp = resume?.let { r -> eps.firstOrNull { it.ep == r.episodeNumber } ?: eps.getOrNull(r.episodeIndex) }
-    val startEp = (if (live && resume != null) eps.getOrNull(app.iduanju.core.tvbox.LiveKey(resume.episodeNumber, resume.episodeGroup, resume.episodeTitle).find(eps))?.ep else resumeEp?.ep ?: resume?.episodeNumber)
+    val startEp = (if (live && resume != null) eps.getOrNull(app.iduanju.core.hongguo.LiveChannelKey(resume.episodeNumber, resume.episodeGroup, resume.episodeTitle).find(eps))?.ep else resumeEp?.ep ?: resume?.episodeNumber)
         ?: eps.firstOrNull()?.ep ?: 1
     val play: (String, Int) -> Unit = { s, ep ->
-        if (live) eps.firstOrNull { it.ep == ep }?.let { app.iduanju.data.Catalog.rememberChannel(s, app.iduanju.core.tvbox.LiveKey(ep, it.page.orEmpty(), it.title)) }
+        if (live) eps.firstOrNull { it.ep == ep }?.let { app.iduanju.data.Catalog.rememberChannel(s, app.iduanju.core.hongguo.LiveChannelKey(ep, it.page.orEmpty(), it.title)) }
         onPlay(s, ep)
     }
     val playTitle = when {
@@ -339,7 +395,11 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
                                 InlineStatsRow(dd)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (dd.blocks.isEmpty() && dd.nestedItems.isEmpty()) {
-                                        PrimaryPlayButton(playTitle, resumeFraction, eps.isNotEmpty(), Modifier.weight(1f), height = 48.dp) { play(activeSid, startEp) }
+                                        if (dd.isUpcoming) {
+                                            PrimaryReserveButton(activeSid, dd, Modifier.weight(1f), height = 48.dp)
+                                        } else {
+                                            PrimaryPlayButton(playTitle, resumeFraction, eps.isNotEmpty(), Modifier.weight(1f), height = 48.dp) { play(activeSid, startEp) }
+                                        }
                                     }
                                     Heart(activeSid, dd, 48.dp)
                                     if (canSwitchSource) SwitchSourceButton(48.dp) { switchSourceOpen = true }
@@ -369,6 +429,9 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
                                     startEp = startEp,
                                     canSwitchSource = canSwitchSource,
                                     onSwitchSource = { switchSourceOpen = true },
+                                    nestedLoadingMore = nestedLoadingMore,
+                                    nestedLoadError = nestedLoadError,
+                                    onLoadMoreNested = { loadMoreNested() },
                                     showActions = false,
                                     onActions = { actionsBottom = it },
                                 )
@@ -399,6 +462,11 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
                         if (dd.nestedItems.isNotEmpty()) {
                             RichNestedListSection(
                                 items = dd.nestedItems,
+                                total = dd.nestedTotal,
+                                hasMore = dd.nestedHasMore,
+                                loadingMore = nestedLoadingMore,
+                                loadError = nestedLoadError,
+                                onLoadMore = { loadMoreNested() },
                                 horizontalPadding = 24.dp,
                                 onOpenSeries = onOpenSeries,
                             )
@@ -474,6 +542,9 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
                                 startEp = startEp,
                                 canSwitchSource = canSwitchSource,
                                 onSwitchSource = { switchSourceOpen = true },
+                                nestedLoadingMore = nestedLoadingMore,
+                                nestedLoadError = nestedLoadError,
+                                onLoadMoreNested = { loadMoreNested() },
                             ) { actionsBottom = it }
                             err != null -> ErrorState(err!!, Modifier.padding(top = 12.dp)) { reload++ }
                             else -> Column(Modifier.padding(horizontal = 20.dp).padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -798,6 +869,56 @@ private fun InlineStatsRow(d: HGSeriesDetail, modifier: Modifier = Modifier) {
 
 /** Coral-red Heart button (`c.favorite` #FF5FA8 when active, matching iOS STVTheme.favorite). */
 @Composable
+private fun PrimaryReserveButton(
+    sid: String,
+    d: HGSeriesDetail,
+    modifier: Modifier = Modifier,
+    height: Dp = 48.dp,
+) {
+    val c = IdjThemeColors
+    val lib = IdjApp.instance.library
+    val context = LocalContext.current
+    val haptics = rememberHaptics()
+    val reserved = lib.isFavorite(sid)
+    val label = if (reserved) {
+        d.releaseDateLabel?.let { "已预约 · $it" } ?: "已预约（已同步书架）"
+    } else {
+        d.releaseDateLabel?.let { "预约 · $it" } ?: "预约上线"
+    }
+    Row(
+        modifier
+            .height(height)
+            .clip(CircleShape)
+            .background(if (reserved) c.accentSoft else c.accent)
+            .then(if (reserved) Modifier.border(1.dp, c.accent.copy(alpha = 0.42f), CircleShape) else Modifier)
+            .pressClick(label = label) {
+                haptics.tick()
+                lib.toggleFavorite(sid, d.title, d.cover)
+                val msg = if (reserved) "已取消预约" else "已预约并同步至云端书架"
+                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+            }
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        Icon(
+            if (reserved) Icons.Filled.NotificationsActive else Icons.Filled.Notifications,
+            null,
+            tint = if (reserved) c.accent else c.onAccent,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            label,
+            color = if (reserved) c.accent else c.onAccent,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 private fun Heart(sid: String, d: HGSeriesDetail, size: Dp, floating: Boolean = false) {
     val c = IdjThemeColors
     val lib = IdjApp.instance.library
@@ -1002,7 +1123,11 @@ private fun TabletPortraitHero(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (d.blocks.isEmpty() && d.nestedItems.isEmpty()) {
-                        PrimaryPlayButton(playTitle, resumeFraction, d.episodes.isNotEmpty(), Modifier.weight(1f), height = 50.dp) { onPlay(sid, startEp) }
+                        if (d.isUpcoming) {
+                            PrimaryReserveButton(sid, d, Modifier.weight(1f), height = 50.dp)
+                        } else {
+                            PrimaryPlayButton(playTitle, resumeFraction, d.episodes.isNotEmpty(), Modifier.weight(1f), height = 50.dp) { onPlay(sid, startEp) }
+                        }
                     }
                     Heart(sid, d, 50.dp)
                     if (canSwitchSource) SwitchSourceButton(50.dp, onClick = onSwitchSource)
@@ -1046,6 +1171,9 @@ private fun DetailBody(
     startEp: Int,
     canSwitchSource: Boolean = false,
     onSwitchSource: () -> Unit = {},
+    nestedLoadingMore: Boolean = false,
+    nestedLoadError: String? = null,
+    onLoadMoreNested: () -> Unit = {},
     showActions: Boolean = true,
     onActions: (Float) -> Unit,
 ) {
@@ -1059,7 +1187,11 @@ private fun DetailBody(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (d.blocks.isEmpty() && d.nestedItems.isEmpty()) {
-                PrimaryPlayButton(playTitle, resumeFraction, eps.isNotEmpty(), Modifier.weight(1f), height = 48.dp) { onPlay(sid, startEp) }
+                if (d.isUpcoming) {
+                    PrimaryReserveButton(sid, d, Modifier.weight(1f), height = 48.dp)
+                } else {
+                    PrimaryPlayButton(playTitle, resumeFraction, eps.isNotEmpty(), Modifier.weight(1f), height = 48.dp) { onPlay(sid, startEp) }
+                }
             }
             Heart(sid, d, 48.dp)
             if (canSwitchSource) SwitchSourceButton(48.dp, onClick = onSwitchSource)
@@ -1072,8 +1204,14 @@ private fun DetailBody(
     if (uniqueTags.isNotEmpty()) {
         LazyRow(Modifier.padding(top = 14.dp), contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(uniqueTags, key = { it }) { t ->
-                Box(Modifier.height(24.dp).clip(RoundedCornerShape(7.dp)).background(c.glass).padding(horizontal = 9.dp), contentAlignment = Alignment.Center) {
-                    Text(t, color = c.secondary, fontSize = 11.5.sp)
+                Box(
+                    Modifier.height(24.dp).clip(RoundedCornerShape(7.dp)).background(c.glass)
+                        .border(0.6.dp, c.hairline, RoundedCornerShape(7.dp))
+                        .clickable { go(actorSearchRoute(t, sid)) }
+                        .padding(horizontal = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("#$t", color = c.secondary, fontSize = 11.5.sp, maxLines = 1)
                 }
             }
         }
@@ -1103,6 +1241,11 @@ private fun DetailBody(
     if (d.nestedItems.isNotEmpty()) {
         RichNestedListSection(
             items = d.nestedItems,
+            total = d.nestedTotal,
+            hasMore = d.nestedHasMore,
+            loadingMore = nestedLoadingMore,
+            loadError = nestedLoadError,
+            onLoadMore = onLoadMoreNested,
             horizontalPadding = 20.dp,
             onOpenSeries = onOpenSeries,
         )
@@ -1128,46 +1271,215 @@ private fun DetailBody(
 @Composable
 private fun RichNestedListSection(
     items: List<HGSeries>,
+    total: Int = 0,
+    hasMore: Boolean = false,
+    loadingMore: Boolean = false,
+    loadError: String? = null,
+    onLoadMore: () -> Unit = {},
     horizontalPadding: Dp,
     onOpenSeries: (String) -> Unit,
 ) {
     val c = IdjThemeColors
+    var gridMode by remember { mutableStateOf(true) }
+    val displayTotal = maxOf(total, items.size)
+    val badgeLabel = if (hasMore && displayTotal > items.size) "已加载 ${items.size} / 共 $displayTotal 部" else "共 $displayTotal 部"
+    val prefersLandscape = remember(items) {
+        val sample = items.take(8)
+        val wide = sample.count { it.orientation.equals("landscape", ignoreCase = true) || it.duration > 0 }
+        wide >= ((sample.size + 1) / 2).coerceAtLeast(1)
+    }
+
     Column(
         Modifier.fillMaxWidth().padding(horizontal = horizontalPadding).padding(top = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items.forEach { item ->
-            Row(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(c.card)
-                    .border(0.7.dp, c.hairline, RoundedCornerShape(14.dp))
-                    .pressClick(0.985f, label = item.title) {
-                        app.iduanju.data.Catalog.rememberPreview(item.seriesId, item.title, item.cover)
-                        onOpenSeries(item.seriesId)
-                    }
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("作品列表", color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text(
+                badgeLabel,
+                color = c.secondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(CircleShape).background(c.glass).padding(horizontal = 9.dp, vertical = 3.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.size(34.dp).clip(CircleShape).background(c.glass)
+                    .pressClick(label = if (gridMode) "切换为列表视图" else "切换为网格视图") { gridMode = !gridMode },
+                contentAlignment = Alignment.Center,
             ) {
-                if (item.cover.isNotEmpty()) {
-                    Box(Modifier.size(112.dp, 70.dp).clip(RoundedCornerShape(10.dp)).background(c.glass)) {
-                        AsyncImage(item.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                Icon(
+                    if (gridMode) Icons.AutoMirrored.Rounded.ViewList else Icons.Filled.GridView,
+                    null,
+                    tint = c.secondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        if (gridMode) {
+            val cols = if (prefersLandscape) 2 else 3
+            val aspect = if (prefersLandscape) 16f / 9f else 3f / 4f
+            items.chunked(cols).forEach { rowItems ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    rowItems.forEach { item ->
+                        val meta = item.subtitle?.takeIf { it.isNotBlank() } ?: item.tags.take(2).joinToString(" · ")
+                        val badge = meta.substringBefore("·").trim().takeIf { it.isNotEmpty() && it.length <= 12 }
+                        Column(
+                            Modifier.weight(1f)
+                                .pressClick(0.98f, label = item.title) {
+                                    app.iduanju.data.Catalog.rememberPreview(item.seriesId, item.title, item.cover)
+                                    onOpenSeries(item.seriesId)
+                                },
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                Modifier.fillMaxWidth().aspectRatio(aspect)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(c.glass)
+                                    .border(0.6.dp, c.hairline, RoundedCornerShape(12.dp)),
+                            ) {
+                                if (item.cover.isNotEmpty()) {
+                                    AsyncImage(item.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                }
+                                if (badge != null) {
+                                    Text(
+                                        badge,
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color.Black.copy(0.68f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                item.title,
+                                color = c.text,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                lineHeight = 18.sp,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (meta.isNotEmpty()) {
+                                Text(meta, color = c.secondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    repeat(cols - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        } else {
+            items.forEach { item ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(c.card)
+                        .border(0.7.dp, c.hairline, RoundedCornerShape(14.dp))
+                        .pressClick(0.985f, label = item.title) {
+                            app.iduanju.data.Catalog.rememberPreview(item.seriesId, item.title, item.cover)
+                            onOpenSeries(item.seriesId)
+                        }
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (item.cover.isNotEmpty()) {
+                        Box(Modifier.size(136.dp, 80.dp).clip(RoundedCornerShape(10.dp)).background(c.glass)) {
+                            AsyncImage(item.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(item.title, color = c.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val meta = item.subtitle?.takeIf { it.isNotBlank() } ?: item.tags.take(2).joinToString(" · ")
+                        if (meta.isNotEmpty()) {
+                            Text(meta, color = c.secondary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(item.title, color = c.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val meta = item.subtitle?.takeIf { it.isNotBlank() } ?: item.tags.take(2).joinToString(" · ")
-                    if (meta.isNotEmpty()) {
-                        Text(meta, color = c.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.tertiary, modifier = Modifier.size(18.dp))
+            }
+        }
+
+        when {
+            loadingMore -> Row(
+                Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassSpinner(size = 16.dp, stroke = 2.dp)
+                Text("正在加载更多…", color = c.secondary, fontSize = 12.5.sp)
+            }
+            loadError != null && hasMore -> Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    "$loadError · 点击重试",
+                    color = c.secondary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(CircleShape).background(c.glass)
+                        .pressClick(label = "重试加载更多") { onLoadMore() }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
+            hasMore -> Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    "加载更多",
+                    color = c.accent,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(CircleShape).background(c.accentSoft)
+                        .pressClick(label = "加载更多") { onLoadMore() }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+            items.size > 24 -> Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Text("已加载全部 ${items.size} 部", color = c.tertiary, fontSize = 12.sp)
             }
         }
     }
 }
 
+private sealed interface RichBlockRenderItem {
+    val key: String
+    data class Single(val block: HGDetailBlock) : RichBlockRenderItem { override val key: String get() = block.id }
+    data class VideoGroup(override val key: String, val variants: List<HGDetailBlock.Video>) : RichBlockRenderItem
+}
+
+private fun groupRichBlocks(blocks: List<HGDetailBlock>): List<RichBlockRenderItem> {
+    val out = ArrayList<RichBlockRenderItem>()
+    var i = 0
+    while (i < blocks.size) {
+        val blk = blocks[i]
+        if (blk is HGDetailBlock.Video) {
+            val group = mutableListOf(blk)
+            var j = i + 1
+            while (j < blocks.size) {
+                val next = blocks[j]
+                if (next is HGDetailBlock.Video && next.poster == blk.poster) {
+                    group += next
+                    j++
+                } else break
+            }
+            out += RichBlockRenderItem.VideoGroup("vg-${blk.id}", group)
+            i = j
+        } else {
+            out += RichBlockRenderItem.Single(blk)
+            i++
+        }
+    }
+    return out
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun RichDetailBlocksSection(
     blocks: List<HGDetailBlock>,
@@ -1179,120 +1491,110 @@ private fun RichDetailBlocksSection(
 ) {
     val c = IdjThemeColors
     var lightboxUrl by remember { mutableStateOf<String?>(null) }
+    var activePlayerId by remember { mutableStateOf<String?>(null) }
+    val renderItems = remember(blocks) { groupRichBlocks(blocks) }
+    val galleryImages = remember(blocks) { blocks.filterIsInstance<HGDetailBlock.Image>().map { it.url } }
+
+    DisposableEffect(Unit) {
+        onDispose { activePlayerId = null }
+    }
 
     Column(
         Modifier.fillMaxWidth().padding(horizontal = horizontalPadding).padding(top = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        blocks.forEach { block ->
-            when (block) {
-                is HGDetailBlock.Text -> {
-                    Text(
-                        text = block.text,
-                        color = if (block.heading) c.text else c.secondary,
-                        fontSize = if (block.heading) 18.sp else 15.sp,
-                        fontWeight = if (block.heading) FontWeight.Bold else FontWeight.Normal,
-                        lineHeight = if (block.heading) 24.sp else 23.sp,
-                        modifier = Modifier.fillMaxWidth().padding(top = if (block.heading) 6.dp else 0.dp),
+        renderItems.forEach { item ->
+            when (item) {
+                is RichBlockRenderItem.VideoGroup -> {
+                    InlineBlockVideoPlayer(
+                        groupId = item.key,
+                        variants = item.variants,
+                        fallbackTitle = fallbackTitle,
+                        fallbackPoster = fallbackPoster,
+                        sourceName = sourceName,
+                        activePlayerId = activePlayerId,
+                        onActivate = { activePlayerId = it },
+                        onFullscreen = { v ->
+                            activePlayerId = null
+                            val poster = v.poster ?: fallbackPoster
+                            val clipTitle = v.caption?.takeIf { it.isNotBlank() } ?: fallbackTitle
+                            val kind = if (v.format.equals("hls", ignoreCase = true) || v.url.contains(".m3u8", ignoreCase = true)) {
+                                HGStreamKind.hls
+                            } else {
+                                HGStreamKind.mp4Clear
+                            }
+                            val st = HGStream(
+                                streamId = v.id,
+                                quality = v.format.uppercase(),
+                                url = v.url,
+                                kind = kind,
+                                headers = v.headers,
+                                format = v.format,
+                                lan = false,
+                            )
+                            val directSid = app.iduanju.data.Catalog.registerDirectVideo(
+                                title = clipTitle,
+                                cover = poster,
+                                source = sourceName,
+                                stream = st,
+                            )
+                            onPlay(directSid, 1)
+                        },
                     )
                 }
-                is HGDetailBlock.Image -> {
-                    val context = LocalContext.current
-                    // URL-scoped: a reused block must not inherit the previous image's height.
-                    var imageAspectRatio by remember(block.url) { mutableFloatStateOf(1f) }
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BoxWithConstraints(
-                            Modifier.fillMaxWidth().aspectRatio(imageAspectRatio)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(c.glass)
-                                .border(0.6.dp, c.hairline, RoundedCornerShape(12.dp))
-                                .pressClick(0.99f, label = block.caption ?: "查看大图") { lightboxUrl = block.url },
-                        ) {
-                            val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceAtLeast(1)
-                            val request = remember(context, block.url, widthPx) {
-                                // Bound decode width, not height, so tall images keep their detail.
-                                ImageRequest.Builder(context).data(block.url)
-                                    .size(Size(Dimension.Pixels(widthPx), Dimension.Undefined))
-                                    .scale(Scale.FIT)
-                                    .build()
-                            }
-                            AsyncImage(
-                                request, block.caption, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
-                                onSuccess = { state ->
-                                    val size = state.painter.intrinsicSize
-                                    if (size.width > 0f && size.height > 0f) {
-                                        val ratio = size.width / size.height
-                                        if (ratio.isFinite() && ratio > 0f) imageAspectRatio = ratio
-                                    }
-                                },
-                            )
-                        }
-                        if (!block.caption.isNullOrBlank()) {
-                            Text(block.caption!!, color = c.tertiary, fontSize = 12.sp)
-                        }
+                is RichBlockRenderItem.Single -> when (val block = item.block) {
+                    is HGDetailBlock.Text -> {
+                        Text(
+                            text = block.text,
+                            color = if (block.heading) c.text else c.secondary,
+                            fontSize = if (block.heading) 18.sp else 15.sp,
+                            fontWeight = if (block.heading) FontWeight.Bold else FontWeight.Normal,
+                            lineHeight = if (block.heading) 24.sp else 23.sp,
+                            modifier = Modifier.fillMaxWidth().padding(top = if (block.heading) 6.dp else 0.dp),
+                        )
                     }
-                }
-                is HGDetailBlock.Video -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val poster = block.poster ?: fallbackPoster
-                        val clipTitle = block.caption?.takeIf { it.isNotBlank() } ?: fallbackTitle
-                        Box(
-                            Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(c.glass)
-                                .border(0.8.dp, c.hairline, RoundedCornerShape(14.dp))
-                                .pressClick(0.985f, label = clipTitle) {
-                                    val kind = if (block.format.equals("hls", ignoreCase = true) || block.url.contains(".m3u8", ignoreCase = true)) {
-                                        HGStreamKind.hls
-                                    } else {
-                                        HGStreamKind.mp4Clear
-                                    }
-                                    val st = HGStream(
-                                        streamId = block.id,
-                                        quality = block.format.uppercase(),
-                                        url = block.url,
-                                        kind = kind,
-                                        headers = block.headers,
-                                        format = block.format,
-                                        lan = false,
-                                    )
-                                    val directSid = app.iduanju.data.Catalog.registerDirectVideo(
-                                        title = clipTitle,
-                                        cover = poster,
-                                        source = sourceName,
-                                        stream = st,
-                                    )
-                                    onPlay(directSid, 1)
-                                },
-                        ) {
-                            if (poster.isNotEmpty()) {
-                                AsyncImage(poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                            }
-                            Box(Modifier.fillMaxSize().background(Color.Black.copy(0.30f)))
-                            Box(
-                                Modifier.align(Alignment.Center).size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(0.56f))
-                                    .border(1.dp, Color.White.copy(0.36f), CircleShape),
-                                contentAlignment = Alignment.Center,
+                    is HGDetailBlock.Image -> {
+                        val context = LocalContext.current
+                        var imageAspectRatio by remember(block.url) { mutableFloatStateOf(1f) }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            BoxWithConstraints(
+                                Modifier.fillMaxWidth().aspectRatio(imageAspectRatio)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(c.glass)
+                                    .border(0.6.dp, c.hairline, RoundedCornerShape(12.dp))
+                                    .pressClick(0.99f, label = block.caption ?: "查看大图") { lightboxUrl = block.url },
                             ) {
-                                Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(30.dp))
+                                val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceAtLeast(1)
+                                val request = remember(context, block.url, widthPx) {
+                                    ImageRequest.Builder(context).data(block.url)
+                                        .size(Size(Dimension.Pixels(widthPx), Dimension.Undefined))
+                                        .scale(Scale.FIT)
+                                        .build()
+                                }
+                                AsyncImage(
+                                    request, block.caption, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+                                    onSuccess = { state ->
+                                        val size = state.painter.intrinsicSize
+                                        if (size.width > 0f && size.height > 0f) {
+                                            val ratio = size.width / size.height
+                                            if (ratio.isFinite() && ratio > 0f) imageAspectRatio = ratio
+                                        }
+                                    },
+                                )
                             }
-                            Text(
-                                block.format.uppercase(),
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(0.62f))
-                                    .padding(horizontal = 7.dp, vertical = 3.dp),
-                            )
-                        }
-                        if (!block.caption.isNullOrBlank()) {
-                            Text(block.caption!!, color = c.secondary, fontSize = 12.5.sp)
+                            if (!block.caption.isNullOrBlank()) {
+                                Text(block.caption!!, color = c.tertiary, fontSize = 12.sp)
+                            }
                         }
                     }
+                    is HGDetailBlock.Audio -> {
+                        InlineBlockAudioPlayer(
+                            block = block,
+                            activePlayerId = activePlayerId,
+                            onActivate = { activePlayerId = it },
+                        )
+                    }
+                    is HGDetailBlock.Video -> Unit
                 }
             }
         }
@@ -1300,20 +1602,381 @@ private fun RichDetailBlocksSection(
 
     val previewUrl = lightboxUrl
     if (previewUrl != null) {
+        val pages = if (galleryImages.isNotEmpty()) galleryImages else listOf(previewUrl)
+        val initialPage = pages.indexOf(previewUrl).coerceAtLeast(0)
+        val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { pages.size })
         Dialog(
             onDismissRequest = { lightboxUrl = null },
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
-            Box(Modifier.fillMaxSize().background(Color.Black).clickable { lightboxUrl = null }) {
-                AsyncImage(previewUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                Box(
-                    Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp).size(40.dp)
-                        .clip(CircleShape).background(Color.Black.copy(0.62f))
-                        .pressClick(0.92f, label = "关闭预览") { lightboxUrl = null },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.Close, null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { idx ->
+                    Box(Modifier.fillMaxSize().clickable { lightboxUrl = null }) {
+                        AsyncImage(pages[idx], null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    }
                 }
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (pages.size > 1) {
+                        Text(
+                            "${pagerState.currentPage + 1} / ${pages.size}",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clip(CircleShape).background(Color.Black.copy(0.60f)).padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
+                    Box(
+                        Modifier.size(40.dp)
+                            .clip(CircleShape).background(Color.Black.copy(0.62f))
+                            .pressClick(0.92f, label = "关闭预览") { lightboxUrl = null },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.Close, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatInlineClock(sec: Long): String {
+    val s = sec.coerceAtLeast(0L)
+    val h = s / 3600
+    val m = (s % 3600) / 60
+    val r = s % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, r) else "%02d:%02d".format(m, r)
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun InlineBlockVideoPlayer(
+    groupId: String,
+    variants: List<HGDetailBlock.Video>,
+    fallbackTitle: String,
+    fallbackPoster: String,
+    sourceName: String,
+    activePlayerId: String?,
+    onActivate: (String?) -> Unit,
+    onFullscreen: (HGDetailBlock.Video) -> Unit,
+) {
+    val c = IdjThemeColors
+    val context = LocalContext.current
+    var selectedIdx by remember(groupId) { mutableIntStateOf(0) }
+    val current = variants[selectedIdx.coerceIn(0, (variants.size - 1).coerceAtLeast(0))]
+    val isActive = activePlayerId == groupId
+    var isPlaying by remember(groupId) { mutableStateOf(false) }
+    var isMuted by remember(groupId) { mutableStateOf(false) }
+    var isBuffering by remember(groupId) { mutableStateOf(false) }
+    var posMs by remember(groupId) { mutableLongStateOf(0L) }
+    var durMs by remember(groupId) { mutableLongStateOf(0L) }
+    var showControls by remember(groupId) { mutableStateOf(true) }
+    var errorMsg by remember(groupId) { mutableStateOf<String?>(null) }
+
+    val exoPlayer = remember(isActive, current.url) {
+        if (!isActive) null else {
+            val httpFactory = OkHttpDataSource.Factory(PlayerHttp.client(lan = false, targetUrl = current.url))
+                .setDefaultRequestProperties(PlayerHttp.safe(current.headers))
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                .build().apply {
+                    val isHls = current.format.equals("hls", ignoreCase = true) || current.url.contains(".m3u8", ignoreCase = true)
+                    val mb = MediaItem.Builder().setUri(current.url)
+                    if (isHls) mb.setMimeType(MimeTypes.APPLICATION_M3U8)
+                    setMediaItem(mb.build())
+                    volume = if (isMuted) 0f else 1f
+                    playWhenReady = true
+                    prepare()
+                }
+        }
+    }
+
+    DisposableEffect(exoPlayer) {
+        if (exoPlayer == null) {
+            isPlaying = false; isBuffering = false; posMs = 0L; durMs = 0L; errorMsg = null
+            onDispose {}
+        } else {
+            val listener = object : Player.Listener {
+                override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+                override fun onPlaybackStateChanged(state: Int) {
+                    isBuffering = state == Player.STATE_BUFFERING
+                    if (state == Player.STATE_READY && exoPlayer.duration > 0) durMs = exoPlayer.duration
+                }
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    errorMsg = error.localizedMessage ?: "无法播放，可尝试切换线路或全屏播放"
+                    isBuffering = false
+                }
+            }
+            exoPlayer.addListener(listener)
+            onDispose {
+                exoPlayer.removeListener(listener)
+                exoPlayer.release()
+            }
+        }
+    }
+
+    LaunchedEffect(exoPlayer, isActive) {
+        while (exoPlayer != null && isActive) {
+            posMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            if (exoPlayer.duration > 0) durMs = exoPlayer.duration
+            kotlinx.coroutines.delay(400)
+        }
+    }
+
+    val poster = current.poster ?: fallbackPoster
+    val clipTitle = current.caption?.takeIf { it.isNotBlank() } ?: fallbackTitle
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.Black)
+                .border(0.8.dp, c.hairline, RoundedCornerShape(14.dp)),
+        ) {
+            if (isActive && exoPlayer != null) {
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            useController = false
+                            player = exoPlayer
+                        }
+                    },
+                    update = { it.player = exoPlayer },
+                    modifier = Modifier.fillMaxSize().clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { showControls = !showControls },
+                )
+                if (isBuffering) {
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.align(Alignment.Center).size(32.dp))
+                }
+                if (errorMsg != null) {
+                    Column(
+                        Modifier.align(Alignment.Center).padding(14.dp)
+                            .clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(0.72f)).padding(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(errorMsg!!, color = Color.White, fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "重试", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clip(CircleShape).background(Color.White).clickable {
+                                    errorMsg = null; exoPlayer.prepare(); exoPlayer.play()
+                                }.padding(horizontal = 12.dp, vertical = 5.dp),
+                            )
+                            Text(
+                                "全屏播放", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clip(CircleShape).background(Color.White.copy(0.22f)).clickable {
+                                    onFullscreen(current)
+                                }.padding(horizontal = 12.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                }
+                if (showControls && errorMsg == null) {
+                    Row(
+                        Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            current.format.uppercase(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(CircleShape).background(Color.Black.copy(0.56f)).padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                Modifier.size(32.dp).clip(CircleShape).background(Color.Black.copy(0.52f)).clickable {
+                                    isMuted = !isMuted
+                                    exoPlayer.volume = if (isMuted) 0f else 1f
+                                },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            }
+                            Box(
+                                Modifier.size(32.dp).clip(CircleShape).background(Color.Black.copy(0.52f)).clickable {
+                                    onFullscreen(current)
+                                },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.Fullscreen, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().align(Alignment.BottomCenter)
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(0.75f))))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            Modifier.size(32.dp).clickable {
+                                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        Text(formatInlineClock(posMs / 1000L), color = Color.White.copy(0.9f), fontSize = 11.sp)
+                        Slider(
+                            value = if (durMs > 0) (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f) else 0f,
+                            onValueChange = { f ->
+                                if (durMs > 0) {
+                                    val target = (f * durMs).toLong()
+                                    posMs = target
+                                    exoPlayer.seekTo(target)
+                                }
+                            },
+                            modifier = Modifier.weight(1f).height(24.dp),
+                            colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent),
+                        )
+                        Text(formatInlineClock(durMs / 1000L), color = Color.White.copy(0.75f), fontSize = 11.sp)
+                    }
+                }
+            } else {
+                Box(
+                    Modifier.fillMaxSize().pressClick(0.985f, label = clipTitle) { onActivate(groupId) },
+                ) {
+                    if (poster.isNotEmpty()) {
+                        AsyncImage(poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(0.30f)))
+                    Box(
+                        Modifier.align(Alignment.Center).size(56.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(0.56f))
+                            .border(1.dp, Color.White.copy(0.36f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(30.dp))
+                    }
+                    val badge = if (variants.size > 1) "${current.format.uppercase()} · ${variants.size} 线路" else current.format.uppercase()
+                    Text(
+                        badge,
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(0.62f))
+                            .padding(horizontal = 8.dp, vertical = 3.5.dp),
+                    )
+                }
+            }
+        }
+        if (variants.size > 1) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(variants) { idx, v ->
+                    val on = idx == selectedIdx
+                    val label = v.caption?.substringBefore("/")?.trim()?.takeIf { it.isNotEmpty() && it.length <= 14 }
+                        ?: "${v.format.uppercase()} ${idx + 1}"
+                    Text(
+                        label,
+                        color = if (on) c.onAccent else c.secondary,
+                        fontSize = 12.sp,
+                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                        modifier = Modifier.clip(CircleShape)
+                            .background(if (on) c.accent else c.glass)
+                            .clickable { selectedIdx = idx }
+                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                    )
+                }
+            }
+        } else if (!current.caption.isNullOrBlank()) {
+            Text(current.caption!!, color = c.secondary, fontSize = 12.5.sp)
+        }
+    }
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun InlineBlockAudioPlayer(
+    block: HGDetailBlock.Audio,
+    activePlayerId: String?,
+    onActivate: (String?) -> Unit,
+) {
+    val c = IdjThemeColors
+    val context = LocalContext.current
+    val isActive = activePlayerId == block.id
+    var isPlaying by remember(block.id) { mutableStateOf(false) }
+    var posMs by remember(block.id) { mutableLongStateOf(0L) }
+    var durMs by remember(block.id) { mutableLongStateOf(0L) }
+
+    val exoPlayer = remember(isActive, block.url) {
+        if (!isActive) null else {
+            val httpFactory = OkHttpDataSource.Factory(PlayerHttp.client(lan = false, targetUrl = block.url))
+                .setDefaultRequestProperties(PlayerHttp.safe(block.headers))
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                .build().apply {
+                    setMediaItem(MediaItem.fromUri(block.url))
+                    playWhenReady = true
+                    prepare()
+                }
+        }
+    }
+    DisposableEffect(exoPlayer) {
+        if (exoPlayer == null) {
+            isPlaying = false; posMs = 0L; durMs = 0L
+            onDispose {}
+        } else {
+            val l = object : Player.Listener {
+                override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            }
+            exoPlayer.addListener(l)
+            onDispose { exoPlayer.removeListener(l); exoPlayer.release() }
+        }
+    }
+    LaunchedEffect(exoPlayer, isActive) {
+        while (exoPlayer != null && isActive) {
+            posMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            if (exoPlayer.duration > 0) durMs = exoPlayer.duration
+            kotlinx.coroutines.delay(400)
+        }
+    }
+
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.card)
+            .border(0.8.dp, c.hairline, RoundedCornerShape(16.dp)).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(c.accent).clickable {
+                if (isActive && exoPlayer != null) {
+                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                } else {
+                    onActivate(block.id)
+                }
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(if (isActive && isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = c.onAccent, modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(block.caption?.takeIf { it.isNotBlank() } ?: "音频 · ${block.format.uppercase()}", color = c.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(formatInlineClock(posMs / 1000L), color = c.tertiary, fontSize = 11.sp)
+                Slider(
+                    value = if (durMs > 0) (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f) else 0f,
+                    onValueChange = { f ->
+                        if (durMs > 0 && exoPlayer != null) {
+                            val target = (f * durMs).toLong()
+                            posMs = target
+                            exoPlayer.seekTo(target)
+                        }
+                    },
+                    modifier = Modifier.weight(1f).height(24.dp),
+                    colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent),
+                )
+                Text(formatInlineClock(durMs / 1000L), color = c.tertiary, fontSize = 11.sp)
             }
         }
     }
@@ -1593,8 +2256,6 @@ internal fun sourceKeyOfSid(sid: String): String = when {
         val pid = app.iduanju.core.plugin.PluginVideo.pluginId(sid)
         if (pid != null) "plugin:$pid" else sid
     }
-    sid.startsWith("cms:") -> "cms:" + sid.removePrefix("cms:").substringBefore(':')
-    sid.startsWith("tvb:") -> "tvb:" + sid.removePrefix("tvb:").substringBefore(':')
     sid.startsWith("hg:") -> "huangguo"
     sid.all { it.isDigit() } && sid.isNotEmpty() -> "hongguo"
     else -> sid
@@ -1603,24 +2264,20 @@ internal fun sourceKeyOfSid(sid: String): String = when {
 internal fun mergeSwitchableSources(
     currentSid: String,
     pluginSources: List<Pair<String, String>>,
-    cmsSources: List<Pair<String, String>>,
-    tvboxSources: List<Pair<String, String>>,
 ): List<Pair<String, String>> {
     val curKey = sourceKeyOfSid(currentSid)
     val seen = HashSet<String>()
-    val out = ArrayList<Pair<String, String>>(pluginSources.size + cmsSources.size + tvboxSources.size)
-    for (group in listOf(pluginSources, cmsSources, tvboxSources)) {
-        for (entry in group) {
-            if (entry.first != curKey && seen.add(entry.first)) {
-                out += entry
-            }
+    val out = ArrayList<Pair<String, String>>(pluginSources.size)
+    for (entry in pluginSources) {
+        if (entry.first != curKey && seen.add(entry.first)) {
+            out += entry
         }
     }
     return out
 }
 
 private fun collectSwitchableSources(ia: IdjApp, currentSid: String): List<Pair<String, String>> {
-    val adult = ia.cms.adultUnlocked
+    val adult = ia.settings.adultUnlocked
     val st = ia.settings
     val pluginSources = ia.plugins.visible(adult)
         .filter { it.type == "video" || it.type == "shortdrama" }
@@ -1628,24 +2285,7 @@ private fun collectSwitchableSources(ia: IdjApp, currentSid: String): List<Pair<
             val k = "plugin:${p.id}"
             k to st.displayLabel(k, p.name)
         }
-    val cmsSources = if (st.enableCMS) {
-        ia.cms.visibleSites.map { s ->
-            val k = "cms:${s.key}"
-            k to st.displayLabel(k, s.name)
-        }
-    } else {
-        emptyList()
-    }
-    val tvboxSources = ia.tvbox.activeRepo?.let { repo ->
-        ia.tvbox.visibleSites(repo, adult)
-            .filter {
-                it.site.searchable &&
-                    it.site.kind != app.iduanju.core.tvbox.SiteKind.Unsupported &&
-                    (!it.site.kind.isCode || repo.trusted)
-            }
-            .map { ref -> "tvb:${ref.uid}" to ref.site.name }
-    }.orEmpty()
-    return mergeSwitchableSources(currentSid, pluginSources, cmsSources, tvboxSources)
+    return mergeSwitchableSources(currentSid, pluginSources)
 }
 
 @Composable
@@ -1686,22 +2326,6 @@ private fun SwitchSourceSheet(
                                 withTimeoutOrNull(12_000L) {
                                     when {
                                         srcKey.startsWith("plugin:") -> ia.plugins.video(srcKey.removePrefix("plugin:")).search(q, 1, null).items
-                                        srcKey.startsWith("cms:") -> ia.cms.site(srcKey.removePrefix("cms:"))?.let {
-                                            app.iduanju.core.cms.MacCMS.search(it, q, 1).items
-                                        }.orEmpty()
-                                        srcKey.startsWith("tvb:") -> {
-                                            val uid = srcKey.removePrefix("tvb:")
-                                            ia.tvbox.engine.search(uid, q, 1).items
-                                                .filter { !it.folder && it.action.isEmpty() }
-                                                .map { v ->
-                                                    HGSeries(
-                                                        seriesId = v.sid,
-                                                        title = v.title,
-                                                        cover = v.cover,
-                                                        subtitle = v.remark.ifEmpty { null },
-                                                    )
-                                                }
-                                        }
                                         else -> emptyList()
                                     }
                                 }.orEmpty()
