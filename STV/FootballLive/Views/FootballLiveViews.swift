@@ -588,6 +588,10 @@ struct FootballLiveHomeView: View {
                 FootballLiveLineSelectionUnavailableView(match: route.match)
             }
         }
+        .navigationDestination(for: FootballPlayRoute.self) { route in
+            VerticalPlayerView(series: route.series, startIndex: route.startIndex,
+                               footballMatch: route.match, footballDetail: route.detail)
+        }
         .sheet(isPresented: $isDatePickerPresented) {
             NavigationView {
                 DatePicker(
@@ -1362,6 +1366,15 @@ private struct FootballLiveLineSelectionRoute: Hashable {
     let detail: FootballLiveMatchDetail?
 }
 
+/// 赛事播放路由：播放器沿用共享播放器，但比赛上下文留在赛事模块内，
+/// 因此不需要在主程序的 `Route` 里新增赛事专用分支。
+private struct FootballPlayRoute: Hashable {
+    let series: HGSeries
+    let startIndex: Int
+    let match: FootballLiveMatch
+    let detail: FootballLiveMatchDetail?
+}
+
 /// 比分下方只显示进行中的比赛时钟；状态统一放在右上角徽标里，
 /// 避免「中场休息」「完场」等在同一张比分卡上重复出现。
 private func footballLiveClockText(_ match: FootballLiveMatch, now: Date = Date()) -> String? {
@@ -1979,7 +1992,8 @@ private struct FootballLiveLineSelectionView: View {
                     // Replace the temporary line-picker route with the player route.
                     // The shared player's back action then returns directly to match detail.
                     appNavigationPath.wrappedValue.removeLast()
-                    appNavigationPath.wrappedValue.append(Route.footballPlay(source.series, 0, match, matchDetail))
+                    appNavigationPath.wrappedValue.append(FootballPlayRoute(
+                        series: source.series, startIndex: 0, match: match, detail: matchDetail))
                 } label: {
                     HStack(spacing: 8) {
                         if isStartingPlayback { ProgressView().tint(.white) }
