@@ -110,12 +110,18 @@ extension View {
     /// Top header bar for scrolling pages: crisp solid background (no foggy blur gradient edge)
     /// that smoothly slides upward on scroll-down and slides back on scroll-up when `collapsible` is true.
     @ViewBuilder
-    func liquidTopBar<Bar: View>(collapsible: Bool = true, @ViewBuilder _ bar: () -> Bar) -> some View {
+    func liquidTopBar<Bar: View>(collapsible: Bool = true, frostedTop: Bool = false, @ViewBuilder _ bar: () -> Bar) -> some View {
         if collapsible {
-            modifier(CollapsibleTopBarModifier(collapsible: true, bar: bar()))
+            modifier(CollapsibleTopBarModifier(collapsible: true, frostedTop: frostedTop, bar: bar()))
         } else {
             self.safeAreaInset(edge: .top, spacing: 0) {
-                bar().background { LiquidEdgeFade(edge: .top, visible: true, alwaysSolid: true) }
+                bar().background {
+                    if frostedTop {
+                        STVTheme.bg
+                    } else {
+                        LiquidEdgeFade(edge: .top, visible: true, alwaysSolid: true)
+                    }
+                }
             }
         }
     }
@@ -566,6 +572,7 @@ private struct TopBarMetricsKey: PreferenceKey {
 
 private struct CollapsibleTopBarModifier<Bar: View>: ViewModifier {
     let collapsible: Bool
+    let frostedTop: Bool
     let bar: Bar
     @State private var metrics = TopBarMetrics()
     @State private var collapseProgress: CGFloat = 0
@@ -582,7 +589,7 @@ private struct CollapsibleTopBarModifier<Bar: View>: ViewModifier {
             }
         Group {
             #if compiler(>=6.2)
-            if #available(iOS 26.0, *), collapsible {
+            if #available(iOS 26.0, *), collapsible, !frostedTop {
                 base.scrollEdgeEffectHidden(true, for: .top)
             } else {
                 base
@@ -623,7 +630,16 @@ private struct CollapsibleTopBarModifier<Bar: View>: ViewModifier {
                             )
                         }
                     }
-                    .background { LiquidEdgeFade(edge: .top, visible: clamped < 0.98, alwaysSolid: true) }
+                    .background {
+                        if frostedTop {
+                            STVTheme.bg
+                                .overlay(alignment: .bottom) {
+                                    Hairline().opacity(clamped < 0.98 ? 1 : 0)
+                                }
+                        } else {
+                            LiquidEdgeFade(edge: .top, visible: clamped < 0.98, alwaysSolid: true)
+                        }
+                    }
                     .offset(y: -travel * clamped)
                     .opacity(clamped >= 0.99 ? 0 : 1)
                     .allowsHitTesting(clamped < 0.85)

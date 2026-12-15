@@ -48,7 +48,7 @@ struct TVBoxHubView: View {
         let s = Subject(store, adult: gate.unlocked, paired: paired)
         content(s)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .liquidTopBar { header(s) }
+            .liquidTopBar(frostedTop: true) { header(s) }
             .dsAmbient(cool: hub.mode == .live)
             .toolbar(.hidden, for: .navigationBar)
             .overlay { if hub.acting { DSBusyOverlay(label: "正在执行…") } }
