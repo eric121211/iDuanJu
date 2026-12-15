@@ -76,6 +76,17 @@ struct BoardSpec: Hashable, Identifiable {
     }
 }
 
+private struct AppNavigationPathKey: EnvironmentKey {
+    static let defaultValue = Binding.constant(NavigationPath())
+}
+
+extension EnvironmentValues {
+    var appNavigationPath: Binding<NavigationPath> {
+        get { self[AppNavigationPathKey.self] }
+        set { self[AppNavigationPathKey.self] = newValue }
+    }
+}
+
 enum Route: Hashable {
     case series(HGSeries)
     case board(BoardSpec)
@@ -110,6 +121,7 @@ enum Route: Hashable {
     case tdChat(Int64, String)
     case plugins
     case contentFilter
+    case tvboxConfig
     case webdav
 }
 
@@ -176,6 +188,7 @@ extension View {
                 case .tdChat(let id, let t): TDChatView(chatId: id, title: t)
                 case .plugins: PluginsView()
                 case .contentFilter: ContentFilterSettingsView()
+                case .tvboxConfig: TVBoxConfigView()
                 case .webdav: WebDAVSyncView()
                 }
             }
@@ -357,6 +370,11 @@ enum Catalog {
         }
         details[s.id] = d
         return d
+    }
+
+    /// Store a detail already fetched by a caller, avoiding a duplicate provider request on navigation.
+    @MainActor static func primeDetail(_ d: HGSeriesDetail, for s: HGSeries) {
+        details[s.id] = d
     }
 
     /// Loads the next page for plugin `detail({ mode: "list" })`, deduplicating and updating the detail cache.
