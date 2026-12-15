@@ -543,7 +543,9 @@ private struct Stack<V: View>: View {
                     .allowsHitTesting(false)
                 )
                 .routes()
-        }.environment(\.zoomNS, ns)
+        }
+        .environment(\.appNavigationPath, $path)
+        .environment(\.zoomNS, ns)
     }
 }
 
