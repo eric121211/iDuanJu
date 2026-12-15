@@ -2,23 +2,12 @@ name: package
 
 on:
   workflow_dispatch:
-    inputs:
-      platform:
-        description: Build target
-        type: choice
-        default: all
-        options:
-          - all
-          - ios
-          - android
-          - desktop
 
 permissions:
   contents: read
 
 jobs:
   ios:
-    if: inputs.platform == 'all' || inputs.platform == 'ios'
     name: unsigned iOS package
     runs-on: macos-15
     timeout-minutes: 90
