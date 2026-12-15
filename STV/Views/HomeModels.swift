@@ -381,10 +381,9 @@ private struct HomePageInset: ViewModifier {
                 .background { SpanReader(span: $own) }
             #if compiler(>=6.2)
             if #available(iOS 26.0, *), usesNativeLiquidTabBar {
-                // Hide synthetic UIScrollEdgeEffect blur bands triggered by the invisible Color.clear safe-area spacers
-                // so no milky horizontal cutoff band appears between the Music accessory and TabBar, and no foggy ghost
-                // smudges scrolled headers behind the status bar.
-                insetContent.scrollEdgeEffectHidden(true, for: .all)
+                // 只隐藏底部合成边效（Music accessory 与 TabBar 之间的乳白横带），顶部保留
+                // iOS 26 原生 UIScrollEdgeEffect，让状态栏下保持磨砂遮罩。
+                insetContent.scrollEdgeEffectHidden(true, for: .bottom)
             } else {
                 insetContent
             }
