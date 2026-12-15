@@ -76,23 +76,10 @@ struct BoardSpec: Hashable, Identifiable {
     }
 }
 
-private struct AppNavigationPathKey: EnvironmentKey {
-    static let defaultValue = Binding.constant(NavigationPath())
-}
-
-extension EnvironmentValues {
-    var appNavigationPath: Binding<NavigationPath> {
-        get { self[AppNavigationPathKey.self] }
-        set { self[AppNavigationPathKey.self] = newValue }
-    }
-}
-
 enum Route: Hashable {
     case series(HGSeries)
     case board(BoardSpec)
     case play(HGSeries, Int?)
-    /// 赛事直播播放：沿用共享播放器路由并携带比赛上下文。
-    case footballPlay(HGSeries, Int?, FootballLiveMatch, FootballLiveMatchDetail?)
     case actor(HGCelebrity)
     case search
     case searchFromSource(DramaSource)
@@ -123,7 +110,6 @@ enum Route: Hashable {
     case tdChat(Int64, String)
     case plugins
     case contentFilter
-    case tvboxConfig
     case webdav
 }
 
@@ -144,60 +130,56 @@ extension View {
         navigationDestination(for: Route.self) { r in
             ZStack {
                 switch r {
-            case .series(let s): DramaDetailView(series: s)
-            case .board(let b): BoardListView(board: b)
-            case .play(let s, let i): VerticalPlayerView(series: s, startIndex: i)
-            case .footballPlay(let s, let i, let match, let detail):
-                VerticalPlayerView(series: s, startIndex: i, footballMatch: match, footballDetail: detail)
-            case .actor(let a): ActorView(actor: a)
-            case .search: SearchView(pushed: true)
-            case .searchFromSource(let source): SearchView(pushed: true, initialSource: source)
-            case .searchInFolder(let fid): SearchView(pushed: true, initialFolderID: fid)
-            case .searchFor(let q, let src): SearchView(pushed: true, initialQuery: q, initialSource: src)
-            case .actorRank: ActorRankView()
-            case .favorites: LibraryListView(kind: .favorites)
-            case .history: LibraryListView(kind: .history)
-            case .sources: SourcesView()
-            case .licenses: LicensesView()
-            case .channels: ChannelFeedView()
-            case .tgManage: TGManageView()
-            case .tgRules: TGRulesView()
-            case .tgSearch(let c): TGSearchView(channel: c)
-            case .tgChannel(let u, let mid): TGChannelPreviewView(username: u, focusMsgId: mid)
-            case .downloads: DownloadsView()
-            case .tdlib: TDLibSettingsView()
-            case .mangaHome: MangaHomeView()
-            case .musicHome: MusicHomeView(isRootTab: false)
-            case .musicSettings: MusicSettingsView()
-            case .musicArtist(let ref): MusicArtistDetailView(ref: ref)
-            case .musicAlbum(let ref): MusicAlbumDetailView(ref: ref)
-            case .musicChart(let c):
-                MusicTrackListView(title: c.name, subtitle: c.updatedLabel, sourceLabel: c.displaySourceLabel, tracks: c.tracks, canClone: true)
-            case .musicPlaylist(let p):
-                MusicTrackListView(
-                    title: p.name,
-                    subtitle: p.subtitle,
-                    sourceLabel: p.pluginId.flatMap { PluginStore.snapshot($0)?.manifest.name } ?? p.source?.label ?? "本地歌单",
-                    tracks: p.tracks,
-                    canClone: p.isCloud,
-                    remoteSource: p.source,
-                    remotePlaylistId: p.remoteId,
-                    remotePluginId: p.pluginId,
-                    playlistId: p.id
-                )
-            case .musicDailyRec(let list):
-                MusicDailyRecView(initialTracks: list)
-            case .manga(let m): MangaDetailView(item: m)
-            case .mangaLibrary: MangaLibraryView()
-            case .tdChat(let id, let t): TDChatView(chatId: id, title: t)
-            case .plugins: PluginsView()
-            case .contentFilter: ContentFilterSettingsView()
-            case .tvboxConfig: TVBoxConfigView()
-            case .webdav: WebDAVSyncView()
+                case .series(let s): DramaDetailView(series: s)
+                case .board(let b): BoardListView(board: b)
+                case .play(let s, let i): VerticalPlayerView(series: s, startIndex: i)
+                case .actor(let a): ActorView(actor: a)
+                case .search: SearchView(pushed: true)
+                case .searchFromSource(let source): SearchView(pushed: true, initialSource: source)
+                case .searchInFolder(let fid): SearchView(pushed: true, initialFolderID: fid)
+                case .searchFor(let q, let src): SearchView(pushed: true, initialQuery: q, initialSource: src)
+                case .actorRank: ActorRankView()
+                case .favorites: LibraryListView(kind: .favorites)
+                case .history: LibraryListView(kind: .history)
+                case .sources: SourcesView()
+                case .licenses: LicensesView()
+                case .channels: ChannelFeedView()
+                case .tgManage: TGManageView()
+                case .tgRules: TGRulesView()
+                case .tgSearch(let c): TGSearchView(channel: c)
+                case .tgChannel(let u, let mid): TGChannelPreviewView(username: u, focusMsgId: mid)
+                case .downloads: DownloadsView()
+                case .tdlib: TDLibSettingsView()
+                case .mangaHome: MangaHomeView()
+                case .musicHome: MusicHomeView(isRootTab: false)
+                case .musicSettings: MusicSettingsView()
+                case .musicArtist(let ref): MusicArtistDetailView(ref: ref)
+                case .musicAlbum(let ref): MusicAlbumDetailView(ref: ref)
+                case .musicChart(let c):
+                    MusicTrackListView(title: c.name, subtitle: c.updatedLabel, sourceLabel: c.displaySourceLabel, tracks: c.tracks, canClone: true)
+                case .musicPlaylist(let p):
+                    MusicTrackListView(
+                        title: p.name,
+                        subtitle: p.subtitle,
+                        sourceLabel: p.pluginId.flatMap { PluginStore.snapshot($0)?.manifest.name } ?? p.source?.label ?? "本地歌单",
+                        tracks: p.tracks,
+                        canClone: p.isCloud,
+                        remoteSource: p.source,
+                        remotePlaylistId: p.remoteId,
+                        remotePluginId: p.pluginId,
+                        playlistId: p.id
+                    )
+                case .musicDailyRec(let list):
+                    MusicDailyRecView(initialTracks: list)
+                case .manga(let m): MangaDetailView(item: m)
+                case .mangaLibrary: MangaLibraryView()
+                case .tdChat(let id, let t): TDChatView(chatId: id, title: t)
+                case .plugins: PluginsView()
+                case .contentFilter: ContentFilterSettingsView()
+                case .webdav: WebDAVSyncView()
                 }
             }
             .toolbar(.hidden, for: .tabBar)
-            .background(HideBottomBarHelper().frame(width: 0, height: 0).allowsHitTesting(false))
         }
     }
 }
@@ -373,14 +355,35 @@ enum Catalog {
             routed.source = eff
             d = try await p.detail(routed)
         }
-        // live lists are cached (and refreshed) by the TVBox engine; their groups depend on what the user unlocked
-        if eff.tvboxLiveUID == nil { details[s.id] = d }
+        details[s.id] = d
         return d
     }
 
-    /// 详情页已经拿到直播线路时写入缓存，点线路进播放器时不再重复请求插件。
-    @MainActor static func primeDetail(_ d: HGSeriesDetail, for s: HGSeries) {
-        details[s.id] = d
+    /// Loads the next page for plugin `detail({ mode: "list" })`, deduplicating and updating the detail cache.
+    @MainActor static func detailNextPage(_ s: HGSeries, current: HGSeriesDetail) async throws -> HGSeriesDetail {
+        let eff = effectiveSource(for: s.source)
+        guard eff.pluginID != nil else {
+            var done = current
+            done.nestedHasMore = false
+            return done
+        }
+        var routed = s
+        routed.source = eff
+        let nextPage = max(2, current.nestedNextPage)
+        let incoming = try await JSVideoProvider(source: eff).detail(routed, page: nextPage, cursor: current.nestedNextCursor)
+        var merged = current
+        var seen = Set(merged.nestedItems.map(\.id))
+        var added = 0
+        for item in incoming.nestedItems where seen.insert(item.id).inserted {
+            merged.nestedItems.append(item)
+            added += 1
+        }
+        merged.nestedTotal = max(merged.nestedTotal, incoming.nestedTotal, merged.nestedItems.count)
+        merged.nestedHasMore = added > 0 && incoming.nestedHasMore
+        merged.nestedNextPage = max(nextPage + 1, incoming.nestedNextPage)
+        merged.nestedNextCursor = incoming.nestedNextCursor
+        details[s.id] = merged
+        return merged
     }
 
     /// 红果 second pass: cast / tags / rating from the official site, merged into the cached detail.
@@ -423,30 +426,3 @@ enum HeroFixtures {
     }
 }
 #endif
-
-
-/// Ensures UIKit's pushed hosting controller hides the native iOS 26/27 tab bar on secondary routes.
-private struct HideBottomBarHelper: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> HelperVC { HelperVC() }
-
-    func updateUIViewController(_ uiViewController: HelperVC, context: Context) {
-        uiViewController.applyHide()
-    }
-
-    final class HelperVC: UIViewController {
-        override func willMove(toParent parent: UIViewController?) {
-            super.willMove(toParent: parent)
-            parent?.hidesBottomBarWhenPushed = true
-        }
-
-        override func viewWillAppear(_ animated: Bool) {
-            super.viewWillAppear(animated)
-            applyHide()
-        }
-
-        func applyHide() {
-            parent?.hidesBottomBarWhenPushed = true
-            navigationController?.topViewController?.hidesBottomBarWhenPushed = true
-        }
-    }
-}
