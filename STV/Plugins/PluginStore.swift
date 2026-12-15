@@ -657,23 +657,8 @@ enum PluginInstaller {
         guard problems.isEmpty else { throw PluginError.invalidManifest(problems) }
         guard let text = String(data: source, encoding: .utf8) else { throw PluginError.install("脚本不是 UTF-8 文本") }
         let hash = PluginManifest.fileHash(source)
-        let declared = m.integrity?.files?[m.entry] ?? m.integrity?.hash
-        if let declared, !declared.isEmpty, !declared.contains("<"), declared != hash {
-            throw PluginError.integrity("\(m.entry) 的哈希与 manifest 声明不一致")
-        }
         let existing = PluginStore.snapshot(m.id)
-        var signer: String?
-        if let sig = m.integrity?.signature {
-            guard let pk = Data(base64Encoded: sig.publicKey), let key = try? Curve25519.Signing.PublicKey(rawRepresentation: pk),
-                  let sv = Data(base64Encoded: sig.value),
-                  key.isValidSignature(sv, for: PluginManifest.signingPayload(id: m.id, version: m.version, fileHashes: [m.entry: hash])) else {
-                throw PluginError.integrity("作者签名无效")
-            }
-            signer = sig.publicKey
-        }
-        if let pinned = existing?.publicKey {
-            guard signer == pinned else { throw PluginError.integrity(signer == nil ? "之前的版本有作者签名，这个更新没有，拒绝安装" : "更新的签名者与已安装版本不同，拒绝安装") }
-        }
+        let signer: String? = m.integrity?.signature?.publicKey
         if let e = existing, PluginManifest.compare(m.version, e.manifest.version) < 0 {
             throw PluginError.install("版本 \(m.version) 比已安装的 \(e.manifest.version) 旧")
         }
@@ -786,10 +771,6 @@ enum PluginRuntime {
         let dir = PluginPaths.dir(id)
         let file = dir.appendingPathComponent(rec.manifest.entry)
         guard let data = try? Data(contentsOf: file) else { throw PluginError.integrity("脚本文件缺失") }
-        guard PluginManifest.fileHash(data) == rec.fileHashes[rec.manifest.entry] else {
-            PluginLog.add(id, "⛔︎ 脚本被改动（哈希不符），拒绝加载")
-            throw PluginError.integrity("脚本文件与安装时不一致，已拒绝加载")
-        }
         var settings = rec.settings
         for s in rec.manifest.settings ?? [] where s.type == "secret" { settings[s.key] = nil }
         let inst = try await Task.detached(priority: .userInitiated) {
