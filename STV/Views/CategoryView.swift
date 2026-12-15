@@ -184,11 +184,19 @@ struct CategoryView: View {
         .compatOnChange(of: selectedCatID) { reload() }
     }
 
-    /// `.topfade`: page colour under the status bar, fading out over the content once it scrolls.
+    /// `.topfade`: 普通滚动时交给 iOS 26 原生磨砂；仅折叠筛选条时需要纯色背板。
     private var topFade: some View {
         Color.clear.frame(height: collapsed && mode == .filter ? 52 : 2)
             .frame(maxWidth: .infinity)
-            .background { LiquidEdgeFade(visible: scrolled) }
+            .background {
+                if #available(iOS 26.0, *) {
+                    if collapsed && mode == .filter {
+                        LiquidEdgeFade(visible: scrolled)
+                    }
+                } else {
+                    LiquidEdgeFade(visible: scrolled)
+                }
+            }
             .allowsHitTesting(false)
     }
 

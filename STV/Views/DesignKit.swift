@@ -148,9 +148,14 @@ private struct StatusFade: ViewModifier {
         content
             .compatOnScrolled(threshold: 6) { if scrolled != $0 { scrolled = $0 } }
             .overlay(alignment: .top) {
-                Color.clear.frame(height: 2).frame(maxWidth: .infinity)
-                    .background { LiquidEdgeFade(visible: scrolled) }
-                    .allowsHitTesting(false)
+                if #available(iOS 26.0, *) {
+                    // iOS 26 交给系统 UIScrollEdgeEffect，状态栏下显示原生磨砂。
+                    EmptyView()
+                } else {
+                    Color.clear.frame(height: 2).frame(maxWidth: .infinity)
+                        .background { LiquidEdgeFade(visible: scrolled) }
+                        .allowsHitTesting(false)
+                }
             }
     }
 }
