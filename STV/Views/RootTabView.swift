@@ -65,14 +65,14 @@ struct RootTabView: View {
             list.append(TabItem(id: tvboxTabId, title: "TVBox", symbol: "tv.fill"))
         }
         list.append(TabItem(id: 2, title: "找剧", symbol: "square.grid.2x2.fill"))
-        if showFootballLive {
-            list.append(TabItem(id: footballTabId, title: "赛事", symbol: "sportscourt.fill"))
-        }
         if showMusic {
             list.append(TabItem(id: musicTabId, title: "音乐", symbol: "music.note"))
         }
         if showNovel {
             list.append(TabItem(id: novelTabId, title: "小说", symbol: "book.closed.fill"))
+        }
+        if showFootballLive {
+            list.append(TabItem(id: footballTabId, title: "赛事", symbol: "sportscourt.fill"))
         }
         list.append(TabItem(id: profileTabId, title: "我的", symbol: "person.crop.circle.fill"))
         return list
@@ -198,11 +198,11 @@ struct RootTabView: View {
                     .compatOnChange(of: gate.showNovelTab) { on in
                         if !on && tab == Self.novelTabId { tab = 0 }
                     }
-                    .compatOnChange(of: gate.showTVBoxTab) { on in
-                        if !on && tab == Self.tvboxTabId { tab = 0 }
-                    }
                     .compatOnChange(of: gate.showFootballLiveTab) { on in
                         if !on && tab == Self.footballTabId { tab = 0 }
+                    }
+                    .compatOnChange(of: gate.showTVBoxTab) { on in
+                        if !on && tab == Self.tvboxTabId { tab = 0 }
                     }
                     .compatOnChange(of: colorScheme) { _ in
                         StatusBarGate.shared.refreshAppearance()
@@ -312,14 +312,14 @@ struct RootTabView: View {
                 tabSlot(Self.tvboxTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { TVBoxHubView() }
             }
             tabSlot(2, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { CategoryView() }
-            if gate.showFootballLiveTab {
-                tabSlot(Self.footballTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { FootballLiveModuleView() }
-            }
             if gate.showMusicTab {
                 tabSlot(Self.musicTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { MusicHomeView(isRootTab: true) }
             }
             if gate.showNovelTab {
                 tabSlot(Self.novelTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { NovelHomeView(embedded: false) }
+            }
+            if gate.showFootballLiveTab {
+                tabSlot(Self.footballTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { FootballLiveModuleView() }
             }
             tabSlot(Self.profileTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { ProfileView() }
             tabSlot(Self.searchTabId, reserveBottomBar: !metrics.useRail, leadingRail: railInset) { SearchView() }
@@ -391,9 +391,9 @@ struct RootTabView: View {
         case 0: HomeView()
         case Self.tvboxTabId: TVBoxHubView()
         case 2: CategoryView()
-        case Self.footballTabId: FootballLiveModuleView()
         case Self.musicTabId: MusicHomeView(isRootTab: true)
         case Self.novelTabId: NovelHomeView(embedded: false)
+        case Self.footballTabId: FootballLiveModuleView()
         case Self.profileTabId: ProfileView()
         default: SearchView()
         }

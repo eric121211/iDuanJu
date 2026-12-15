@@ -108,7 +108,7 @@ extension View {
     func onGlassSurface(_ on: Bool = true) -> some View { environment(\.onGlass, on) }
 
     /// Top header bar for scrolling pages: crisp solid background (no foggy blur gradient edge)
-    /// that smoothly collapses upward on scroll-down and expands on scroll-up when `collapsible` is true.
+    /// that smoothly slides upward on scroll-down and slides back on scroll-up when `collapsible` is true.
     @ViewBuilder
     func liquidTopBar<Bar: View>(collapsible: Bool = true, @ViewBuilder _ bar: () -> Bar) -> some View {
         if collapsible {
@@ -205,6 +205,8 @@ private struct LiquidGlassFallback<S: Shape>: ViewModifier {
 }
 
 /// Clean solid bar backing with a crisp hairline edge (no foggy blur overhang).
+/// Set `alwaysSolid: true` for fixed top bars so fast scrolling never flashes transparent behind the bar;
+/// keep `alwaysSolid: false` for immersive hero headers (e.g. detail pages) where the cover bleeds to the top edge.
 struct LiquidEdgeFade: View {
     var edge: VerticalEdge = .top
     var visible = true

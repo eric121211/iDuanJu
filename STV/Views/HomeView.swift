@@ -96,10 +96,9 @@ struct HomeView: View {
             if isActivePage {
                 HomeTabBarScrollBinder(
                     bindToken: "\(s.key)|\(subTab.hashValue)|\(sourceRevisionToken)",
-                    bindsNativeDock: !usesNativeLiquidTabBar,
                     headerTravel: max(headerSpan?.bottom ?? 168, 108),
                     onHeaderCollapse: { next in
-                        if abs(next - headerCollapse) > 0.004 {
+                        if abs(next - headerCollapse) > 0.008 {
                             headerCollapse = next
                         }
                     }
@@ -176,7 +175,10 @@ struct HomeView: View {
     @ViewBuilder
     private var adaptedPagerContainer: some View {
         if usesNativeLiquidTabBar {
-            pagerContent.ignoresSafeArea(.container, edges: .vertical)
+            // Full-bleed edge-to-edge under iOS 26+ native Liquid Glass TabView: cards scroll all the way
+            // past the Dynamic Island at the top and behind the minimized/expanded glass Dock at the bottom.
+            pagerContent
+                .ignoresSafeArea(.container, edges: .vertical)
         } else {
             pagerContent
                 .padding(.bottom, indicator)
@@ -187,6 +189,7 @@ struct HomeView: View {
     var body: some View {
         ZStack(alignment: .top) {
             adaptedPagerContainer
+
             let headerTravel = max(headerSpan?.bottom ?? 168, 108)
             let clampedCollapse = min(max(headerCollapse, 0), 1)
             header
@@ -824,7 +827,7 @@ struct HomeView: View {
         let autoExpand = !q.isEmpty || channelFilter != "全部"
         let anyCollapsed = activeBuckets.contains { !expandedChannelBuckets.contains($0.rawValue) }
         let enabledFeatureCount = [
-            gate.showChannelsTab, gate.showMangaTab, gate.showFootballLiveTab, gate.showNovelTab,
+            gate.showChannelsTab, gate.showMangaTab, gate.showNovelTab,
             gate.showMusicTab, gate.showTVBoxTab, gate.enableCMS,
         ].filter { $0 }.count
         let multiSubBuiltins = visibleItems.filter { $0.subs.count > 1 && matches($0) }
@@ -1208,7 +1211,7 @@ struct HomeView: View {
                                     Text("功能频道与导航开关")
                                         .font(.system(size: 15, weight: .bold))
                                         .foregroundStyle(STVTheme.text)
-                                    Text("\(enabledFeatureCount)/7")
+                                    Text("\(enabledFeatureCount)/6")
                                         .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                                         .foregroundStyle(STVTheme.secondary)
                                         .padding(.horizontal, 7).padding(.vertical, 2)
@@ -1230,7 +1233,6 @@ struct HomeView: View {
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], spacing: 8) {
                                     homeFeatureChip("频道", on: gate.showChannelsTab) { gate.setShowChannelsTab(!gate.showChannelsTab) }
                                     homeFeatureChip("漫画", on: gate.showMangaTab) { gate.setShowMangaTab(!gate.showMangaTab) }
-                                    homeFeatureChip("赛事", on: gate.showFootballLiveTab) { gate.setShowFootballLiveTab(!gate.showFootballLiveTab) }
                                     homeFeatureChip("底部小说", on: gate.showNovelTab) { gate.setShowNovelTab(!gate.showNovelTab) }
                                     homeFeatureChip("底部音乐", on: gate.showMusicTab) { gate.setShowMusicTab(!gate.showMusicTab) }
                                     homeFeatureChip("底部 TVBox", on: gate.showTVBoxTab) { gate.setShowTVBoxTab(!gate.showTVBoxTab) }
@@ -1530,14 +1532,13 @@ struct HomeView: View {
 /// versions to drive smooth top-header collapsing without ever binding to the outer horizontal pager or neighbor pages.
 private struct HomeTabBarScrollBinder: UIViewControllerRepresentable {
     let bindToken: String
-    let bindsNativeDock: Bool
     let headerTravel: CGFloat
     let onHeaderCollapse: (CGFloat) -> Void
 
     func makeUIViewController(context: Context) -> BinderVC { BinderVC() }
 
     func updateUIViewController(_ vc: BinderVC, context: Context) {
-        vc.update(token: bindToken, bindsNativeDock: bindsNativeDock, headerTravel: headerTravel, onHeaderCollapse: onHeaderCollapse)
+        vc.update(token: bindToken, headerTravel: headerTravel, onHeaderCollapse: onHeaderCollapse)
     }
 
     static func dismantleUIViewController(_ vc: BinderVC, coordinator: ()) {
@@ -1570,7 +1571,6 @@ private struct HomeTabBarScrollBinder: UIViewControllerRepresentable {
         private static let retryDelays: [TimeInterval] = [0.0, 0.05, 0.15, 0.35, 0.7, 1.2, 2.0]
 
         private var lastToken: String = ""
-        private var bindsNativeDock = true
         private var headerTravel: CGFloat = 108
         private var onHeaderCollapse: ((CGFloat) -> Void)?
         private let collapseTracker = TopBarCollapseTracker()
@@ -1608,9 +1608,8 @@ private struct HomeTabBarScrollBinder: UIViewControllerRepresentable {
             }
         }
 
-        func update(token: String, bindsNativeDock: Bool, headerTravel: CGFloat, onHeaderCollapse: @escaping (CGFloat) -> Void) {
+        func update(token: String, headerTravel: CGFloat, onHeaderCollapse: @escaping (CGFloat) -> Void) {
             isDeactivated = false
-            self.bindsNativeDock = bindsNativeDock
             self.headerTravel = max(headerTravel, 64)
             self.onHeaderCollapse = onHeaderCollapse
             let changed = token != lastToken
@@ -1735,7 +1734,7 @@ private struct HomeTabBarScrollBinder: UIViewControllerRepresentable {
                   let visibleAnchor = currentVisibleAnchorFrame(in: window) else {
                 return false
             }
-            if #available(iOS 26.0, *), bindsNativeDock {
+            if #available(iOS 26.0, *) {
                 guard hostVC.contentScrollView(for: .bottom) === sv else { return false }
             }
             guard sv.isDescendant(of: rootView) else { return false }
@@ -1811,7 +1810,7 @@ private struct HomeTabBarScrollBinder: UIViewControllerRepresentable {
             scan(rootView)
             guard let target = best?.sv else { return false }
 
-            if #available(iOS 26.0, *), bindsNativeDock {
+            if #available(iOS 26.0, *) {
                 if hostVC.contentScrollView(for: .bottom) !== target {
                     hostVC.setContentScrollView(target, for: .bottom)
                 }
