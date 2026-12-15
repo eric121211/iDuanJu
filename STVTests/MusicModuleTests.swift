@@ -213,15 +213,19 @@ final class MusicModuleTests: XCTestCase {
         XCTAssertTrue(HomeSource.defaultAll.contains(.manga))
 
         gate.setShowMusicTab(false)
-        XCTAssertEqual(RootTabView.visibleItems(showTVBox: false, showMusic: gate.showMusicTab).count, 3)
-        XCTAssertFalse(RootTabView.visibleItems(showTVBox: false, showMusic: gate.showMusicTab).contains { $0.id == RootTabView.musicTabId })
-        XCTAssertFalse(RootTabView.visibleItems(showTVBox: false, showMusic: gate.showMusicTab).contains { $0.id == RootTabView.tvboxTabId })
+        XCTAssertEqual(RootTabView.visibleItems(showTVBox: false, showFootballLive: false, showMusic: gate.showMusicTab, showNovel: false).count, 3)
+        XCTAssertFalse(RootTabView.visibleItems(showTVBox: false, showFootballLive: false, showMusic: gate.showMusicTab, showNovel: false).contains { $0.id == RootTabView.musicTabId })
+        XCTAssertFalse(RootTabView.visibleItems(showTVBox: false, showFootballLive: false, showMusic: gate.showMusicTab, showNovel: false).contains { $0.id == RootTabView.tvboxTabId })
         gate.setShowMusicTab(true)
-        XCTAssertEqual(RootTabView.visibleItems(showTVBox: false, showMusic: gate.showMusicTab).count, 4)
-        XCTAssertTrue(RootTabView.visibleItems(showTVBox: false, showMusic: gate.showMusicTab).contains { $0.id == RootTabView.musicTabId })
+        XCTAssertEqual(RootTabView.visibleItems(showTVBox: false, showFootballLive: false, showMusic: gate.showMusicTab, showNovel: false).count, 4)
+        XCTAssertTrue(RootTabView.visibleItems(showTVBox: false, showFootballLive: false, showMusic: gate.showMusicTab, showNovel: false).contains { $0.id == RootTabView.musicTabId })
         gate.setShowTVBoxTab(true)
-        XCTAssertEqual(RootTabView.visibleItems(showTVBox: true, showMusic: gate.showMusicTab).count, 5)
-        XCTAssertTrue(RootTabView.visibleItems(showTVBox: true, showMusic: gate.showMusicTab).contains { $0.id == RootTabView.tvboxTabId })
+        XCTAssertEqual(RootTabView.visibleItems(showTVBox: true, showFootballLive: false, showMusic: gate.showMusicTab, showNovel: false).count, 5)
+        XCTAssertTrue(RootTabView.visibleItems(showTVBox: true, showFootballLive: false, showMusic: gate.showMusicTab, showNovel: false).contains { $0.id == RootTabView.tvboxTabId })
+
+        // 赛事 tab 由 showFootballLive 单独控制，不参与上面的音乐 / TVBox 数量断言。
+        XCTAssertFalse(RootTabView.visibleItems(showTVBox: false, showFootballLive: false, showMusic: gate.showMusicTab, showNovel: false).contains { $0.id == RootTabView.footballTabId })
+        XCTAssertTrue(RootTabView.visibleItems(showTVBox: false, showFootballLive: true, showMusic: gate.showMusicTab, showNovel: false).contains { $0.id == RootTabView.footballTabId })
 
         // Verify direct no-proxy configuration (zero HTTP/HTTPS/SOCKS system proxy).
         let proxyDict = MusicDirectNet.session.configuration.connectionProxyDictionary

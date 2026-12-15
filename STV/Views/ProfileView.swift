@@ -179,7 +179,7 @@ struct ProfileView: View {
         guard !isClearingFootballCache else { return }
         isClearingFootballCache = true
         defer { isClearingFootballCache = false }
-        await FootballLiveCache().removeAll()
+        await FootballLiveStore.shared.clearCache()
         message = "赛事缓存已清空"
     }
 
