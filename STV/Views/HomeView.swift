@@ -194,7 +194,6 @@ struct HomeView: View {
     var body: some View {
         ZStack(alignment: .top) {
             adaptedPagerContainer
-            statusBarMask
 
             let headerTravel = max(headerSpan?.bottom ?? 168, 108)
             let clampedCollapse = min(max(headerCollapse, 0), 1)
@@ -336,14 +335,6 @@ struct HomeView: View {
 
     private var hasCustomChannels: Bool {
         HomeSource.allManageable.count > sources.count || HomeSource.allManageable.count > 7
-    }
-
-    /// 固定状态栏遮罩：header 收起后仍然盖住信号栏区域，避免滚动内容透到状态栏。
-    private var statusBarMask: some View {
-        Color.clear
-            .frame(height: 0)
-            .background { STVTheme.bg.ignoresSafeArea(edges: .top) }
-            .allowsHitTesting(false)
     }
 
     private var header: some View {
