@@ -642,13 +642,23 @@ struct DramaDetailView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             ForEach(d.tags, id: \.self) { t in
-                                Text(t)
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .foregroundStyle(STVTheme.secondary)
+                                NavigationLink(value: Route.searchFor(t, source: series.source)) {
+                                    HStack(spacing: 3) {
+                                        Text("#")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundStyle(STVTheme.tertiary)
+                                        Text(t)
+                                            .font(.system(size: 11.5, weight: .medium))
+                                            .foregroundStyle(STVTheme.secondary)
+                                            .lineLimit(1)
+                                    }
                                     .padding(.horizontal, 9)
                                     .frame(height: 24)
                                     .background(STVTheme.glass, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                                     .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(STVTheme.hairline, lineWidth: 0.6))
+                                    .contentShape(Rectangle().inset(by: -6))
+                                }
+                                .buttonStyle(PressScale())
                             }
                             ForEach(actorNames, id: \.self) { name in
                                 NavigationLink(value: Route.searchFor(name, source: series.source)) {
@@ -1466,42 +1476,129 @@ private struct DetailInlineStats: View {
 
 private struct RichNestedListView: View {
     let items: [HGSeries]
+    @State private var gridMode: Bool = true
+    @Environment(\.layoutMetrics) private var layout
+
+    private var prefersLandscape: Bool {
+        let sample = items.prefix(8)
+        let landscapeCount = sample.filter { $0.isLandscapeCover || $0.source.isLongVideo }.count
+        return landscapeCount >= max(1, (sample.count + 1) / 2)
+    }
 
     var body: some View {
-        LazyVStack(spacing: 10) {
-            ForEach(items) { item in
-                NavigationLink(value: Route.series(item)) {
-                    HStack(spacing: 12) {
-                        if !item.cover.isEmpty {
-                            CoverView(url: item.cover, corner: 10, maxPixelSize: CoverPixels.wide, fallback: item.cover)
-                                .frame(width: 112, height: 70)
-                        }
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(item.title)
-                                .dsFont(14.5, .semibold, relativeTo: .subheadline)
-                                .foregroundStyle(STVTheme.text)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                            let sub = item.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                            let meta = sub.isEmpty ? Fmt.meta(item) : sub
-                            if !meta.isEmpty {
-                                Text(meta)
-                                    .dsFont(12, relativeTo: .caption)
-                                    .foregroundStyle(STVTheme.secondary)
-                                    .lineLimit(1)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(STVTheme.tertiary)
-                    }
-                    .padding(10)
-                    .background(STVTheme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(STVTheme.cardBorder, lineWidth: 0.7))
-                    .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Text("作品列表")
+                    .dsFont(17, .bold, relativeTo: .headline)
+                    .foregroundStyle(STVTheme.text)
+                Text("共 \(items.count) 部")
+                    .dsFont(12, .semibold, relativeTo: .caption)
+                    .foregroundStyle(STVTheme.secondary)
+                    .padding(.horizontal, 9).padding(.vertical, 3.5)
+                    .background(STVTheme.glass, in: Capsule())
+                Spacer(minLength: 0)
+                Button {
+                    DS.tick()
+                    withAnimation(DS.select) { gridMode.toggle() }
+                } label: {
+                    Image(systemName: gridMode ? "list.bullet" : "square.grid.2x2")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(STVTheme.secondary)
+                        .frame(width: 34, height: 34)
+                        .background(STVTheme.glass, in: Circle())
                 }
-                .buttonStyle(PressScale(scale: 0.985))
+                .buttonStyle(PressScale())
+                .accessibilityLabel(gridMode ? "切换为列表视图" : "切换为海报网格视图")
+            }
+
+            if gridMode {
+                let isWide = prefersLandscape
+                let colsCount: Int = {
+                    if layout.tier == .expanded { return isWide ? 4 : 5 }
+                    if layout.tier == .medium { return isWide ? 3 : 4 }
+                    return isWide ? 2 : 3
+                }()
+                let cols = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: colsCount)
+                LazyVGrid(columns: cols, spacing: 16) {
+                    ForEach(items) { item in
+                        NavigationLink(value: Route.series(item)) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                let sub = item.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                                let meta = sub.isEmpty ? Fmt.meta(item) : sub
+                                let badge = meta.components(separatedBy: "·").first?.trimmingCharacters(in: .whitespaces) ?? ""
+                                ZStack(alignment: .bottomTrailing) {
+                                    CoverView(
+                                        url: item.cover,
+                                        corner: 12,
+                                        maxPixelSize: CoverPixels.wide,
+                                        fallback: item.cover
+                                    )
+                                    .aspectRatio(isWide ? 16 / 9 : 3 / 4, contentMode: .fit)
+                                    .frame(maxWidth: .infinity)
+                                    if !badge.isEmpty && badge.count <= 12 {
+                                        Text(badge)
+                                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 6).padding(.vertical, 2.5)
+                                            .background(.black.opacity(0.68), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                            .padding(6)
+                                    }
+                                }
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(STVTheme.cardBorder, lineWidth: 0.6))
+
+                                Text(item.title)
+                                    .dsFont(13.5, .semibold, relativeTo: .subheadline)
+                                    .foregroundStyle(STVTheme.text)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+
+                                if !meta.isEmpty {
+                                    Text(meta)
+                                        .dsFont(11.5, relativeTo: .caption)
+                                        .foregroundStyle(STVTheme.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressScale(scale: 0.98))
+                    }
+                }
+            } else {
+                LazyVStack(spacing: 10) {
+                    ForEach(items) { item in
+                        NavigationLink(value: Route.series(item)) {
+                            HStack(alignment: .center, spacing: 12) {
+                                if !item.cover.isEmpty {
+                                    CoverView(url: item.cover, corner: 10, maxPixelSize: CoverPixels.wide, fallback: item.cover)
+                                        .frame(width: 136, height: 80)
+                                }
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(item.title)
+                                        .dsFont(14.5, .semibold, relativeTo: .subheadline)
+                                        .foregroundStyle(STVTheme.text)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                    let sub = item.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                                    let meta = sub.isEmpty ? Fmt.meta(item) : sub
+                                    if !meta.isEmpty {
+                                        Text(meta)
+                                            .dsFont(12, relativeTo: .caption)
+                                            .foregroundStyle(STVTheme.secondary)
+                                            .lineLimit(2)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(10)
+                            .background(STVTheme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(STVTheme.cardBorder, lineWidth: 0.7))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressScale(scale: 0.985))
+                    }
+                }
             }
         }
         .padding(.horizontal, 20)
