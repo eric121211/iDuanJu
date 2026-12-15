@@ -55,6 +55,7 @@ struct STVApp: App {
                     await CFCookies.restoreFromWebKit()
                     try? await Task.sleep(nanoseconds: 1_500_000_000)
                     await WebDAVSync.shared.autoSyncIfNeeded()
+                    await PluginStore.shared.autoRefreshSubscriptionsIfNeeded()
                     if DebugRoute.current == nil && !shotMode && !detailShot && !probeResolve && !probeRelated && playSeries.isEmpty && actorShot.isEmpty {
                         await AppUpdater.shared.autoCheck()
                     }
@@ -74,6 +75,11 @@ struct STVApp: App {
                         }
                     }
                     #endif
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                    Task {
+                        await PluginStore.shared.autoRefreshSubscriptionsIfNeeded()
+                    }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
                     SourceGate.shared.relock()
