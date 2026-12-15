@@ -1,0 +1,31 @@
+workflows:
+  iduanju-ios:
+    name: iDuanJu iOS IPA
+    max_build_duration: 90
+    instance_type: mac_mini_m2
+
+    environment:
+      xcode: latest
+      vars:
+        STV_RUN_TESTS: "0"
+        STV_BUILD_SIMULATOR: "0"
+
+    cache:
+      cache_paths:
+        - $HOME/Library/Caches/org.swift.swiftpm
+        - $CM_BUILD_DIR/DerivedDataRelease/SourcePackages
+
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          brew install xcodegen
+
+      - name: Build unsigned iOS IPA
+        script: |
+          set -euo pipefail
+          chmod +x scripts/package.sh
+          scripts/package.sh "$CM_BUILD_DIR/dist"
+
+    artifacts:
+      - dist/*.ipa
+      - dist/logs/*.log
