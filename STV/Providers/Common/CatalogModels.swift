@@ -199,6 +199,11 @@ struct HGSeriesDetail: Hashable {
     var blocks: [HGDetailBlock] = []
     /// Optional secondary list items returned by `detail({ mode: "list", items })`.
     var nestedItems: [HGSeries] = []
+    /// Pagination state for plugin detail list mode.
+    var nestedHasMore: Bool = false
+    var nestedTotal: Int = 0
+    var nestedNextPage: Int = 2
+    var nestedNextCursor: String? = nil
 
     /// Effective scheduled release timestamp (epoch seconds): prefers `releaseTime`, falls back to parsing `"预计 YYYY-MM-DD 上线"` from `episodeLabel`.
     var effectiveReleaseTime: Int {
