@@ -170,14 +170,12 @@ class PluginSubscription {
   final String name;
   final int updatedAtMs;
   final int pluginCount;
-  final int cmsCount;
 
   const PluginSubscription({
     required this.url,
     required this.name,
     required this.updatedAtMs,
     required this.pluginCount,
-    this.cmsCount = 0,
   });
 
   factory PluginSubscription.fromJson(Map<String, dynamic> j) => PluginSubscription(
@@ -185,7 +183,6 @@ class PluginSubscription {
     name: (j['name'] ?? '插件订阅').toString(),
     updatedAtMs: (j['updatedAtMs'] as num?)?.toInt() ?? 0,
     pluginCount: (j['pluginCount'] as num?)?.toInt() ?? 0,
-    cmsCount: (j['cmsCount'] as num?)?.toInt() ?? 0,
   );
 }
 
@@ -616,6 +613,7 @@ class MediaDetail {
   final String hotText;
   final int favoriteCount;
   final String episodeLabel;
+  final int releaseTime;
   final int totalEps;
   final List<String> tags;
   final List<String> actors;
@@ -625,6 +623,10 @@ class MediaDetail {
   final List<ComicChapter> chapters;
   final List<DetailBlock> blocks;
   final List<MediaItem> nestedItems;
+  final bool nestedHasMore;
+  final int nestedTotal;
+  final int nestedNextPage;
+  final String? nestedNextCursor;
 
   const MediaDetail({
     required this.id,
@@ -638,6 +640,7 @@ class MediaDetail {
     this.hotText = '',
     this.favoriteCount = 0,
     this.episodeLabel = '',
+    this.releaseTime = 0,
     this.totalEps = 0,
     required this.tags,
     required this.actors,
@@ -647,9 +650,49 @@ class MediaDetail {
     required this.chapters,
     this.blocks = const [],
     this.nestedItems = const [],
+    this.nestedHasMore = false,
+    this.nestedTotal = 0,
+    this.nestedNextPage = 2,
+    this.nestedNextCursor,
   });
 
   String get sid => '$pluginId:$id';
+
+  MediaDetail copyWith({
+    String? episodeLabel,
+    List<MediaItem>? nestedItems,
+    bool? nestedHasMore,
+    int? nestedTotal,
+    int? nestedNextPage,
+    String? nestedNextCursor,
+    bool clearNestedNextCursor = false,
+  }) => MediaDetail(
+    id: id,
+    pluginId: pluginId,
+    title: title,
+    cover: cover,
+    desc: desc,
+    author: author,
+    rating: rating,
+    ratingCount: ratingCount,
+    hotText: hotText,
+    favoriteCount: favoriteCount,
+    episodeLabel: episodeLabel ?? this.episodeLabel,
+    releaseTime: releaseTime,
+    totalEps: totalEps,
+    tags: tags,
+    actors: actors,
+    cast: cast,
+    seasons: seasons,
+    lines: lines,
+    chapters: chapters,
+    blocks: blocks,
+    nestedItems: nestedItems ?? this.nestedItems,
+    nestedHasMore: nestedHasMore ?? this.nestedHasMore,
+    nestedTotal: nestedTotal ?? this.nestedTotal,
+    nestedNextPage: nestedNextPage ?? this.nestedNextPage,
+    nestedNextCursor: clearNestedNextCursor ? null : (nestedNextCursor ?? this.nestedNextCursor),
+  );
 
   factory MediaDetail.fromJson(Map<String, dynamic> j) => MediaDetail(
     id: (j['id'] ?? '').toString(),
@@ -663,6 +706,7 @@ class MediaDetail {
     hotText: (j['hotText'] ?? '').toString(),
     favoriteCount: (j['favoriteCount'] as num?)?.toInt() ?? 0,
     episodeLabel: (j['episodeLabel'] ?? '').toString(),
+    releaseTime: (j['releaseTime'] as num?)?.toInt() ?? 0,
     totalEps: (j['totalEps'] as num?)?.toInt() ?? 0,
     tags: ((j['tags'] as List?) ?? const []).map((e) => e.toString()).toList(),
     actors: ((j['actors'] as List?) ?? const []).map((e) => e.toString()).toList(),
@@ -684,6 +728,12 @@ class MediaDetail {
     nestedItems: ((j['nestedItems'] as List?) ?? const [])
         .map((e) => MediaItem.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList(),
+    nestedHasMore: j['nestedHasMore'] == true,
+    nestedTotal: (j['nestedTotal'] as num?)?.toInt() ?? 0,
+    nestedNextPage: (j['nestedNextPage'] as num?)?.toInt() ?? 2,
+    nestedNextCursor: (j['nestedNextCursor'] as String?)?.trim().isNotEmpty == true
+        ? (j['nestedNextCursor'] as String).trim()
+        : null,
   );
 }
 
@@ -1080,75 +1130,6 @@ class MusicPlaylist {
   );
 }
 
-class MacCmsSite {
-  final String key;
-  final String name;
-  final String api;
-  final bool adult;
-  final bool enabled;
-
-  const MacCmsSite({
-    required this.key,
-    required this.name,
-    required this.api,
-    this.adult = false,
-    required this.enabled,
-  });
-
-  factory MacCmsSite.fromJson(Map<String, dynamic> j) => MacCmsSite(
-    key: (j['key'] ?? '').toString(),
-    name: (j['name'] ?? '').toString(),
-    api: (j['api'] ?? '').toString(),
-    adult: j['adult'] == true,
-    enabled: j['enabled'] != false,
-  );
-}
-
-class TvChannel {
-  final String id;
-  final String group;
-  final String name;
-  final String url;
-  final String? logo;
-  final int? latencyMs;
-
-  const TvChannel({
-    required this.id,
-    required this.group,
-    required this.name,
-    required this.url,
-    this.logo,
-    this.latencyMs,
-  });
-
-  factory TvChannel.fromJson(Map<String, dynamic> j) => TvChannel(
-    id: (j['id'] ?? '').toString(),
-    group: (j['group'] ?? '默认频道').toString(),
-    name: (j['name'] ?? '').toString(),
-    url: (j['url'] ?? '').toString(),
-    logo: j['logo']?.toString(),
-    latencyMs: (j['latencyMs'] as num?)?.toInt(),
-  );
-}
-
-class LivePlaylistSource {
-  final String id;
-  final String name;
-  final String? url;
-  final List<TvChannel> channels;
-
-  const LivePlaylistSource({required this.id, required this.name, this.url, required this.channels});
-
-  factory LivePlaylistSource.fromJson(Map<String, dynamic> j) => LivePlaylistSource(
-    id: (j['id'] ?? '').toString(),
-    name: (j['name'] ?? '').toString(),
-    url: j['url']?.toString(),
-    channels: ((j['channels'] as List?) ?? const [])
-        .map((e) => TvChannel.fromJson(Map<String, dynamic>.from(e as Map)))
-        .toList(),
-  );
-}
-
 class WatchProgress {
   final String sid;
   final String pluginId;
@@ -1339,8 +1320,6 @@ String danmakuSpeedLabel(double speed) {
 
 class AppSettings {
   final bool darkMode;
-  final bool enableTvbox;
-  final bool enableMaccms;
   final bool enableTelegram;
   final bool showAdult;
   final String casSharpen;
@@ -1358,6 +1337,7 @@ class AppSettings {
   final int prebufferEpisodes;
   final String fontPreset; // 'bundled' | 'system'
   final String musicEqPreset; // 'flat' | 'bass' | 'pop' | 'rock' | 'jazz' | 'surround' | 'vocal'
+  final String musicPreferredQuality; // 'standard' | 'high' | 'lossless' | 'hires'
   final String musicPlayMode; // 'loop' | 'single' | 'shuffle'
   final bool closeToTray;
   final bool onboardingCompleted;
@@ -1383,8 +1363,6 @@ class AppSettings {
 
   const AppSettings({
     this.darkMode = true,
-    this.enableTvbox = false,
-    this.enableMaccms = false,
     this.enableTelegram = true,
     this.showAdult = false,
     this.casSharpen = 'standard',
@@ -1402,6 +1380,7 @@ class AppSettings {
     this.prebufferEpisodes = 2,
     this.fontPreset = 'bundled',
     this.musicEqPreset = 'flat',
+    this.musicPreferredQuality = 'high',
     this.musicPlayMode = 'loop',
     this.closeToTray = false,
     this.onboardingCompleted = false,
@@ -1428,8 +1407,6 @@ class AppSettings {
 
   AppSettings copyWith({
     bool? darkMode,
-    bool? enableTvbox,
-    bool? enableMaccms,
     bool? enableTelegram,
     bool? showAdult,
     String? casSharpen,
@@ -1447,6 +1424,7 @@ class AppSettings {
     int? prebufferEpisodes,
     String? fontPreset,
     String? musicEqPreset,
+    String? musicPreferredQuality,
     String? musicPlayMode,
     bool? closeToTray,
     bool? onboardingCompleted,
@@ -1471,8 +1449,6 @@ class AppSettings {
     Map<String, dynamic>? webdav,
   }) => AppSettings(
     darkMode: darkMode ?? this.darkMode,
-    enableTvbox: enableTvbox ?? this.enableTvbox,
-    enableMaccms: enableMaccms ?? this.enableMaccms,
     enableTelegram: enableTelegram ?? this.enableTelegram,
     showAdult: showAdult ?? this.showAdult,
     casSharpen: casSharpen ?? this.casSharpen,
@@ -1490,6 +1466,7 @@ class AppSettings {
     prebufferEpisodes: prebufferEpisodes ?? this.prebufferEpisodes,
     fontPreset: fontPreset ?? this.fontPreset,
     musicEqPreset: musicEqPreset ?? this.musicEqPreset,
+    musicPreferredQuality: musicPreferredQuality ?? this.musicPreferredQuality,
     musicPlayMode: musicPlayMode ?? this.musicPlayMode,
     closeToTray: closeToTray ?? this.closeToTray,
     onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
@@ -1516,8 +1493,6 @@ class AppSettings {
 
   Map<String, dynamic> toJson() => {
     'darkMode': darkMode,
-    'enableTvbox': enableTvbox,
-    'enableMaccms': enableMaccms,
     'enableTelegram': enableTelegram,
     'showAdult': showAdult,
     'casSharpen': casSharpen,
@@ -1535,6 +1510,7 @@ class AppSettings {
     'prebufferEpisodes': prebufferEpisodes,
     'fontPreset': fontPreset,
     'musicEqPreset': musicEqPreset,
+    'musicPreferredQuality': musicPreferredQuality,
     'musicPlayMode': musicPlayMode,
     'closeToTray': closeToTray,
     'onboardingCompleted': onboardingCompleted,
@@ -1571,8 +1547,6 @@ class AppSettings {
 
   factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
     darkMode: j['darkMode'] != false,
-    enableTvbox: j['enableTvbox'] == true,
-    enableMaccms: j['enableMaccms'] == true,
     enableTelegram: j['enableTelegram'] != false,
     showAdult: j['showAdult'] == true,
     casSharpen: (j['casSharpen'] ?? 'standard').toString(),
@@ -1590,6 +1564,7 @@ class AppSettings {
     prebufferEpisodes: (j['prebufferEpisodes'] as num?)?.toInt() ?? 2,
     fontPreset: (j['fontPreset'] ?? 'bundled').toString(),
     musicEqPreset: (j['musicEqPreset'] ?? 'flat').toString(),
+    musicPreferredQuality: (j['musicPreferredQuality'] ?? 'high').toString(),
     musicPlayMode: (j['musicPlayMode'] ?? 'loop').toString(),
     closeToTray: j['closeToTray'] == true,
     onboardingCompleted: j['onboardingCompleted'] == true,
