@@ -2588,8 +2588,8 @@ struct FootballMatchDetailView: View {
     }
 
     private var liveSourceAvailability: FootballLiveSourceRequestAvailability {
-        // 已完赛的比赛不再提供直播线路，避免点开已结束的直播信号。
-        if currentMatch.state == .finished { return .postMatchExpired }
+        // 已完赛的比赛改供录像回放线路（插件按 finished 状态返回回放），不再掐断请求。
+        if currentMatch.state == .finished { return .allowed }
         return FootballLiveSourceRequestPolicy.availability(for: currentMatch)
     }
 
@@ -2704,8 +2704,10 @@ struct FootballMatchDetailView: View {
             } else {
                 liveEmptyState(
                     icon: "antenna.radiowaves.left.and.right.slash",
-                    title: "暂无可用直播线路",
-                    message: "下拉刷新重试"
+                    title: currentMatch.state == .finished ? "暂无可用回放线路" : "暂无可用直播线路",
+                    message: currentMatch.state == .finished
+                        ? "回放可能尚未生成，下拉刷新重试"
+                        : "下拉刷新重试"
                 )
             }
         }
@@ -3107,7 +3109,7 @@ struct FootballMatchDetailView: View {
                         }
                     } label: {
                         VStack(spacing: 7) {
-                            Text(tab.rawValue)
+                            Text(tab == .live && currentMatch.state == .finished ? "回放" : tab.rawValue)
                                 .font(.subheadline.weight(tab == active ? .bold : .regular))
                                 .foregroundStyle(tab == active ? STVTheme.text : STVTheme.secondary)
                                 .frame(minWidth: 28)
@@ -3243,7 +3245,7 @@ struct FootballMatchDetailView: View {
                     ? result.errors.joined(separator: "；")
                     : "线路刷新失败，已保留当前线路：\(result.errors.joined(separator: "；"))"
             } else if liveProviderSources.isEmpty {
-                liveSourceError = "暂无直播线路可用"
+                liveSourceError = currentMatch.state == .finished ? "暂无回放线路可用" : "暂无直播线路可用"
             }
         } else {
             // 总体超时：保留已流式命中的线路继续可播，仅提示可重试。
@@ -4492,13 +4494,13 @@ struct FootballMatchDetailView: View {
 
     /// 下拉刷新按当前 Tab 的数据职责分流，避免把直播 Provider 与 ESPN 请求绑成一个刷新任务。
     private func refreshCurrentTab() async {
-        guard !shouldStopFinishedDetailRefresh else { return }
         switch detailActiveTab {
         case .live:
             // 直播 Tab 只刷新 Provider 线路列表；线路状态/错误由 liveSourceLoading、
             // liveSourceError 与 lastSourcesUpdatedAt 独立管理。比分仍由 ESPN 比赛刷新周期维护。
             await refreshLiveSources()
         default:
+            guard !shouldStopFinishedDetailRefresh else { return }
             // ESPN 比赛状态与 ESPN 详情属于同一数据域，但各自请求、各自更新数据。
             async let matchRefresh: Void = refreshCurrentMatch(force: true)
             async let detailRefresh: Void = loadDetail(force: true)
@@ -4508,7 +4510,7 @@ struct FootballMatchDetailView: View {
 
     /// 只刷新直播 Provider 线路，不触发 ESPN 比分或详情请求。
     private func refreshLiveSources() async {
-        guard !shouldStopFinishedDetailRefresh else { return }
+        // 完赛后刷新的是回放线路，允许手动刷新；周期性自动刷新仍由宽限期策略停止。
         await loadLiveSources(force: true, manual: true)
     }
 
