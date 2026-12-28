@@ -589,8 +589,13 @@ struct FootballLiveHomeView: View {
             }
         }
         .navigationDestination(for: FootballPlayRoute.self) { route in
-            VerticalPlayerView(series: route.series, startIndex: route.startIndex,
-                               footballMatch: route.match, footballDetail: route.detail)
+            VerticalPlayerView(
+                series: route.series,
+                startIndex: route.startIndex,
+                footballMatch: route.match,
+                footballDetail: route.detail,
+                footballIsReplay: route.isReplay
+            )
         }
         .sheet(isPresented: $isDatePickerPresented) {
             NavigationView {
@@ -1373,6 +1378,7 @@ private struct FootballPlayRoute: Hashable {
     let startIndex: Int
     let match: FootballLiveMatch
     let detail: FootballLiveMatchDetail?
+    let isReplay: Bool
 }
 
 /// 比分下方只显示进行中的比赛时钟；状态统一放在右上角徽标里，
@@ -1993,7 +1999,8 @@ private struct FootballLiveLineSelectionView: View {
                     // The shared player's back action then returns directly to match detail.
                     appNavigationPath.wrappedValue.removeLast()
                     appNavigationPath.wrappedValue.append(FootballPlayRoute(
-                        series: source.series, startIndex: 0, match: match, detail: matchDetail))
+                        series: source.series, startIndex: 0, match: match,
+                        detail: matchDetail, isReplay: source.isReplay))
                 } label: {
                     HStack(spacing: 8) {
                         if isStartingPlayback { ProgressView().tint(.white) }
@@ -2167,8 +2174,8 @@ struct FootballMatchDetailView: View {
     /// 直播顶部淡红氛围的呼吸动画状态；只驱动背景透明度，不影响内容布局。
     @State private var liveBackgroundBreath = false
     @State private var liveProviderSources: [FootballLivePluginBridge.Source] = []
-    /// 用于在缓存到期的瞬间驱动视图更新，及时切换到完赛无线路终态。
-    @State private var liveCacheClock = Date()
+    /// 完赛宽限期结束后独立获取回放；与旧直播线路分开保存，避免互相覆盖。
+    @State private var replayProviderSources: [FootballLivePluginBridge.Source] = []
     /// 线路列表最近一次成功刷新时间：线路区显示"更新于 HH:mm"，与失败/重试提示形成刷新闭环。
     @State private var lastSourcesUpdatedAt: Date?
     @State private var liveSourceLoading = false
@@ -2390,7 +2397,7 @@ struct FootballMatchDetailView: View {
                     )
                     // 切换线路时销毁重建播放器（5573792 验证过的机制）：
                     // 新 coordinator 的 task 会采纳新偏好线路并从首个频道开播，保证流与 UI 同步。
-                    .id("\(source.pluginID)#\(line.id)")
+                    .id("\(source.pluginID)#\(source.isReplay ? "replay:" : "live:")\(line.id)")
                     .frame(
                         width: isDetailLandscape
                             ? geometry.size.width + geometry.safeAreaInsets.leading + geometry.safeAreaInsets.trailing
@@ -2483,6 +2490,36 @@ struct FootballMatchDetailView: View {
                 closeInlinePlayer()
             }
         }
+        .compatOnChange(of: currentMatch.state) { state in
+            guard state == .finished else { return }
+            // 完赛只切换生命周期，不清除刚才的直播线路；保留正在播放的会话和可重新进入的入口。
+            if liveProviderSources.isEmpty {
+                liveProviderSources = FootballLivePluginBridge.cachedLiveSources(for: currentMatch)
+            }
+            liveSourceError = nil
+            cancelLiveSourceRequest()
+        }
+        .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(scenePhase == .active)") {
+            guard scenePhase == .active, currentMatch.state == .finished else { return }
+
+            // 比赛刚转为完赛、详情页重新进入或 App 从后台恢复时，立即尝试恢复赛后直播。
+            // 不等待 3 小时计时器；请求策略会在宽限期内走 liveFallback，过期后走 replay。
+            await loadLiveSources()
+            guard !Task.isCancelled, scenePhase == .active else { return }
+
+            let finishTime = FootballLiveSourceRequestPolicy.effectiveFinishedAt(for: currentMatch)
+            let remaining = finishTime.addingTimeInterval(FootballLiveSourceRequestPolicy.postMatchGrace).timeIntervalSinceNow
+            // 若首次进入时宽限期已过，上面的请求已经查询回放，不再重复请求。
+            guard remaining > 0 else { return }
+            do {
+                try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, scenePhase == .active else { return }
+            // 宽限期结束后仅触发一次回放查询；不做连续轮询。
+            await loadLiveSources()
+        }
         .task(id: "\(currentMatch.id):\(currentMatch.displayState().rawValue):\(currentMatch.finishedAt?.timeIntervalSince1970 ?? -1):\(scenePhase == .active):\(shouldStopFinishedDetailRefresh)") {
             // 完场超过直播线路宽限期后仍需加载一次详情赛果；只停止周期性刷新。
             async let initialDetail: Void = loadDetail(force: false)
@@ -2507,8 +2544,10 @@ struct FootballMatchDetailView: View {
                 _ = await (detailRefresh, matchRefresh)
             }
         }
-        .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(currentMatch.kickoffAt?.timeIntervalSince1970 ?? -1):\(scenePhase == .active)") {
+        .task(id: "\(currentMatch.id):\(currentMatch.state.rawValue):\(currentMatch.kickoffAt?.timeIntervalSince1970 ?? -1)") {
             guard scenePhase == .active else { return }
+            // 完赛赛事由独立的 3 小时宽限任务触发回放查询；这里仅负责未完赛线路加载。
+            guard currentMatch.state != .finished else { return }
             await loadLiveSources()
             guard !Task.isCancelled,
                   case .notStarted = FootballLiveSourceRequestPolicy.availability(for: currentMatch),
@@ -2523,26 +2562,7 @@ struct FootballMatchDetailView: View {
             guard !Task.isCancelled, scenePhase == .active else { return }
             await loadLiveSources()
         }
-        // 完赛线路缓存按 savedAt + cacheLifetime 到期；用单次睡眠精确驱动 UI 状态，
-        // 不依赖其他比赛/详情状态变化，否则过期线路可能一直留在屏幕上。
-        .task(id: "\(currentMatch.id):\(scenePhase == .active):\(liveCacheClock.timeIntervalSince1970):\(liveProviderSources.map { String($0.savedAt.timeIntervalSince1970) }.joined(separator: ","))") {
-            guard scenePhase == .active,
-                  currentMatch.state == .finished,
-                  !effectiveLiveSources.isEmpty else { return }
-            guard let nextExpiry = liveProviderSources
-                .map({ $0.savedAt.addingTimeInterval(FootballLivePluginBridge.cacheLifetime) })
-                .min() else { return }
-            let delay = nextExpiry.timeIntervalSinceNow
-            if delay > 0 {
-                do {
-                    try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-                } catch {
-                    return
-                }
-            }
-            guard !Task.isCancelled else { return }
-            liveCacheClock = Date()
-        }
+
     }
 
     /// 当前唯一赛事直播插件；线路提供方由插件内部聚合，不再由 App 单独管理。
@@ -2564,41 +2584,39 @@ struct FootballMatchDetailView: View {
         if let mockLiveSource { return [mockLiveSource] }
         guard !configuredLiveProviders.isEmpty else { return [] }
         let enabled = Set(configuredLiveProviders.map(\.id))
-        let sources = liveProviderSources.filter { enabled.contains($0.pluginID) }
-
-        switch liveSourceAvailability {
-        case .allowed, .notStarted:
-            return sources
-        case .postMatchExpired:
-            // 完赛超过线路请求宽限期后不再请求新线路，但仍展示尚未过期的本地线路缓存。
-            // 5 分钟缓存失效后才隐藏线路并显示“比赛已结束”提示。
-            return sources.filter {
-                liveCacheClock.timeIntervalSince($0.savedAt) < FootballLivePluginBridge.cacheLifetime
-            }
-        case .kickoffUnknown, .notPlayable:
-            return []
+        if currentMatch.state == .finished {
+            let sources = liveSourceAvailability == .allowed ? liveProviderSources : replayProviderSources
+            return sources.filter { enabled.contains($0.pluginID) }
         }
+        return liveProviderSources.filter { enabled.contains($0.pluginID) }
     }
 
-    /// 仅当完赛宽限期已结束且缓存线路也全部失效时，才锁定直播 Tab 的下拉刷新。
+    /// 3 小时后回放优先，但旧直播线路仍保留为可手动尝试的「赛后直播」。
+    private var retainedFinishedLiveSources: [FootballLivePluginBridge.Source] {
+        guard currentMatch.state == .finished,
+              liveSourceAvailability == .postMatchExpired else { return [] }
+        let enabled = Set(configuredLiveProviders.map(\.id))
+        return liveProviderSources.filter { enabled.contains($0.pluginID) }
+    }
+
+    /// 只有回放和保留的赛后直播线路都为空时，才锁定直播 Tab 的下拉刷新。
     private var isFinishedLiveSourceUnavailable: Bool {
         currentMatch.state == .finished &&
         liveSourceAvailability == .postMatchExpired &&
-        effectiveLiveSources.isEmpty
+        effectiveLiveSources.isEmpty &&
+        retainedFinishedLiveSources.isEmpty
     }
 
     private var liveSourceAvailability: FootballLiveSourceRequestAvailability {
-        // 已完赛的比赛改供录像回放线路（插件按 finished 状态返回回放），不再掐断请求。
-        if currentMatch.state == .finished { return .allowed }
-        return FootballLiveSourceRequestPolicy.availability(for: currentMatch)
+        FootballLiveSourceRequestPolicy.availability(for: currentMatch)
     }
 
     /// 当前可用的直播线路：汇总所有 Provider，供「N 条线路」标签使用。
     private var availableLiveLines: [HGPlayLine] {
-        effectiveLiveSources.flatMap { $0.detail.lines }
+        (effectiveLiveSources + retainedFinishedLiveSources).flatMap { $0.detail.lines }
     }
 
-    /// 复用直播线路策略中的完场时间与 1 小时宽限期，不依赖线路缓存是否为空。
+    /// 复用直播线路策略中的完场时间与 3 小时宽限期。
     private var shouldStopFinishedDetailRefresh: Bool {
         guard currentMatch.state == .finished else { return false }
         return FootballLiveSourceRequestPolicy.availability(for: currentMatch) == .postMatchExpired
@@ -2614,7 +2632,7 @@ struct FootballMatchDetailView: View {
 
     /// 线路刷新后用于判断当前内嵌线路是否仍存在（Provider ID + 线路 ID）。
     private var liveLineSignature: [String] {
-        effectiveLiveSources.flatMap { source in
+        (effectiveLiveSources + retainedFinishedLiveSources).flatMap { source in
             source.detail.lines.map { "\(source.pluginID)#\($0.id)" }
         }
     }
@@ -2637,8 +2655,31 @@ struct FootballMatchDetailView: View {
                     .padding(.bottom, 8)
             }
 
-            if !effectiveLiveSources.isEmpty {
-                liveProviderGroups
+            if !effectiveLiveSources.isEmpty || !retainedFinishedLiveSources.isEmpty {
+                if currentMatch.state == .finished, liveSourceAvailability == .allowed {
+                    liveProviderGroups(sources: effectiveLiveSources, heading: "赛后直播 · 颁奖及采访")
+                } else if currentMatch.state == .finished {
+                    if !effectiveLiveSources.isEmpty {
+                        liveProviderGroups(sources: effectiveLiveSources, heading: "比赛回放")
+                    } else {
+                        liveEmptyState(
+                            icon: "film",
+                            title: "暂无可用回放线路",
+                            message: "回放可能尚未生成，可下拉刷新重试"
+                        )
+                    }
+                    if !retainedFinishedLiveSources.isEmpty {
+                        liveProviderGroups(sources: retainedFinishedLiveSources, heading: "原直播线路 · 仍可尝试")
+                    }
+                } else {
+                    liveProviderGroups(sources: effectiveLiveSources)
+                }
+                if liveSourceLoading, currentMatch.state == .finished, liveSourceAvailability == .postMatchExpired {
+                    Text("正在查找比赛回放…")
+                        .font(.caption2)
+                        .foregroundStyle(STVTheme.tertiary)
+                        .padding(.bottom, 6)
+                }
                 if !liveSourceLoading, let lastUpdated = lastSourcesUpdatedAt {
                     Text("线路更新于 \(lastUpdated.formatted(date: .omitted, time: .shortened))")
                         .font(.caption2)
@@ -2666,13 +2707,15 @@ struct FootballMatchDetailView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("football.liveSource.retry")
                 }
+            } else if liveSourceLoading {
+                liveLoadingRow
             } else if liveSourceAvailability == .postMatchExpired {
                 liveEmptyState(
                     icon: currentMatch.state == .finished ? "flag.checkered" : "clock",
-                    title: currentMatch.state == .finished ? "比赛已结束，不再提供直播线路" : "直播线路已停止更新",
+                    title: currentMatch.state == .finished ? "暂无可用回放线路" : "直播线路已停止更新",
                     message: currentMatch.state == .finished
-                        ? "可继续查看比赛数据与事件"
-                        : "比赛结束 1 小时后不再请求线路"
+                        ? "回放可能尚未生成，可下拉刷新重试"
+                        : "比赛结束后 3 小时内保留赛后直播线路"
                 )
             } else if liveSourceAvailability == .notPlayable {
                 liveEmptyState(
@@ -2704,9 +2747,9 @@ struct FootballMatchDetailView: View {
             } else {
                 liveEmptyState(
                     icon: "antenna.radiowaves.left.and.right.slash",
-                    title: currentMatch.state == .finished ? "暂无可用回放线路" : "暂无可用直播线路",
+                    title: currentMatch.state == .finished ? "暂未发现赛后直播线路" : "暂无可用直播线路",
                     message: currentMatch.state == .finished
-                        ? "回放可能尚未生成，下拉刷新重试"
+                        ? "3 小时宽限期结束后将自动查询比赛回放"
                         : "下拉刷新重试"
                 )
             }
@@ -2715,9 +2758,18 @@ struct FootballMatchDetailView: View {
     }
 
     /// 按 Provider 分组展示线路，保留每个 Provider 的名称与失败隔离。
-    private var liveProviderGroups: some View {
+    private func liveProviderGroups(
+        sources: [FootballLivePluginBridge.Source],
+        heading: String? = nil
+    ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(effectiveLiveSources) { source in
+            if let heading {
+                Text(heading)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(STVTheme.secondary)
+                    .padding(.top, 3)
+            }
+            ForEach(sources) { source in
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 6) {
                         Text(providerDisplayName(source))
@@ -2788,17 +2840,20 @@ struct FootballMatchDetailView: View {
         )
     }
 
-    /// Provider 匹配出的直播线路（国内线路1、国内线路2…），点击直接在详情页内嵌播放。
-    /// 线路卡使用轻量独立底色；只调整直播卡片，不触碰比分头与原有 Tab 导航样式。
+    /// Provider 匹配出的直播/回放线路，点击直接在详情页内嵌播放。
+    /// 线路卡使用轻量独立底色；只调整线路卡片，不触碰比分头与原有 Tab 导航样式。
     private func liveLinesList(source: FootballLivePluginBridge.Source) -> some View {
         VStack(spacing: 10) {
             ForEach(source.detail.lines) { line in
-                let isActive = inlineSource?.pluginID == source.pluginID && inlineLine?.id == line.id
+                let isActive = inlineSource?.pluginID == source.pluginID
+                    && inlineSource?.isReplay == source.isReplay
+                    && inlineLine?.id == line.id
                 let status = FootballLiveLineStatusStore.shared.status(
                     eventID: currentMatch.providerEventID,
-                    lineID: "\(source.pluginID)#\(line.id)"
+                    lineID: "\(source.pluginID)#\(source.isReplay ? "replay:" : "live:")\(line.id)"
                 ) ?? .normal
-                let isLive = isActive && status == .normal
+                let isReplay = source.isReplay
+                let isLive = !isReplay && isActive && status == .normal
                 Button {
                     playLiveLine(line, source: source)
                 } label: {
@@ -2814,7 +2869,7 @@ struct FootballMatchDetailView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(line.name.isEmpty ? "直播线路" : line.name)
+                            Text(line.name.isEmpty ? (isReplay ? "回放线路" : "直播线路") : line.name)
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(STVTheme.text)
                                 .lineLimit(1)
@@ -2822,7 +2877,7 @@ struct FootballMatchDetailView: View {
                                 if isLive {
                                     FootballLivePulseDot(size: 5)
                                 }
-                                Text(isLive ? "正在直播" : "点击进入直播")
+                                Text(isReplay ? (isActive ? "正在播放回放" : "点击播放回放") : (isLive ? "正在直播" : "点击进入直播"))
                                     .font(.system(size: 11, weight: isLive ? .semibold : .regular))
                                     .foregroundStyle(isLive ? STVTheme.accent : STVTheme.tertiary)
                                 Text(status.rawValue)
@@ -2865,10 +2920,12 @@ struct FootballMatchDetailView: View {
     }
 
     private func playLiveLine(_ line: HGPlayLine, source: FootballLivePluginBridge.Source) {
+        // 完赛后仍可播放保留的赛后直播或新发现的回放；取消/延期赛事仍禁止起播。
         guard !didSwipeDetailTab,
-              ![.finished, .cancelled, .postponed].contains(currentMatch.state) else { return }
+              currentMatch.state != .cancelled,
+              currentMatch.state != .postponed else { return }
         guard !line.episodes.isEmpty else { return }
-        // 点击只改变当前选中/内嵌播放状态；线路健康状态只在起播成功或失败时更新。
+        // 点击打开或切换内嵌播放器；线路健康状态只在起播成功或失败时更新。
         PlayLinePrefs.set(line.id, for: source.series)
         Catalog.primeDetail(source.detail, for: source.series)
         // 仅在首次打开播放器时记录进入前状态；切换线路不覆盖快照。
@@ -2978,7 +3035,13 @@ struct FootballMatchDetailView: View {
     private var liveLoadingRow: some View {
         HStack(spacing: 10) {
             ProgressView()
-            Text("正在获取直播线路…").font(.footnote).foregroundStyle(STVTheme.secondary)
+            Text(
+                currentMatch.state == .finished && liveSourceAvailability == .postMatchExpired
+                    ? "正在查找比赛回放…"
+                    : "正在获取直播线路…"
+            )
+            .font(.footnote)
+            .foregroundStyle(STVTheme.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.bottom, 15)
@@ -3152,9 +3215,19 @@ struct FootballMatchDetailView: View {
 
     private func performLoadLiveSources(force: Bool = false, manual: Bool = false) async {
         guard !Task.isCancelled else { return }
-        // 模拟线路优先：包装成独立 Source，与真实 Provider 共用展示和播放逻辑。
+        let isFinished = currentMatch.state == .finished
+        let isPostMatchLiveLookup = isFinished && liveSourceAvailability == .allowed
+        let isReplayLookup = isFinished && liveSourceAvailability == .postMatchExpired
+
+        // 宽限期内先恢复旧直播缓存；冷启动没有内存缓存时，仍向插件请求重新发现
+        // JRS/88 等赛后仍在播的线路，而不是直接 return 或误查 VOD 回放。
+        if isPostMatchLiveLookup, liveProviderSources.isEmpty {
+            liveProviderSources = FootballLivePluginBridge.cachedLiveSources(for: currentMatch)
+        }
+
+        // 模拟线路优先：包装成独立 Provider，与真实 Provider 共用展示和播放逻辑。
         if FootballLiveMockLines.isEnabled,
-           currentMatch.state != .finished,
+           !isReplayLookup,
            FootballLiveMockLines.source(for: currentMatch) != nil {
             liveSourceRequestID = nil
             liveSourceLoading = false
@@ -3162,45 +3235,52 @@ struct FootballMatchDetailView: View {
             liveProviderSources = []
             return
         }
-        // 缓存必须先于开赛时间策略读取：手动加载成功的未开赛比赛，离开详情后再次进入也应立即显示。
-        // 先渲染缓存，再决定是否允许后台刷新；缓存过期不应导致已有线路瞬间消失。
+
+        // 缓存必须先于请求策略读取：直播和回放使用不同缓存，且分别保留。
         if !force, !manual {
-            let cached = FootballLivePluginBridge.cachedSources(for: currentMatch)
+            let cached = isPostMatchLiveLookup
+                ? FootballLivePluginBridge.cachedLiveSources(for: currentMatch)
+                : FootballLivePluginBridge.cachedSources(for: currentMatch)
             if !cached.isEmpty {
-                liveProviderSources = cached
+                if isReplayLookup {
+                    replayProviderSources = cached
+                } else {
+                    liveProviderSources = cached
+                }
                 for source in cached { Catalog.primeDetail(source.detail, for: source.series) }
                 if cached.allSatisfy({ Date().timeIntervalSince($0.savedAt) < FootballLivePluginBridge.cacheLifetime }) { return }
             }
         }
 
-        switch liveSourceAvailability {
-        case .notStarted:
-            // 自动请求仍按开赛前 2 小时；用户手动加载不受该限制；已命中的缓存继续展示。
-            guard manual else { return }
-        case .kickoffUnknown, .postMatchExpired, .notPlayable:
-            // 不清除此前已命中的缓存，避免短暂状态更新造成线路闪空。
-            liveSourceError = nil
+        if !isReplayLookup {
+            switch liveSourceAvailability {
+            case .notStarted:
+                // 自动请求仍按开赛前 2 小时；用户手动加载不受该限制；已命中的缓存继续展示。
+                guard manual else { return }
+            case .kickoffUnknown, .postMatchExpired, .notPlayable:
+                liveSourceError = nil
+                return
+            case .allowed:
+                break
+            }
+        } else if liveSourceAvailability != .postMatchExpired {
             return
-        case .allowed:
-            break
         }
+
         guard currentMatch.providerID == "espn" else {
-            liveSourceError = "当前赛事数据源暂不支持直播源匹配"
+            liveSourceError = "当前赛事数据源暂不支持线路匹配"
             return
         }
 
         guard let installed = PluginStore.snapshot(FootballLivePluginBridge.pluginID) else {
-            liveProviderSources = []
             liveSourceError = "赛事直播插件尚未安装"
             return
         }
         guard installed.enabled else {
-            liveProviderSources = []
             liveSourceError = "赛事直播插件已在插件中心停用"
             return
         }
         guard FootballLiveProviderCapability.isCompatible(installed) else {
-            liveProviderSources = []
             liveSourceError = "赛事直播插件版本不兼容，请更新插件"
             return
         }
@@ -3217,12 +3297,24 @@ struct FootballMatchDetailView: View {
         }
 
         let result = try? await FootballLivePluginBridge.withTimeout(30) {
-            await FootballLiveProviderHub.fetchSources(for: currentMatch, forceRefresh: force || manual) { source in
+            await FootballLiveProviderHub.fetchSources(
+                for: currentMatch,
+                forceRefresh: force || manual,
+                allowPostMatchLive: isPostMatchLiveLookup
+            ) { source in
                 guard liveSourceRequestID == requestID else { return }
-                if let index = liveProviderSources.firstIndex(where: { $0.pluginID == source.pluginID }) {
-                    liveProviderSources[index] = source
+                if isReplayLookup {
+                    if let index = replayProviderSources.firstIndex(where: { $0.pluginID == source.pluginID }) {
+                        replayProviderSources[index] = source
+                    } else {
+                        replayProviderSources.append(source)
+                    }
                 } else {
-                    liveProviderSources.append(source)
+                    if let index = liveProviderSources.firstIndex(where: { $0.pluginID == source.pluginID }) {
+                        liveProviderSources[index] = source
+                    } else {
+                        liveProviderSources.append(source)
+                    }
                 }
                 Catalog.primeDetail(source.detail, for: source.series)
                 lastSourcesUpdatedAt = Date()
@@ -3230,26 +3322,31 @@ struct FootballMatchDetailView: View {
         }
         guard !Task.isCancelled, liveSourceRequestID == requestID else { return }
         if let result {
-            // 全部 Provider 失败时保留已命中的线路（含流式命中的），不把旧线路清空。
+            // 全部 Provider 失败时保留已有线路（含流式命中的），不把旧直播/回放缓存清空。
             if !result.sources.isEmpty {
-                liveProviderSources = result.sources
+                if isReplayLookup {
+                    replayProviderSources = result.sources
+                } else {
+                    liveProviderSources = result.sources
+                }
                 for source in result.sources {
                     Catalog.primeDetail(source.detail, for: source.series)
                 }
                 lastSourcesUpdatedAt = Date()
             }
+            let currentSources = isReplayLookup ? replayProviderSources : liveProviderSources
             if !result.sources.isEmpty {
                 liveSourceError = result.errors.isEmpty ? nil : result.errors.joined(separator: "；")
             } else if !result.errors.isEmpty {
-                liveSourceError = liveProviderSources.isEmpty
+                liveSourceError = currentSources.isEmpty
                     ? result.errors.joined(separator: "；")
                     : "线路刷新失败，已保留当前线路：\(result.errors.joined(separator: "；"))"
-            } else if liveProviderSources.isEmpty {
-                liveSourceError = currentMatch.state == .finished ? "暂无回放线路可用" : "暂无直播线路可用"
+            } else if currentSources.isEmpty {
+                liveSourceError = isReplayLookup ? "暂无回放线路可用" : "暂无直播线路可用"
             }
         } else {
-            // 总体超时：保留已流式命中的线路继续可播，仅提示可重试。
-            liveSourceError = liveProviderSources.isEmpty
+            let currentSources = isReplayLookup ? replayProviderSources : liveProviderSources
+            liveSourceError = currentSources.isEmpty
                 ? "线路加载超时，请重试"
                 : "线路加载超时，已保留当前线路，可点击重试"
         }
@@ -4628,6 +4725,7 @@ private final class FootballPiPSessionOwner {
 /// 加载层不拦截触摸（仍可呼出播控）；错误层接管触摸，仅重试可点。
 private struct FootballPlayerStatusOverlay: View {
     let isLoading: Bool
+    var isReplay: Bool = false
     let errorText: String?
     var onRetry: (() -> Void)?
 
@@ -4665,7 +4763,7 @@ private struct FootballPlayerStatusOverlay: View {
                     ProgressView()
                         .scaleEffect(1.15)
                         .tint(.white)
-                    Text("正在连接直播线路…")
+                    Text(isReplay ? "正在加载回放…" : "正在连接直播线路…")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.8))
                 }
@@ -4703,6 +4801,8 @@ private struct FootballInlineLivePlayer: View {
     /// 亮度/音量手势调节（与系统播放器共用 PlayerAdjuster 组件）。
     @StateObject private var adjuster = PlayerAdjuster()
     @State private var controlsVisible = true
+    @State private var isReplayScrubbing = false
+    @State private var replayScrubFraction = 0.0
     /// 首帧出现后保持加载层关闭，避免自动故障转移重置 readyIndex 时让连接提示闪烁。
     @State private var didRenderFirstFrame = false
     @State private var controlsHideTask: Task<Void, Never>?
@@ -4725,7 +4825,9 @@ private struct FootballInlineLivePlayer: View {
         let coordinator = FootballPiPSessionOwner.shared.claimCoordinator(for: match.id)
             ?? (source.pluginID == FootballLiveMockLines.pluginID
                 ? FootballLiveMockLines.makeCoordinator(series: source.series, line: line)
-                : PlaybackCoordinator(series: source.series))
+                : PlaybackCoordinator(series: source.series, isFootballReplay: source.isReplay))
+        // The selected source lifecycle, not the match scoreboard state, determines VOD controls.
+        coordinator.isFootballReplay = source.isReplay
         _coordinator = StateObject(wrappedValue: coordinator)
     }
 
@@ -4774,6 +4876,7 @@ private struct FootballInlineLivePlayer: View {
             // （重试走统一自愈：重解析→换画质→换线路）。加载层不拦截触摸。
             FootballPlayerStatusOverlay(
                 isLoading: !didRenderFirstFrame && coordinatorError == nil,
+                isReplay: source.isReplay,
                 errorText: coordinatorError,
                 onRetry: coordinatorError == nil ? nil : {
                     didRenderFirstFrame = false
@@ -4784,7 +4887,7 @@ private struct FootballInlineLivePlayer: View {
                 HStack(spacing: 7) {
                     Image(systemName: "dot.radiowaves.left.and.right")
                         .font(.system(size: 11, weight: .semibold))
-                    Text(line.name.isEmpty ? "直播线路" : line.name)
+                    Text(line.name.isEmpty ? (source.isReplay ? "回放线路" : "直播线路") : line.name)
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
                         .accessibilityIdentifier("football.inlinePlayer.lineName")
@@ -4794,6 +4897,46 @@ private struct FootballInlineLivePlayer: View {
                     }
                 }
                 Spacer(minLength: 0)
+                if source.isReplay {
+                    TimelineView(.periodic(from: Date(), by: 0.25)) { _ in
+                        VStack(spacing: 2) {
+                            if coordinator.duration > 0 {
+                                Slider(
+                                    value: Binding(
+                                        get: {
+                                            isReplayScrubbing
+                                                ? replayScrubFraction
+                                                : min(1, max(0, coordinator.time / coordinator.duration))
+                                        },
+                                        set: { replayScrubFraction = $0 }
+                                    ),
+                                    in: 0...1,
+                                    onEditingChanged: { editing in
+                                        isReplayScrubbing = editing
+                                        if editing {
+                                            replayScrubFraction = min(1, max(0, coordinator.time / max(0.001, coordinator.duration)))
+                                        } else {
+                                            coordinator.seek(fraction: replayScrubFraction)
+                                            scheduleControlsHide()
+                                        }
+                                    }
+                                )
+                                .tint(.white)
+                                HStack {
+                                    Text(replayTimeLabel(isReplayScrubbing ? replayScrubFraction * coordinator.duration : coordinator.time))
+                                    Spacer()
+                                    Text(replayTimeLabel(coordinator.duration))
+                                }
+                                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.9))
+                            }
+                            // 加载状态统一由中央加载层表达；时长未解析出时进度区不放
+                            // 任何指示器，只保留等高空白避免按钮行跳动。
+                        }
+                    }
+                    .frame(minHeight: 44)
+                    .padding(.horizontal, 2)
+                }
                 HStack(spacing: 10) {
                     controlButton(
                         coordinator.paused ? "play.fill" : "pause.fill",
@@ -4806,6 +4949,20 @@ private struct FootballInlineLivePlayer: View {
                         identifier: "football.inlinePlayer.mute"
                     ) {
                         coordinator.setMuted(!coordinator.muted)
+                    }
+                    if source.isReplay {
+                        Button(action: cycleReplayRate) {
+                            Text(PlaybackCoordinator.formatRate(coordinator.playbackRate).replacingOccurrences(of: "x", with: "×"))
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                                .foregroundStyle(.white)
+                                .frame(minWidth: 38, minHeight: 30)
+                                .padding(.horizontal, 4)
+                                .background(Color.black.opacity(0.35), in: Capsule())
+                                .overlay { Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.6) }
+                        }
+                        .buttonStyle(PressScale(scale: 0.92))
+                        .accessibilityLabel("播放倍速")
+                        .accessibilityIdentifier("football.inlinePlayer.replayRate")
                     }
                     Spacer(minLength: 0)
                     controlButton("pip.enter", identifier: "football.inlinePlayer.pip") {
@@ -4907,7 +5064,7 @@ private struct FootballInlineLivePlayer: View {
                 FootballLiveLineStatusStore.shared.set(
                     .normal,
                     eventID: match.providerEventID,
-                    lineID: "\(source.pluginID)#\(line.id)"
+                    lineID: "\(source.pluginID)#\(source.isReplay ? "replay:" : "live:")\(line.id)"
                 )
             }
         }
@@ -4916,7 +5073,7 @@ private struct FootballInlineLivePlayer: View {
                 FootballLiveLineStatusStore.shared.set(
                     .abnormal,
                     eventID: match.providerEventID,
-                    lineID: "\(source.pluginID)#\(line.id)"
+                    lineID: "\(source.pluginID)#\(source.isReplay ? "replay:" : "live:")\(line.id)"
                 )
             }
         }
@@ -4930,6 +5087,26 @@ private struct FootballInlineLivePlayer: View {
             }
             coordinator.teardown()
         }
+    }
+
+    private func replayTimeLabel(_ seconds: Double) -> String {
+        let value = seconds.isFinite ? max(0, Int(seconds)) : 0
+        let hours = value / 3600
+        let minutes = (value % 3600) / 60
+        let remaining = value % 60
+        return hours > 0
+            ? String(format: "%d:%02d:%02d", hours, minutes, remaining)
+            : String(format: "%02d:%02d", minutes, remaining)
+    }
+
+    private func cycleReplayRate() {
+        let steps = PlaybackCoordinator.rateSteps.filter { $0 <= coordinator.engine.maxRate + 0.001 }
+        guard !steps.isEmpty else { return }
+        let current = coordinator.playbackRate
+        let index = steps.firstIndex(where: { abs($0 - current) < 0.01 }) ?? 0
+        coordinator.lockRate(steps[(index + 1) % steps.count])
+        controlsVisible = true
+        scheduleControlsHide()
     }
 
     private func scheduleControlsHide() {

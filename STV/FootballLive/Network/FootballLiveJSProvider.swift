@@ -130,7 +130,12 @@ enum FootballLiveJSProvider {
         return result
     }
 
-    static func detail(_ series: HGSeries, pluginID: String) async throws -> HGSeriesDetail {
+    static func detail(
+        _ series: HGSeries,
+        pluginID: String,
+        forceRefresh: Bool = false,
+        allowPostMatchLive: Bool = false
+    ) async throws -> HGSeriesDetail {
         guard let match = series.liveMatch else {
             throw ProviderError.invalid("赛事直播 Provider 缺少 ESPN 比赛上下文")
         }
@@ -142,7 +147,9 @@ enum FootballLiveJSProvider {
             "protocol": protocolVersion,
             "date": matchDate,
             "league": match.league ?? "",
-            "status": match.status
+            "status": match.status,
+            "forceRefresh": forceRefresh,
+            "liveFallback": allowPostMatchLive
         ])
         let sourceMatches: [[String: Any]]
         if let array = matchesValue as? [[String: Any]] {
@@ -219,9 +226,11 @@ enum FootballLiveJSProvider {
             totalEps: channels.count,
             episodes: channels,
             tags: [],
-            episodeLabel: "直播频道",
+            episodeLabel: allowPostMatchLive ? "赛后直播" : (match.status == "finished" ? "回放" : "直播频道"),
             lines: lines,
-            isLive: true
+            // finished 状态下插件只返回录像回放；宽限期内保留的旧直播详情走缓存，
+            // 不会经过这里，因此不能把所有已完赛但仍在播的旧线路误标为 VOD。
+            isLive: allowPostMatchLive || match.status != "finished"
         )
     }
 

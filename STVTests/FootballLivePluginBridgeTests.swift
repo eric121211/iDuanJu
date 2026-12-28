@@ -135,11 +135,49 @@ final class FootballLivePluginBridgeTests: XCTestCase {
             .kickoffUnknown
         )
         XCTAssertEqual(
-            FootballLiveSourceRequestPolicy.availability(for: makeMatch(state: .finished, finishedAt: now.addingTimeInterval(-30 * 60)), now: now),
+            FootballLiveSourceRequestPolicy.availability(for: makeMatch(state: .finished, finishedAt: now.addingTimeInterval(-179 * 60)), now: now),
             .allowed
         )
         XCTAssertEqual(
-            FootballLiveSourceRequestPolicy.availability(for: makeMatch(state: .finished, finishedAt: now.addingTimeInterval(-61 * 60)), now: now),
+            FootballLiveSourceRequestPolicy.availability(for: makeMatch(state: .finished, finishedAt: now.addingTimeInterval(-181 * 60)), now: now),
+            .postMatchExpired
+        )
+    }
+
+    func testHistoricalFinishedMatchDoesNotReceiveFreshGraceFromReceivedAt() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        // Six hours after kickoff: even the conservative three-hour match-duration
+        // estimate places the finish three hours ago, so the grace period has expired.
+        let oldMatch = makeMatch(
+            state: .finished,
+            kickoff: now.addingTimeInterval(-6 * 60 * 60),
+            receivedAt: now
+        )
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.effectiveFinishedAt(for: oldMatch),
+            now.addingTimeInterval(-3 * 60 * 60)
+        )
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: oldMatch, now: now),
+            .postMatchExpired
+        )
+
+        // A match first observed shortly after its conservative finish estimate
+        // still receives only the remaining portion of the grace period.
+        let recentMatch = makeMatch(
+            state: .finished,
+            kickoff: now.addingTimeInterval(-4 * 60 * 60),
+            receivedAt: now
+        )
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: recentMatch, now: now),
+            .allowed
+        )
+
+        let unknownTimeMatch = makeMatch(state: .finished, receivedAt: now)
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: unknownTimeMatch, now: now),
             .postMatchExpired
         )
     }
@@ -153,13 +191,22 @@ final class FootballLivePluginBridgeTests: XCTestCase {
         XCTAssertNotEqual(first, updatedSource)
     }
 
-    func testLineCacheKeyIgnoresScoreAndState() {
+    func testLineCacheKeySeparatesLifecycleButIgnoresScore() {
         let scheduled = makeMatch(state: .scheduled, homeScore: 0)
         let live = makeMatch(state: .live, homeScore: 2)
         let finished = makeMatch(state: .finished, homeScore: 3)
         let base = FootballLivePluginBridge.cacheKey(for: scheduled, pluginID: "com.example.a", version: "1.0.0")
         XCTAssertEqual(base, FootballLivePluginBridge.cacheKey(for: live, pluginID: "com.example.a", version: "1.0.0"))
-        XCTAssertEqual(base, FootballLivePluginBridge.cacheKey(for: finished, pluginID: "com.example.a", version: "1.0.0"))
+        XCTAssertNotEqual(base, FootballLivePluginBridge.cacheKey(for: finished, pluginID: "com.example.a", version: "1.0.0"))
+        XCTAssertEqual(
+            base,
+            FootballLivePluginBridge.cacheKey(
+                for: finished,
+                pluginID: "com.example.a",
+                version: "1.0.0",
+                lifecycle: "live"
+            )
+        )
     }
 
 }

@@ -31,6 +31,8 @@ import UIKit
     private let view = Surface()
     var surface: UIView { view }
     private var statusObservation: NSKeyValueObservation?
+    /// Fallback for VOD assets whose AVPlayerItem.duration remains indefinite while the item is preparing.
+    private var resolvedAssetDuration: Double = 0
     private var queuedStatusObservation: NSKeyValueObservation?
     private var currentItemObservation: NSKeyValueObservation?
     private var readyObservation: NSKeyValueObservation?
@@ -112,6 +114,22 @@ import UIKit
     }
 
     private func attachItemObservers(_ item: AVPlayerItem, gen: Int) {
+        resolvedAssetDuration = 0
+        // Resolve VOD duration directly from the asset as a fallback. Some remote HLS items
+        // keep AVPlayerItem.duration indefinite for longer than the player controls' first render.
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let assetDuration = try await item.asset.load(.duration)
+                let seconds = assetDuration.seconds
+                guard self.generation == gen,
+                      self.player.currentItem === item,
+                      seconds.isFinite, seconds > 0 else { return }
+                self.resolvedAssetDuration = seconds
+            } catch {
+                // The engine's live/unknown-duration behavior remains unchanged on failure.
+            }
+        }
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             Task { @MainActor in
                 guard let self, self.generation == gen, item.status == .failed else { return }
@@ -368,8 +386,9 @@ import UIKit
 
     var currentTime: Double { player.currentTime().seconds.isFinite ? player.currentTime().seconds : 0 }
     var duration: Double {
-        guard let d = player.currentItem?.duration.seconds, d.isFinite, d > 0 else { return 0 }
-        return d
+        guard let item = player.currentItem else { return 0 }
+        if item.duration.seconds.isFinite, item.duration.seconds > 0 { return item.duration.seconds }
+        return resolvedAssetDuration
     }
     var bufferedUntil: Double {
         guard let ranges = player.currentItem?.loadedTimeRanges.map(\.timeRangeValue) else { return 0 }

@@ -40,18 +40,21 @@ struct VerticalPlayerView: View {
     let startIndex: Int?
     let footballMatch: FootballLiveMatch?
     let footballDetail: FootballLiveMatchDetail?
+    let footballIsReplay: Bool
     @State private var switched: HGSeries?
 
     init(
         series: HGSeries,
         startIndex: Int?,
         footballMatch: FootballLiveMatch? = nil,
-        footballDetail: FootballLiveMatchDetail? = nil
+        footballDetail: FootballLiveMatchDetail? = nil,
+        footballIsReplay: Bool = false
     ) {
         self.series = series
         self.startIndex = startIndex
         self.footballMatch = footballMatch
         self.footballDetail = footballDetail
+        self.footballIsReplay = footballIsReplay
     }
 
     var body: some View {
@@ -60,7 +63,8 @@ struct VerticalPlayerView: View {
             series: s,
             startIndex: switched == nil ? startIndex : nil,
             footballMatchData: switched == nil ? footballMatch : nil,
-            footballMatchDetail: switched == nil ? footballDetail : nil
+            footballMatchDetail: switched == nil ? footballDetail : nil,
+            isFootballReplay: switched == nil ? footballIsReplay : false
         ) { next in switched = next }
         .id(s.id)
     }
@@ -210,12 +214,12 @@ struct PlayerScreen: View {
         }
     }
 
-    init(series: HGSeries, startIndex: Int?, detail: HGSeriesDetail? = nil, footballMatchData: FootballLiveMatch? = nil, footballMatchDetail: FootballLiveMatchDetail? = nil, resolve: ((Int) async throws -> PlaybackCoordinator.Source)? = nil, onSwitchSeries: @escaping (HGSeries) -> Void = { _ in }) {
+    init(series: HGSeries, startIndex: Int?, detail: HGSeriesDetail? = nil, footballMatchData: FootballLiveMatch? = nil, footballMatchDetail: FootballLiveMatchDetail? = nil, isFootballReplay: Bool? = nil, resolve: ((Int) async throws -> PlaybackCoordinator.Source)? = nil, onSwitchSeries: @escaping (HGSeries) -> Void = { _ in }) {
         self.series = series; self.startIndex = startIndex; self.onSwitchSeries = onSwitchSeries
         self.footballMatchData = footballMatchData
         self.footballMatchDetail = footballMatchDetail
         suppliedDetail = detail
-        _co = StateObject(wrappedValue: PlaybackCoordinator(series: series, resolve: resolve))
+        _co = StateObject(wrappedValue: PlaybackCoordinator(series: series, resolve: resolve, isFootballReplay: isFootballReplay ?? (footballMatchData?.state == .finished && detail?.isLive == false)))
     }
 
     // MARK: Geometry
@@ -878,7 +882,7 @@ struct PlayerScreen: View {
             PlayerTouchCatcher(
                 playbackReady: co.readyIndex == i, edgeBackWidth: edgeBackWidth, speedMode: speedMode, locked: locked,
                 speedEnabled: !co.isLive,
-                seekEnabled: footballMatch == nil && !co.isLive,
+                seekEnabled: !co.isLive,
                 onTap: handleTap,
                 onDoubleTap: handleDoubleTap,
                 onSpeedBegan: enterSpeedMode,
@@ -994,7 +998,7 @@ struct PlayerScreen: View {
                                 .accessibilityValue("第\(epNum)集")
                         }
                         Spacer(minLength: 8)
-                        if co.channelList { PlayerLiveBadge(replay: co.replay != nil) }
+                        if co.channelList || co.isFootballReplay { PlayerLiveBadge(replay: co.replay != nil || co.isFootballReplay) }
                         else { skipIntroButton }
                     }
                     .opacity(scrubbing ? 0 : (panel != nil ? 0.35 : 1))
@@ -1196,7 +1200,7 @@ struct PlayerScreen: View {
                         .buttonStyle(PressScale())
                         .accessibilityLabel(co.paused ? "播放" : "暂停")
                         .accessibilityIdentifier("player.playPause")
-                        if co.channelList { PlayerLiveBadge(replay: co.replay != nil) } else { skipIntroButton }
+                        if co.channelList || co.isFootballReplay { PlayerLiveBadge(replay: co.replay != nil || co.isFootballReplay) } else { skipIntroButton }
                         Spacer(minLength: 8)
                         PlayerActionChips(actions: actions(i))
                     }
@@ -1337,9 +1341,9 @@ struct PlayerScreen: View {
             line = seasonTag.map { $0 + " · " } ?? ""; strong = "第\(epNum)集"; rest = " / 共\(co.episodes.count)集"
         }
         return HStack(spacing: 8) {
-            if co.channelList { PlayerLiveBadge(replay: co.replay != nil) }
+            if co.channelList || co.isFootballReplay { PlayerLiveBadge(replay: co.replay != nil || co.isFootballReplay) }
             PlayerMetaRow(source: source, line: line, lineStrong: strong, rest: rest) {
-                if skip && !co.channelList { skipIntroButton }
+                if skip && !co.channelList && !co.isFootballReplay { skipIntroButton }
             }
         }
         .accessibilityElement(children: .contain)

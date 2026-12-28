@@ -175,11 +175,15 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
     @Published var lineIndex = 0
     var lines: [HGPlayLine] { detail?.lines ?? [] }
     /// `episodes` are live channels (explicitly flagged on `detail` or originating from a `type: "live"` plugin).
-    var channelList: Bool { detail?.isLive == true || series.source.isLivePlugin }
+    // A finished football replay is VOD even though it uses the live-plugin resolver.
+    // Lifecycle must override the plugin's type so seek/rate controls are enabled.
+    var channelList: Bool { !isFootballReplay && (detail?.isLive == true || series.source.isLivePlugin) }
     /// 回看: the finished programme being played instead of the live signal.
     @Published var replay: LiveProgram?
+    /// Football recordings use the shared live-plugin resolver but must expose VOD controls.
+    var isFootballReplay: Bool
     /// Live signal on screen: no timeline, no speed.
-    var isLive: Bool { channelList && replay == nil }
+    var isLive: Bool { channelList && replay == nil && !isFootballReplay }
     /// Effective playback rate sent to the core: live streams always run at 1.0× without clobbering VOD speed preference.
     var effectiveRate: Double { isLive ? 1.0 : min(playbackRate, engine.maxRate) }
     /// Short non-blocking message (automatic failover); the page shows it as an OSD.
@@ -346,8 +350,9 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
     @Published var heldFrame: (image: UIImage, index: Int)?
     @Published var firstFrames: [Int: UIImage] = [:]
 
-    init(series: HGSeries, engine: PlayerEngine? = nil, resolve: ((Int) async throws -> Source)? = nil) {
+    init(series: HGSeries, engine: PlayerEngine? = nil, resolve: ((Int) async throws -> Source)? = nil, isFootballReplay: Bool = false) {
         self.series = series
+        self.isFootballReplay = isFootballReplay
         self.suppliedEngine = engine
         self.sourceResolver = resolve
         let a = AVPlayerEngine()

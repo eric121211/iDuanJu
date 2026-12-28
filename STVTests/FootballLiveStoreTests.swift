@@ -498,6 +498,69 @@ final class FootballLiveStoreTests: XCTestCase {
         XCTAssertEqual(mergedAcrossQueries.first?.finishedAt, firstSeen)
     }
 
+    @MainActor
+    func testColdLoadedHistoricalFinishedFixtureUsesKickoffEstimateNotReceivedAt() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var historical = makeMatch("historic", state: .finished)
+        historical.kickoffAt = now.addingTimeInterval(-6 * 60 * 60)
+        historical.receivedAt = now
+
+        let merged = FootballLiveStore.recordingFinishObservation(
+            [historical],
+            previous: []
+        )
+        XCTAssertEqual(
+            merged.first?.finishedAt,
+            now.addingTimeInterval(-3 * 60 * 60),
+            "首次载入历史完赛赛事时，不能把本次拉取时间当作完场时间"
+        )
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: merged[0], now: now),
+            .postMatchExpired,
+            "真实完场已超过宽限期时必须进入回放查询"
+        )
+    }
+
+    @MainActor
+    func testLegacyFinishedSnapshotWithoutFinishedAtDoesNotReuseReceivedAt() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var cached = makeMatch("historic-legacy", state: .finished)
+        cached.kickoffAt = now.addingTimeInterval(-6 * 60 * 60)
+        cached.receivedAt = now.addingTimeInterval(-60)
+        cached.finishedAt = nil
+
+        var refreshed = cached
+        refreshed.receivedAt = now
+        let merged = FootballLiveStore.recordingFinishObservation(
+            [refreshed],
+            previous: [cached]
+        )
+
+        XCTAssertEqual(merged.first?.finishedAt, now.addingTimeInterval(-3 * 60 * 60))
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: merged[0], now: now),
+            .postMatchExpired
+        )
+    }
+
+    @MainActor
+    func testColdLoadedFinishedFixtureWithoutKickoffDoesNotReceiveFreshGrace() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var historical = makeMatch("historic-no-kickoff", state: .finished)
+        historical.kickoffAt = nil
+        historical.receivedAt = now
+
+        let merged = FootballLiveStore.recordingFinishObservation(
+            [historical],
+            previous: []
+        )
+        XCTAssertEqual(merged.first?.finishedAt, .distantPast)
+        XCTAssertEqual(
+            FootballLiveSourceRequestPolicy.availability(for: merged[0], now: now),
+            .postMatchExpired
+        )
+    }
+
     func testHistoricalCachedScheduledFixtureIsReconciledOnceWithoutReloadingSchedule() async throws {
         actor Counter {
             private(set) var value = 0
@@ -1117,5 +1180,61 @@ final class FootballLivePluginSeriesBridgeTests: XCTestCase {
         XCTAssertEqual(awayEvent.kind, .penalty)
         XCTAssertTrue(awayEvent.isShootoutAttempt)
         XCTAssertEqual(awayEvent.shootoutScored, false)
+    }
+}
+
+extension FootballLiveStoreTests {
+    func testLegacyScoreboardCacheWithPersistedFinishTimestampIsRejected() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let cache = FootballLiveCache(directory: directory)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var finished = makeMatch("legacy-finished", state: .finished)
+        finished.kickoffAt = now.addingTimeInterval(-6 * 60 * 60)
+        finished.finishedAt = now.addingTimeInterval(-30 * 60)
+
+        let key = "eng.1|20261228"
+        await cache.write(
+            matches: [finished],
+            providerID: "espn",
+            cacheKey: key,
+            ttl: 7 * 24 * 60 * 60,
+            now: now
+        )
+
+        let files = try FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: nil
+        )
+        let cacheFile = try XCTUnwrap(files.first)
+        let data = try Data(contentsOf: cacheFile)
+        var snapshot = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+        snapshot["schemaVersion"] = 2
+        let legacyData = try JSONSerialization.data(withJSONObject: snapshot)
+        try legacyData.write(to: cacheFile, options: .atomic)
+
+        let entry = await cache.read(
+            providerID: "espn",
+            cacheKey: key,
+            now: now.addingTimeInterval(60)
+        )
+        XCTAssertNil(
+            entry,
+            "旧版缓存中的 finishedAt 来源不可追溯，必须丢弃，不能继续延长完场宽限期"
+        )
+
+        let latest = await cache.readLatestScoreboard(
+            providerID: "espn",
+            dateLabel: "20261228",
+            now: now.addingTimeInterval(60)
+        )
+        XCTAssertNil(
+            latest,
+            "跨联赛查询键的历史缓存回退也必须拒绝旧 schema"
+        )
     }
 }

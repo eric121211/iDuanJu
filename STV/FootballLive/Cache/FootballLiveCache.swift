@@ -35,7 +35,10 @@ actor FootballLiveCache {
 
     private let directory: URL
     private let fileManager: FileManager
-    private let schemaVersion = 2
+    // Version 3 drops legacy scoreboard snapshots whose persisted finishedAt may have
+    // been stamped from a cold fetch time and incorrectly extended the post-match grace.
+    // Detail snapshots share the envelope version and are safely refreshed as well.
+    private let schemaVersion = 3
     private let retentionInterval: TimeInterval
     private let maximumCacheBytes: Int
     private let cleanupInterval: TimeInterval

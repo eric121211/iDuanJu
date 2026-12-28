@@ -31,8 +31,19 @@ enum FootballLiveSourceRequestAvailability: Equatable {
 
 enum FootballLiveSourceRequestPolicy {
     static let leadTime: TimeInterval = 2 * 60 * 60
-    /// 赛事接口确认完场后保留 1 小时，覆盖颁奖、采访和赛后直播。
-    static let postMatchGrace: TimeInterval = 60 * 60
+    /// 赛事接口确认完场后保留 3 小时，覆盖杯赛颁奖、采访和赛后直播。
+    static let postMatchGrace: TimeInterval = 3 * 60 * 60
+
+    static let historicalMatchDurationEstimate: TimeInterval = 3 * 60 * 60
+
+    static func effectiveFinishedAt(for match: FootballLiveMatch) -> Date {
+        if let finishedAt = match.finishedAt { return finishedAt }
+        if let kickoffAt = match.kickoffAt {
+            return kickoffAt.addingTimeInterval(historicalMatchDurationEstimate)
+        }
+        // 无终场时间、无开球时间时不授予新的宽限期；直接允许后续回放查询。
+        return .distantPast
+    }
 
     static func availability(
         for match: FootballLiveMatch,
@@ -42,8 +53,10 @@ enum FootballLiveSourceRequestPolicy {
         case .live, .halftime, .extraTime, .penalties, .suspended:
             return .allowed
         case .finished:
-            // 以接口确认完场的时间为准，避免用开球时间估算导致加时、点球比赛被提前关闭。
-            let finishedAt = match.finishedAt ?? match.receivedAt
+            // 已在运行期间观察到完场时，finishedAt 是准确的状态转换时间。
+            // 冷启动首次读到历史完赛赛事时没有转换时间，使用开球后 3 小时作为保守终场估计，
+            // 避免把本次 receivedAt（只是数据接收时间）误当作完赛时间并重新赠送完整宽限期。
+            let finishedAt = effectiveFinishedAt(for: match)
             return now < finishedAt.addingTimeInterval(postMatchGrace) ? .allowed : .postMatchExpired
         case .cancelled, .postponed:
             // 已取消/延期的比赛没有可播信号，不能因为开球时间已过就当作进行中处理。
@@ -143,17 +156,34 @@ enum FootballLivePluginBridge {
     }
 
     @MainActor
-    static func fetchDetail(for match: FootballLiveMatch, forceRefresh: Bool = false) async throws -> Source {
-        try await fetchDetail(for: match, pluginID: pluginID, forceRefresh: forceRefresh)
+    static func fetchDetail(
+        for match: FootballLiveMatch,
+        forceRefresh: Bool = false,
+        allowPostMatchLive: Bool = false
+    ) async throws -> Source {
+        try await fetchDetail(
+            for: match, pluginID: pluginID,
+            forceRefresh: forceRefresh, allowPostMatchLive: allowPostMatchLive
+        )
     }
 
     @MainActor
-    static func fetchDetail(for match: FootballLiveMatch, pluginID: String, forceRefresh: Bool = false) async throws -> Source {
+    static func fetchDetail(
+        for match: FootballLiveMatch,
+        pluginID: String,
+        forceRefresh: Bool = false,
+        allowPostMatchLive: Bool = false
+    ) async throws -> Source {
         let installed = PluginStore.snapshot(pluginID)
         guard let installed else { throw ProviderError.invalid("直播源未安装：\(pluginID)") }
         guard installed.enabled else { throw ProviderError.invalid("直播源已在插件中心停用：\(installed.manifest.name)") }
         guard FootballLiveProviderCapability.isCompatible(installed) else { throw ProviderError.invalid("直播源不兼容：\(installed.manifest.name)") }
-        let key = cacheKey(for: match, pluginID: pluginID, version: installed.manifest.version)
+        let key = cacheKey(
+            for: match,
+            pluginID: pluginID,
+            version: installed.manifest.version,
+            lifecycle: allowPostMatchLive ? "live" : nil
+        )
         if !forceRefresh, let cached = cache[key],
            Date().timeIntervalSince(cached.savedAt) < cacheLifetime {
             // 线路缓存只保存频道结构；ESPN 比分/状态在读取时用当前比赛信息重建，避免旧比分进入播放器。
@@ -163,11 +193,20 @@ enum FootballLivePluginBridge {
         let requestID = UUID()
         requestTokens[key] = requestID
         do {
-            let (series, detail) = try await resolveAndLoad(match, pluginID: pluginID)
+            let (series, detail) = try await resolveAndLoad(
+                match, pluginID: pluginID, forceRefresh: forceRefresh,
+                allowPostMatchLive: allowPostMatchLive
+            )
             // A cancelled or superseded request must not repopulate the shared cache.
             try Task.checkCancellation()
             guard requestTokens[key] == requestID else { throw CancellationError() }
-            let source = Source(pluginID: pluginID, series: series, detail: detail, savedAt: Date())
+            let source = Source(
+                pluginID: pluginID,
+                series: series,
+                detail: detail,
+                savedAt: Date(),
+                isReplay: !detail.isLive
+            )
             cache[key] = source
             trimCacheIfNeeded()
             requestTokens[key] = nil
@@ -234,6 +273,8 @@ enum FootballLivePluginBridge {
         let series: HGSeries
         let detail: HGSeriesDetail
         let savedAt: Date
+        /// 线路发现时的生命周期；完赛后保留的旧直播源不能被误判成 VOD 回放。
+        let isReplay: Bool
         var id: String { pluginID }
     }
 
@@ -247,23 +288,44 @@ enum FootballLivePluginBridge {
 
     static func cacheKey(for match: FootballLiveMatch) -> String { cacheKey(for: match, pluginID: pluginID, version: PluginStore.snapshot(pluginID)?.manifest.version ?? "unknown") }
 
-    static func cacheKey(for match: FootballLiveMatch, pluginID: String, version: String) -> String {
-        // 线路缓存只与比赛身份、Provider 版本和稳定的比赛上下文有关；比分/状态变化不应让线路缓存失效。
-        let context = [match.id, pluginID, version, String(match.kickoffAt?.timeIntervalSince1970 ?? 0), match.homeTeam.name, match.awayTeam.name, match.leagueSlug ?? ""].joined(separator: "|")
+    static func cacheKey(
+        for match: FootballLiveMatch,
+        pluginID: String,
+        version: String,
+        lifecycle overrideLifecycle: String? = nil
+    ) -> String {
+        // 线路缓存按比赛身份、Provider 版本和生命周期区分；旧直播与完赛回放独立保存。
+        let lifecycle = overrideLifecycle ?? (match.state == .finished ? "replay" : "live")
+        let context = [match.id, pluginID, version, lifecycle, String(match.kickoffAt?.timeIntervalSince1970 ?? 0), match.homeTeam.name, match.awayTeam.name, match.leagueSlug ?? ""].joined(separator: "|")
         return context
     }
 
     /// 用当前 ESPN 比赛信息刷新缓存 Source 的 series，保留已缓存的频道结构。
     @MainActor
     private static func refreshed(_ source: Source, for match: FootballLiveMatch, pluginID: String) -> Source {
-        let series = makeSeries(for: match, pluginID: pluginID) ?? source.series
-        return Source(pluginID: source.pluginID, series: series, detail: source.detail, savedAt: source.savedAt)
+        // 旧直播缓存跨入 finished 后必须保留原始 liveMatch.status；
+        // 否则插件解析旧频道时可能把它当成回放上下文。
+        let series: HGSeries
+        if match.state == .finished && !source.isReplay {
+            series = source.series
+        } else {
+            series = makeSeries(for: match, pluginID: pluginID) ?? source.series
+        }
+        return Source(
+            pluginID: source.pluginID,
+            series: series,
+            detail: source.detail,
+            savedAt: source.savedAt,
+            isReplay: source.isReplay
+        )
     }
 
     @MainActor
     private static func trimCacheIfNeeded(now: Date = Date()) {
         guard cache.count > cacheLimit else { return }
-        let cutoff = now.addingTimeInterval(-cacheLifetime * 2)
+        // 完赛前的直播线路需跨过 3 小时宽限期继续可用，不能按普通 10 分钟缓存清理。
+        let retention = FootballLiveSourceRequestPolicy.postMatchGrace + 3 * 60 * 60
+        let cutoff = now.addingTimeInterval(-retention)
         cache = cache.filter { $0.value.savedAt >= cutoff }
         if cache.count > cacheLimit {
             let kept = cache.sorted { $0.value.savedAt > $1.value.savedAt }.prefix(cacheLimit)
@@ -286,7 +348,12 @@ enum FootballLivePluginBridge {
         return refreshed(cached, for: match, pluginID: pluginID)
     }
 
-    private static func resolveAndLoad(_ match: FootballLiveMatch, pluginID: String) async throws -> (HGSeries, HGSeriesDetail) {
+    private static func resolveAndLoad(
+        _ match: FootballLiveMatch,
+        pluginID: String,
+        forceRefresh: Bool,
+        allowPostMatchLive: Bool
+    ) async throws -> (HGSeries, HGSeriesDetail) {
         guard let series = makeSeries(for: match, pluginID: pluginID) else {
             throw ProviderError.invalid("ESPN 赛事编号或联赛编号无效")
         }
@@ -294,14 +361,23 @@ enum FootballLivePluginBridge {
         let detail: HGSeriesDetail
         if let installed = PluginStore.snapshot(pluginID), installed.manifest.type == .live {
             // .live 使用独立赛事协议，不得回退到普通 video 插件的 detail/play 合约。
-            detail = try await FootballLiveJSProvider.detail(series, pluginID: pluginID)
+            detail = try await FootballLiveJSProvider.detail(
+                series, pluginID: pluginID,
+                forceRefresh: forceRefresh,
+                allowPostMatchLive: allowPostMatchLive
+            )
         } else {
             // 仅用于固定 ID 的旧版 .video 插件过渡兼容。
             let provider = JSVideoProvider(source: series.source)
             detail = try await provider.detail(series)
         }
-        guard detail.isLive else {
-            throw ProviderError.upstream("直播源没有返回直播频道数据")
+        // 完赛赛事可以返回 VOD 回放；两种生命周期都必须包含真实可播放线路。
+        let hasPlayableChannels = detail.lines.contains(where: { !$0.episodes.isEmpty }) || !detail.episodes.isEmpty
+        guard hasPlayableChannels else {
+            throw ProviderError.upstream("赛事源没有返回可播放线路")
+        }
+        if match.state != .finished && !detail.isLive {
+            throw ProviderError.upstream("未完赛赛事不能加载点播回放")
         }
         return (series, detail)
     }
@@ -318,11 +394,27 @@ enum FootballLivePluginBridge {
 
     @MainActor
     static func cachedSources(for match: FootballLiveMatch) -> [Source] {
+        cachedSources(for: match, lifecycle: match.state == .finished ? "replay" : "live")
+    }
+
+    /// 完赛后仍可读取完赛前缓存的直播线路；该缓存不会被回放查询覆盖。
+    @MainActor
+    static func cachedLiveSources(for match: FootballLiveMatch) -> [Source] {
+        cachedSources(for: match, lifecycle: "live")
+    }
+
+    @MainActor
+    private static func cachedSources(for match: FootballLiveMatch, lifecycle: String) -> [Source] {
         let pluginID = FootballLivePluginBridge.pluginID
         guard let installed = PluginStore.snapshot(pluginID),
               installed.enabled,
               FootballLiveProviderCapability.isCompatible(installed),
-              let cached = cache[cacheKey(for: match, pluginID: pluginID, version: installed.manifest.version)] else {
+              let cached = cache[cacheKey(
+                for: match,
+                pluginID: pluginID,
+                version: installed.manifest.version,
+                lifecycle: lifecycle
+              )] else {
             return []
         }
         return [refreshed(cached, for: match, pluginID: pluginID)]
@@ -389,6 +481,7 @@ enum FootballLiveProviderHub {
     static func fetchSources(
         for match: FootballLiveMatch,
         forceRefresh: Bool = false,
+        allowPostMatchLive: Bool = false,
         onPartial: ((FootballLivePluginBridge.Source) -> Void)? = nil
     ) async -> Result {
         // ESPN remains the only match authority. App calls exactly one football plugin;
@@ -405,7 +498,10 @@ enum FootballLiveProviderHub {
         }
 
         let relay = onPartial.map(PartialRelay.init)
-        let outcome = await fetchOutcome(for: pluginID, match: match, forceRefresh: forceRefresh, relay: relay)
+        let outcome = await fetchOutcome(
+            for: pluginID, match: match, forceRefresh: forceRefresh,
+            allowPostMatchLive: allowPostMatchLive, relay: relay
+        )
         return Result(
             sources: outcome.source.map { [$0] } ?? [],
             errors: outcome.error.map { [$0] } ?? []
@@ -418,6 +514,7 @@ enum FootballLiveProviderHub {
         for pluginID: String,
         match: FootballLiveMatch,
         forceRefresh: Bool,
+        allowPostMatchLive: Bool,
         relay: PartialRelay?
     ) async -> Outcome {
         let cancelledOutcome = Outcome(pluginID: pluginID, source: nil, error: nil)
@@ -425,7 +522,10 @@ enum FootballLiveProviderHub {
         let timeoutOutcome = Outcome(pluginID: pluginID, source: nil, error: "线路加载超时，请重试")
         let gate = SingleResumeGate<Outcome>()
         let loadTask = Task {
-            await loadOutcome(for: pluginID, match: match, forceRefresh: forceRefresh, relay: relay)
+            await loadOutcome(
+                for: pluginID, match: match, forceRefresh: forceRefresh,
+                allowPostMatchLive: allowPostMatchLive, relay: relay
+            )
         }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Outcome, Never>) in
@@ -447,6 +547,7 @@ enum FootballLiveProviderHub {
         for pluginID: String,
         match: FootballLiveMatch,
         forceRefresh: Bool,
+        allowPostMatchLive: Bool,
         relay: PartialRelay?
     ) async -> Outcome {
         guard let plugin = PluginStore.snapshot(pluginID),
@@ -459,7 +560,9 @@ enum FootballLiveProviderHub {
             // 健康检查仅用于独立诊断，不应占用首次取线路的总超时预算。
             // 实际线路是否可用，以 detail/getChannels/resolve 的结果为准。
             let source = try await FootballLivePluginBridge.fetchDetail(
-                for: match, pluginID: pluginID, forceRefresh: forceRefresh
+                for: match, pluginID: pluginID,
+                forceRefresh: forceRefresh,
+                allowPostMatchLive: allowPostMatchLive
             )
             guard !Task.isCancelled,
                   PluginStore.snapshot(pluginID)?.enabled == true else {
@@ -506,7 +609,8 @@ enum FootballLiveMockLines {
             pluginID: pluginID,
             series: series,
             detail: detail,
-            savedAt: Date()
+            savedAt: Date(),
+            isReplay: false
         )
     }
 

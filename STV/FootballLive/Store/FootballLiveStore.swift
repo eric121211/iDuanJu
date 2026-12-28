@@ -953,10 +953,27 @@ final class FootballLiveStore: ObservableObject {
             var match = match
             switch match.state {
             case .finished:
-                let previousFinishedAt = previousByID[match.id].flatMap { previousMatch in
-                    previousMatch.finishedAt ?? (previousMatch.state == .finished ? previousMatch.receivedAt : nil)
+                let previousMatch = previousByID[match.id]
+                let previousFinishedAt = previousMatch?.finishedAt
+                // Only stamp receivedAt when this store actually observed a transition
+                // from a non-finished state. A cold-loaded historical fixture is not
+                // a new finish event: estimate its finish from kickoff, never from
+                // the time this device happened to fetch the scoreboard.
+                let observedTransitionAt = previousMatch.flatMap { previousMatch -> Date? in
+                    switch previousMatch.state {
+                    case .live, .halftime, .extraTime, .penalties, .suspended:
+                        return match.receivedAt
+                    default:
+                        return nil
+                    }
                 }
-                match.finishedAt = known[match.id] ?? previousFinishedAt ?? match.receivedAt
+                let historicalEstimate = match.kickoffAt?.addingTimeInterval(
+                    FootballLiveSourceRequestPolicy.historicalMatchDurationEstimate
+                ) ?? .distantPast
+                match.finishedAt = known[match.id]
+                    ?? previousFinishedAt
+                    ?? observedTransitionAt
+                    ?? historicalEstimate
             case .unknown:
                 // 状态暂不可解析时沿用已知完场时间，避免短暂异常重置 1 小时窗口。
                 match.finishedAt = known[match.id] ?? previousByID[match.id]?.finishedAt
