@@ -76,7 +76,9 @@ struct WebDAVSyncView: View {
                 }
                 .padding(.horizontal, 16)
 
-                MissingPluginCleanupSection()\n\n                if sync.isConfigured {
+                MissingPluginCleanupSection()
+
+                if sync.isConfigured {
                     DSSection("管理") {
                         DSRow("清除 WebDAV 配置", icon: "trash", role: .destructive) {
                             confirmClear = true
