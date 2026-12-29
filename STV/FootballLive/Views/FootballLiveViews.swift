@@ -4860,10 +4860,7 @@ private struct FootballInlineLivePlayer: View {
                 edgeBackWidth: 0,
                 speedMode: false,
                 speedEnabled: false,
-                onTap: {
-                    withAnimation(.easeOut(duration: 0.16)) { controlsVisible = true }
-                    scheduleControlsHide()
-                },
+                onTap: { toggleControls() },
                 onSpeedBegan: {},
                 onSpeedChanged: { _ in },
                 onSpeedEnded: {},
@@ -5107,6 +5104,22 @@ private struct FootballInlineLivePlayer: View {
         coordinator.lockRate(steps[(index + 1) % steps.count])
         controlsVisible = true
         scheduleControlsHide()
+    }
+
+    /// 轻触切换播控显隐（与短剧共用播放器一致）：显示时点一下立刻隐藏，
+    /// 藏着时点一下显示并重新计时 3 秒自动隐藏；暂停时播控必须可见，留着播放按钮。
+    private func toggleControls() {
+        guard !coordinator.paused else {
+            withAnimation(.easeOut(duration: 0.16)) { controlsVisible = true }
+            return
+        }
+        if controlsVisible {
+            controlsHideTask?.cancel()
+            withAnimation(.easeOut(duration: 0.16)) { controlsVisible = false }
+        } else {
+            withAnimation(.easeOut(duration: 0.16)) { controlsVisible = true }
+            scheduleControlsHide()
+        }
     }
 
     private func scheduleControlsHide() {
