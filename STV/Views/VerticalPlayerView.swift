@@ -353,7 +353,7 @@ struct PlayerScreen: View {
                             controls(full, ins: ins, chrome: controlsVisible && !locked, interactive: !locked && !speedMode)
                         }
                     }
-                    if let p = panel, !locked {
+                    if let p = panel, !locked, !inPiP {
                         popover(p, full: full, ins: ins)
                     }
                     if let run = seekRun {
@@ -957,7 +957,7 @@ struct PlayerScreen: View {
                     footballPlayerContext
                     Spacer(minLength: footballMatch == nil ? nil : 4)
                     PlayerIconCluster {
-                        PlayerClusterIcon(symbol: "pip.enter", label: "画中画") { co.togglePiP() }
+                        PlayerClusterIcon(symbol: "pip.enter", label: "画中画") { panel = nil; co.togglePiP() }
                             .disabled(!co.pipPossible).opacity(co.pipPossible ? 1 : 0.5)
                             .accessibilityIdentifier("player.pip")
                         if suppliedDetail == nil { favoriteIcon }
@@ -1162,6 +1162,9 @@ struct PlayerScreen: View {
                         }
                         PlayerIconCluster {
                             if co.channelList, suppliedDetail == nil { favoriteIcon }
+                            PlayerClusterIcon(symbol: "pip.enter", label: "画中画") { panel = nil; co.togglePiP(); flashChrome() }
+                                .disabled(!co.pipPossible).opacity(co.pipPossible ? 1 : 0.5)
+                                .accessibilityIdentifier("player.pip")
                             PlayerClusterIcon(symbol: "lock.open", label: "锁屏") { locked = true; panel = nil; flashChrome() }
                                 .accessibilityIdentifier("player.lock")
                             PlayerClusterIcon(symbol: "ellipsis", label: "更多", tint: panel == .more ? STVTheme.accent : .white) { toggle(.more) }

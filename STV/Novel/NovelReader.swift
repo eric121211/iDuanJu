@@ -238,6 +238,37 @@ struct NovelReaderView: View {
     }
 
     var body: some View {
+        if book.isMediaSource {
+            mediaFallbackView
+        } else {
+            textReaderBody
+        }
+    }
+
+    @ViewBuilder
+    private var mediaFallbackView: some View {
+        if let source = book.legadoSource, !book.chapters.isEmpty {
+            NovelMediaPlayer(shelfBook: store.book(book.id) ?? book, source: source)
+        } else {
+            NavigationStack {
+                DSEmptyState(
+                    "媒体源无法以文本方式打开",
+                    systemImage: "headphones",
+                    message: book.legadoSource == nil ? "对应书源已删除或未安装，请先在书架卡片中切换书源。" : "当前媒体目录为空，请返回书架点击封面刷新目录。",
+                    actionTitle: "返回书架"
+                ) {
+                    dismiss()
+                }
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        DSBackButton { dismiss() }
+                    }
+                }
+            }
+        }
+    }
+
+    private var textReaderBody: some View {
         GeometryReader { geo in
             ZStack(alignment: .bottom) {
                 pal.bg.ignoresSafeArea()
@@ -299,6 +330,12 @@ struct NovelReaderView: View {
                             if let st { nextPaginator.configure(st) }
                             paginator = nextPaginator
                             ref = cur
+                            if isScrollMode {
+                                let last = max(0, updated.chapters.count - 1)
+                                let lower = min(max(0, scrollWindow.lowerBound), last)
+                                let upper = min(max(lower, max(scrollWindow.upperBound, cur.chapter + 1)), last)
+                                scrollWindow = lower...upper
+                            }
                         }
                     }
                 }
@@ -358,7 +395,8 @@ struct NovelReaderView: View {
             if let ch = event.chapter {
                 paginator.invalidate(chapter: ch)
                 if isScrollMode {
-                    if scrollWindow.contains(ch) { version += 1 }
+                    paginator.invalidatePlaceholders()
+                    version += 1
                 } else if ch == ref.chapter {
                     let o = offsetInChapter
                     ref = paginator.ref(chapter: ch, offset: o)
@@ -517,10 +555,11 @@ struct NovelReaderView: View {
                                     }
                                 }
                             } else {
-                                NovelTextView(text: scrollText(i))
+                                let chapterText = scrollText(i)
+                                NovelTextView(text: chapterText)
                                     .accessibilityElement()
                                     .accessibilityLabel(title(i))
-                                    .accessibilityValue(scrollText(i).string)
+                                    .accessibilityValue(chapterText.string)
                                     .accessibilityIdentifier("novel.scroll.chapter.\(i)")
                             }
                             if book.isWeb, let err = loader.error(book, i) {
@@ -540,12 +579,12 @@ struct NovelReaderView: View {
                             if book.isWeb { loader.ensure(book, i) }
                         }
                         .onAppear {
-                            if i == validUpper, validUpper + 1 < book.chapters.count {
-                                scrollWindow = validLower...(validUpper + 1)
+                            if i >= validUpper {
+                                extendScrollWindow(past: i)
                             }
                         }
                         .compatOnFrame(in: .named("novel.scroll")) { f in
-                            trackScroll(i, f)
+                            trackScroll(i, f, viewportHeight: geo.size.height)
                         }
                     }
                 }
@@ -584,8 +623,28 @@ struct NovelReaderView: View {
         return m
     }
 
-    private func trackScroll(_ i: Int, _ f: CGRect) {
-        guard Date() >= suppressScrollTrackUntil, f.minY <= 40, f.maxY > 40, f.height > 0 else { return }
+    private func extendScrollWindow(past i: Int) {
+        guard !book.chapters.isEmpty else { return }
+        let lastIndex = book.chapters.count - 1
+        let targetUpper = min(lastIndex, max(scrollWindow.upperBound, i + 2))
+        guard targetUpper > scrollWindow.upperBound else { return }
+        let prevUpper = scrollWindow.upperBound
+        let lower = min(max(0, scrollWindow.lowerBound), targetUpper)
+        scrollWindow = lower...targetUpper
+        if book.isWeb {
+            for ch in (prevUpper + 1)...targetUpper {
+                loader.ensure(book, ch)
+            }
+        }
+    }
+
+    private func trackScroll(_ i: Int, _ f: CGRect, viewportHeight: CGFloat) {
+        guard f.height > 0 else { return }
+        let lookahead = max(viewportHeight, 400) + 320
+        if f.minY <= viewportHeight + 320, f.maxY <= lookahead {
+            extendScrollWindow(past: i)
+        }
+        guard Date() >= suppressScrollTrackUntil, f.minY <= 40, f.maxY > 40 else { return }
         let r = NovelPageRef(chapter: i, index: 0)
         if r.chapter != ref.chapter {
             ref = r
