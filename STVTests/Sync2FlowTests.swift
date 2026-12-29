@@ -86,7 +86,7 @@ final class Sync2FlowTests: XCTestCase {
         XCTAssertTrue(lib.clearMissingPluginRecords(first))
         XCTAssertFalse(lib.clearMissingPluginRecords(first))
         lib.reloadFromDefaults()
-        XCTAssertEqual(lib.allFavorites.map(\\.id), [keep.id])
+        XCTAssertEqual(lib.allFavorites.map(\.id), [keep.id])
         XCTAssertEqual(Set(lib.progress.keys), [keep.id])
         XCTAssertEqual(lib.progressMeta.clearedAt, 0)
         XCTAssertEqual(lib.favoritesMeta.clearedAt, 0)
