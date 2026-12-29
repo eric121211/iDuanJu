@@ -672,8 +672,7 @@ final class LibraryStore: ObservableObject {
             }
         }
 
-        let trimmedDeleted = retainedDeletions(deleted).sorted { $0.value > $1.value }.prefix(500).map { ($0.key, $0.value) })
-            : deleted
+        let trimmedDeleted = retainedDeletions(deleted)
         return (alive, WatchHistoryMeta(deleted: trimmedDeleted, clearedAt: clearedAt))
     }
 
@@ -736,8 +735,7 @@ final class LibraryStore: ObservableObject {
         let outList = aliveKeys.compactMap { byCanonical[$0] }
         let aliveSet = Set(aliveKeys)
         let trimmedAdded = added.filter { aliveSet.contains($0.key) }
-        let trimmedDeleted = retainedDeletions(deleted).sorted { $0.value > $1.value }.prefix(500).map { ($0.key, $0.value) })
-            : deleted
+        let trimmedDeleted = retainedDeletions(deleted)
         return (outList, FavoritesMeta(added: trimmedAdded, deleted: trimmedDeleted, clearedAt: clearedAt))
     }
 
