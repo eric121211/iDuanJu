@@ -107,7 +107,7 @@ final class Sync2FlowTests: XCTestCase {
 
     func testLargeCleanupDoesNotDropPluginDeletions() {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        let deleted = Dictionary(uniqueKeysWithValues: (0..<550).map { ("plugin:com.old:\\($0)", now - Int64($0)) })
+        let deleted = Dictionary(uniqueKeysWithValues: (0..<550).map { ("plugin:com.old:\($0)", now - Int64($0)) })
         let (_, meta) = LibraryStore.mergeFavorites(localItems: [], localMeta: FavoritesMeta(deleted: deleted),
                                                    incomingItems: [], incomingMeta: FavoritesMeta())
         XCTAssertEqual(meta.deleted, deleted)
